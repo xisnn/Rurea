@@ -62,7 +62,6 @@ Thumbs.db
 docs/screenshots-local/
 
 # 内部研究 / 对标报告：仅本地参考，不入库
-# （曾因 `git add -A` 被误提交，见 075eec3 / d4c6a12 的历史重写）
 docs/research/
 
 # 编辑器
