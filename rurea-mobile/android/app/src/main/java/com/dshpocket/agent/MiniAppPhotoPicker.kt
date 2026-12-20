@@ -18,9 +18,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -42,6 +44,84 @@ internal class MiniAppPhotoPicker(
         private const val DEFAULT_QUALITY = 85
         private val io = Executors.newSingleThreadExecutor { r ->
             Thread(r, "rurea-miniapp-photo").apply { isDaemon = true }
+        }
+
+        /**
+         * Decodes an already-verified local image file (from chat attachments / uploads/),
+         * honors EXIF orientation, center-crops to a square icon, and encodes crisp JPEG bytes.
+         */
+        fun encodeFileToIconJpeg(file: File, maxEdge: Int = 512, quality: Int = 90): ByteArray {
+            require(file.isFile) { "找不到图片文件" }
+            val safeEdge = maxEdge.coerceIn(128, 1024)
+            val safeQuality = quality.coerceIn(70, 95)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            require(rawW > 0 && rawH > 0) { "附件不是有效的图片文件" }
+
+            var sample = 1
+            while (min(rawW / sample, rawH / sample) > safeEdge * 2) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            var bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath, decodeOpts)) { "图片解码失败" }
+            val orientation = runCatching {
+                ExifInterface(file.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+            bitmap = applyOrientation(bitmap, orientation)
+
+            // Center-crop to square so custom photo icons look balanced in cards and launchers.
+            val side = min(bitmap.width, bitmap.height)
+            if (bitmap.width != bitmap.height && side > 0) {
+                val x = (bitmap.width - side) / 2
+                val y = (bitmap.height - side) / 2
+                val cropped = Bitmap.createBitmap(bitmap, x, y, side, side)
+                if (cropped !== bitmap) {
+                    bitmap.recycle()
+                    bitmap = cropped
+                }
+            }
+            if (bitmap.width > safeEdge) {
+                val scaled = Bitmap.createScaledBitmap(bitmap, safeEdge, safeEdge, true)
+                if (scaled !== bitmap) {
+                    bitmap.recycle()
+                    bitmap = scaled
+                }
+            }
+            val out = ByteArrayOutputStream()
+            try {
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, safeQuality, out)) { "图标图片压缩失败" }
+            } finally {
+                bitmap.recycle()
+            }
+            return out.toByteArray()
+        }
+
+        private fun applyOrientation(source: Bitmap, orientation: Int): Bitmap {
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> return source
+            }
+            val transformed = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+            if (transformed !== source) source.recycle()
+            return transformed
         }
     }
 
@@ -178,7 +258,7 @@ internal class MiniAppPhotoPicker(
             } ?: ExifInterface.ORIENTATION_NORMAL
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        bitmap = applyExifOrientation(bitmap, orientation)
+        bitmap = applyOrientation(bitmap, orientation)
 
         val longest = max(bitmap.width, bitmap.height)
         if (longest > maxEdge) {
@@ -201,29 +281,6 @@ internal class MiniAppPhotoPicker(
             bitmap.recycle()
         }
         return EncodedImage(out.toByteArray(), finalW, finalH)
-    }
-
-    private fun applyExifOrientation(source: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.postScale(-1f, 1f)
-            }
-            else -> return source
-        }
-        val transformed = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-        if (transformed !== source) source.recycle()
-        return transformed
     }
 
     private fun jsonError(message: String): String =

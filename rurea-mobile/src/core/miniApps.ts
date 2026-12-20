@@ -13,6 +13,8 @@ export interface MiniAppSummary {
   id: string;
   name: string;
   icon: string;
+  iconMediaId?: string;
+  iconUri?: string;
   description: string;
   version: number;
   kvCount?: number;

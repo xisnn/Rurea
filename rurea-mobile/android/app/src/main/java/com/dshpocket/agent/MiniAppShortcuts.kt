@@ -3,11 +3,14 @@ package com.dshpocket.agent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
@@ -18,9 +21,14 @@ import androidx.core.graphics.drawable.IconCompat
 import com.dshpocket.SplashActivity
 import com.dshpocket.agent.core.MiniAppShortcutContract
 import com.dshpocket.agent.core.MiniAppStore
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.min
 
 /** Holds a single pending desktop-shortcut launch until JS opens MiniAppRunner or falls back. */
 internal object MiniAppLaunchInbox {
@@ -150,11 +158,74 @@ internal object MiniAppShortcuts {
         return bmp
     }
 
+    /**
+     * Renders a custom user photo into a high-resolution launcher icon.
+     * On Android O+ adaptive icons, draws the center-cropped square photo full-bleed across
+     * the 256px canvas so launcher masks frame the subject cleanly; on older Android clips to
+     * a crisp rounded square. Gracefully falls back to [renderIcon] if decoding fails.
+     */
+    fun renderPhotoIcon(photoFile: File, fallbackIcon: String): Bitmap {
+        val raw = runCatching { BitmapFactory.decodeFile(photoFile.absolutePath) }.getOrNull()
+            ?: return renderIcon(fallbackIcon)
+        val size = ICON_SIZE_PX
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bmp)
+            val side = min(raw.width, raw.height)
+            if (side <= 0) {
+                bmp.recycle()
+                return renderIcon(fallbackIcon)
+            }
+            val left = (raw.width - side) / 2
+            val top = (raw.height - side) / 2
+            val src = Rect(left, top, left + side, top + side)
+            val dst = RectF(0f, 0f, size.toFloat(), size.toFloat())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                val clip = Path().apply { addRoundRect(dst, size * 0.22f, size * 0.22f, Path.Direction.CW) }
+                canvas.save()
+                canvas.clipPath(clip)
+                canvas.drawBitmap(raw, src, dst, paint)
+                canvas.restore()
+            } else {
+                canvas.drawBitmap(raw, src, dst, paint)
+            }
+            return bmp
+        } catch (_: Exception) {
+            bmp.recycle()
+            return renderIcon(fallbackIcon)
+        } finally {
+            raw.recycle()
+        }
+    }
+
+    fun enrichSummaryWithIconUri(store: MiniAppStore, card: JSONObject): JSONObject {
+        val appId = card.optString("id", "").trim()
+        val mediaId = card.optString("iconMediaId", "").trim()
+        if (appId.isEmpty() || mediaId.isEmpty()) return card
+        val photo = runCatching { store.resolvePhoto(appId, mediaId) }.getOrNull()
+        if (photo != null) {
+            card.put("iconUri", Uri.fromFile(photo.toFile()).toString())
+        }
+        return card
+    }
+
+    fun enrichListWithIconUris(store: MiniAppStore, rawListJson: String): String {
+        val arr = JSONArray(rawListJson)
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            enrichSummaryWithIconUri(store, item)
+        }
+        return arr.toString()
+    }
+
     fun pin(context: Context, store: MiniAppStore, appId: String): JSONObject {
         val id = MiniAppStore.id(appId)
         val definition = store.export(id)
         val name = definition.getValue("name").jsonPrimitive.content.trim().ifEmpty { id }
         val icon = definition.getValue("icon").jsonPrimitive.content
+        val iconMediaId = (definition["iconMediaId"] as? JsonPrimitive)?.contentOrNull
+        val customIconFile = iconMediaId?.let { runCatching { store.resolvePhoto(id, it) }.getOrNull()?.toFile() }
 
         val supported = runCatching {
             ShortcutManagerCompat.isRequestPinShortcutSupported(context)
@@ -167,7 +238,11 @@ internal object MiniAppShortcuts {
         }
 
         return try {
-            val bitmap = renderIcon(icon)
+            val bitmap = if (customIconFile != null && customIconFile.isFile) {
+                renderPhotoIcon(customIconFile, icon)
+            } else {
+                renderIcon(icon)
+            }
             val iconCompat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 IconCompat.createWithAdaptiveBitmap(bitmap)
             } else {

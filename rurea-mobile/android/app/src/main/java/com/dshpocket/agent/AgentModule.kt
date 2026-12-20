@@ -59,7 +59,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
         try {
             val store = AgentRuntime.get(react).miniApps
             val result = when (op) {
-                "list" -> store.list().toString()
+                "list" -> MiniAppShortcuts.enrichListWithIconUris(store, store.list().toString())
                 "data" -> store.data(id).toString()
                 "clear" -> { store.clear(id); "true" }
                 "delete" -> { store.delete(id); "true" }

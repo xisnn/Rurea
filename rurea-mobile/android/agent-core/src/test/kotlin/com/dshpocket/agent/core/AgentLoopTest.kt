@@ -796,4 +796,43 @@ class AgentLoopTest {
         assertTrue(result.error!!.contains("已保留"))
         assertEquals(50, MiniAppStore(miniRoot).data("cet4_partial").getValue("records").jsonArray.size)
     }
+
+    @Test
+    fun `thinking exhaustion before emitting downgrades thinking effort LOW then OFF with direct shell guidance`() {
+        val (_, registry) = workspace()
+        val truncBeforeEmit = ModelReply.Failure(
+            "empty-reply",
+            "model output truncated at max_tokens before emitting text or tool calls",
+        )
+        val model = FakeModel(
+            truncBeforeEmit,
+            truncBeforeEmit,
+            ModelReply.Text("已先建好精简空壳界面，接下来分批写入四级词汇。"),
+        )
+        val retries = mutableListOf<Pair<Int, String>>()
+        val result = AgentLoop(
+            model = model,
+            executor = ActionExecutor(registry, RecordingGate(ApprovalDecision.ALLOW_ONCE)),
+            store = MemoryRunStore(),
+            observer = object : RunObserver {
+                override fun onModelRetry(attempt: Int, reason: String) {
+                    retries += attempt to reason
+                }
+            },
+            retryConfig = RetryConfig(maxModelRetries = 2, baseDelayMs = 1L),
+        ).run(RunSpec("run-thinking-burn", "做一个500词四级单词打卡机", maxSteps = 5))
+
+        assertEquals(RunPhase.COMPLETED, result.phase)
+        assertEquals(listOf(1 to "max-tokens-recovery", 2 to "max-tokens-recovery"), retries)
+        assertEquals(3, model.requests.size)
+        assertEquals(null, model.requests[0].thinkingEffortOverride)
+        assertEquals(ThinkingEffort.LOW, model.requests[1].thinkingEffortOverride)
+        assertEquals(ThinkingEffort.OFF, model.requests[2].thinkingEffortOverride)
+        val r1Notice = model.requests[1].messages.filterIsInstance<AgentMessage.User>().last { it.reminder }.text
+        assertTrue(r1Notice.contains("miniapp_create"))
+        assertTrue(r1Notice.contains("append_many"))
+        assertTrue(r1Notice.contains("LOW"))
+        val r2Notice = model.requests[2].messages.filterIsInstance<AgentMessage.User>().last { it.reminder }.text
+        assertTrue(r2Notice.contains("OFF"))
+    }
 }

@@ -2,11 +2,26 @@ package com.dshpocket.agent.core
 
 import kotlinx.serialization.json.*
 
-fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): List<AgentTool> {
+/**
+ * Controlled bridge that reads a user-attached chat image (current turn attachment or `uploads/` mirror)
+ * and returns compressed JPEG bytes for storing as a mini app's custom icon.
+ * Implementations must strictly reject path traversal or arbitrary filesystem reads.
+ */
+fun interface MiniAppIconAttachmentLoader {
+    fun loadIconJpeg(attachmentRef: String?): ByteArray
+}
+
+fun miniAppTools(
+    store: MiniAppStore,
+    iconLoader: MiniAppIconAttachmentLoader? = null,
+    onDefined: (JsonObject) -> Unit = {},
+): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
+    val optionalDefinitions = listOf("iconAttachment")
     val usage = "Use one self-contained offline HTML document with inline styles and scripts (zero external CDN or network requests). " +
         "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(). " +
         "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
+        "Custom photo icon: when the user attaches a photo in chat and wants it as the app/desktop icon (e.g. '图标用这个'), pass optional iconAttachment='latest' (or the image's workspacePath like 'uploads/...') in miniapp_create/miniapp_update, or call miniapp_set_icon_from_attachment(miniappId, attachmentPath?). Keep 'icon' as a short fallback emoji/1-2 chars (<=16 chars); NEVER put base64 or a file path in 'icon'. " +
         "Records have id, at (epoch ms), value. No small artificial record/entry/HTML caps: feel free to build rich photo diaries, photo walls, memory calendars, sealed time-capsule envelopes, CSS 3D flips, and SVG/Canvas animations. " +
         "IMPORTANT for large datasets (e.g. 200-500 vocabulary words, flashcards, or quiz banks): NEVER embed hundreds of items directly inside HTML source or stuff them into one single tool call; create a clean UI shell first, then populate data via miniapp_write_data(op='append_many') in batches of 50-80 items across multiple calls so output never truncates at max_tokens. " +
         "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
@@ -19,6 +34,7 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
                 "miniappId" -> mapOf("type" to "string", "pattern" to "^[a-z][a-z0-9_-]{0,47}$")
                 "op" -> mapOf("type" to "string", "enum" to listOf("append", "append_many", "insert", "replace"))
                 "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value (for op='append_many', a non-empty JSON array of 50-80 items per batch)")
+                "iconAttachment", "attachmentPath" -> mapOf("type" to "string", "description" to "Optional chat image reference: 'latest', 1-based image index ('1'), or its 'uploads/...' workspacePath")
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {
@@ -27,12 +43,32 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
             return ToolOutput(ToolStatus.OK, run(args).toString())
         }
     }
-    fun define(args: Map<String, String>, update: Boolean) = store.define(buildJsonObject {
-        args.forEach { (k, v) -> put(if (k == "miniappId") "id" else k, v) }
-    }, update).also(onDefined)
+    fun define(args: Map<String, String>, update: Boolean): JsonObject {
+        val iconAttachment = args["iconAttachment"]?.trim()?.takeIf { it.isNotEmpty() }
+        val appId = args.getValue("miniappId")
+        val defined = store.define(buildJsonObject {
+            args.forEach { (k, v) ->
+                if (k != "iconAttachment") put(if (k == "miniappId") "id" else k, v)
+            }
+        }, update)
+        val finalSummary = if (iconAttachment != null) {
+            val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }
+            val jpeg = loader.loadIconJpeg(iconAttachment)
+            store.setIconPhoto(appId, jpeg)
+        } else {
+            defined
+        }
+        return finalSummary.also(onDefined)
+    }
     return listOf(
-        tool("miniapp_create", "Create a new local mini app. $usage", definitions) { define(it, false) },
-        tool("miniapp_update", "Replace the definition of an existing app, retaining its data. $usage", definitions) { define(it, true) },
+        tool("miniapp_create", "Create a new local mini app. $usage", definitions, optionalDefinitions) { define(it, false) },
+        tool("miniapp_update", "Replace the definition of an existing app, retaining its data. $usage", definitions, optionalDefinitions) { define(it, true) },
+        tool("miniapp_set_icon_from_attachment", "Set a mini app's custom photo icon (shown in the shelf, chat card, and pinned Android desktop shortcut) from a user-attached chat photo. Pass attachmentPath='latest' (default) or the image's 'uploads/...' workspacePath.",
+            listOf("miniappId"), listOf("attachmentPath")) { args ->
+            val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }
+            val jpeg = loader.loadIconJpeg(args["attachmentPath"])
+            store.setIconPhoto(args.getValue("miniappId"), jpeg).also(onDefined)
+        },
         tool("miniapp_list", "List local mini apps with their IDs and descriptions.", emptyList()) { store.list() },
         tool("miniapp_read_data", "Read this app's KV and timestamped records. Optionally read just one key.", listOf("miniappId"), listOf("key")) { args ->
             val data = store.data(args.getValue("miniappId"))

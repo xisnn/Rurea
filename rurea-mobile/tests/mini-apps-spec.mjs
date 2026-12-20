@@ -109,9 +109,19 @@ test('pinned desktop shortcut, icon rendering, and cold/warm launch routing are 
     'SplashActivity::class.java',
     'MiniAppShortcutContract.parseLaunchId',
     'fun renderIcon(',
+    'fun renderPhotoIcon(',
+    'fun enrichSummaryWithIconUri(',
+    'fun enrichListWithIconUris(',
   ]) {
     assert.ok(shortcuts.includes(part), `MiniAppShortcuts.kt missing: ${part}`);
   }
+  const runtime = read(android + 'AgentRuntime.kt');
+  assert.ok(runtime.includes('MiniAppIconAttachmentLoader'));
+  assert.ok(runtime.includes('uploads/'));
+  const moduleKt = read(android + 'AgentModule.kt');
+  assert.ok(moduleKt.includes('MiniAppShortcuts.enrichListWithIconUris('));
+  assert.ok(read('src/screens/MiniAppsScreen.tsx').includes('app.iconUri'));
+  assert.ok(read('src/components/AgentThreadMessageRow.tsx').includes('app.iconUri'));
   const splash = read('android/app/src/main/java/com/dshpocket/SplashActivity.kt');
   assert.ok(splash.includes('MiniAppShortcuts.isMiniAppLaunch(intent)'));
   assert.ok(splash.includes('MiniAppShortcuts.forwardLaunch(source, next)'));

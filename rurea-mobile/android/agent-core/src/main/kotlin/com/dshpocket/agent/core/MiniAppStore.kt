@@ -59,10 +59,15 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
         private val jsonNumber = Regex("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?")
         private val editable = setOf("id", "name", "icon", "description", "html")
+        private val optionalDefKeys = setOf("iconMediaId")
         private fun definition(row: JsonObject): JsonObject {
-            require(row.keys == editable + setOf("createdAt", "updatedAt", "version")) { "定义包字段不匹配" }
+            val required = editable + setOf("createdAt", "updatedAt", "version")
+            require(row.keys.containsAll(required) && (required + optionalDefKeys).containsAll(row.keys)) { "定义包字段不匹配" }
             id(string(row, "id", 48)); string(row, "name", 64); string(row, "icon", 16)
             string(row, "description", 240, 0); string(row, "html", HTML_MAX_CHARS)
+            if ("iconMediaId" in row) {
+                mediaId(string(row, "iconMediaId", 64))
+            }
             require(positive(row, "updatedAt") >= positive(row, "createdAt"))
             require(positive(row, "version") < Int.MAX_VALUE)
             require(row.toString().toByteArray().size <= PACKAGE_BYTES) { "定义包超出安全上限" }
@@ -181,16 +186,39 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     @Synchronized fun data(appId: String) = row(appId).getValue("data").jsonObject
     @Synchronized fun importNew(raw: String) = save(definition(parse(raw, PACKAGE_BYTES).jsonObject), false)
     @Synchronized fun define(fields: JsonObject, update: Boolean): JsonObject {
-        require(fields.keys == editable)
+        require(fields.keys.containsAll(editable) && (editable + optionalDefKeys).containsAll(fields.keys))
         val appId = id(string(fields, "id", 48))
         val previous = if (update) export(appId) else null
         val now = maxOf(clock(), previous?.let { positive(it, "updatedAt") } ?: 1L)
         val def = buildJsonObject {
             fields.forEach { (k, v) -> put(k, v) }
+            if ("iconMediaId" !in fields) {
+                previous?.get("iconMediaId")?.let { put("iconMediaId", it) }
+            }
             put("createdAt", previous?.getValue("createdAt") ?: JsonPrimitive(now)); put("updatedAt", now)
             put("version", 1L + (previous?.let { positive(it, "version") } ?: 0L))
         }
         return save(definition(def), update)
+    }
+    @Synchronized fun setIconPhoto(appId: String, jpegBytes: ByteArray): JsonObject {
+        val safeId = id(appId)
+        val previous = export(safeId)
+        val oldMediaId = previous["iconMediaId"]?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val newMediaId = savePhoto(safeId, jpegBytes, "icon_" + UUID.randomUUID().toString().replace("-", "").take(16))
+        val now = maxOf(clock(), positive(previous, "updatedAt"))
+        val updatedDef = buildJsonObject {
+            previous.forEach { (k, v) ->
+                if (k != "iconMediaId" && k != "updatedAt" && k != "version") put(k, v)
+            }
+            put("iconMediaId", newMediaId)
+            put("updatedAt", now)
+            put("version", 1L + positive(previous, "version"))
+        }
+        val res = save(definition(updatedDef), update = true)
+        if (oldMediaId != null && oldMediaId != newMediaId) {
+            runCatching { deletePhoto(safeId, oldMediaId) }
+        }
+        return res
     }
     private fun save(def: JsonObject, update: Boolean): JsonObject {
         val appId = def.getValue("id").jsonPrimitive.content
@@ -212,9 +240,22 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     }
     @Synchronized fun clear(appId: String) {
         val safeId = id(appId)
+        val keepIconId = export(safeId)["iconMediaId"]?.let { (it as? JsonPrimitive)?.contentOrNull }
         setData(safeId, emptyData())
         leases.remove(safeId)
-        deleteDirectoryRecursively(resolvedAppMediaDir(safeId))
+        val dir = resolvedAppMediaDir(safeId)
+        if (keepIconId == null) {
+            deleteDirectoryRecursively(dir)
+        } else if (Files.isDirectory(dir)) {
+            val keepFile = "$keepIconId.jpg"
+            Files.list(dir).use { stream ->
+                stream.forEach { child ->
+                    if (child.fileName?.toString() != keepFile) {
+                        deleteDirectoryRecursively(child)
+                    }
+                }
+            }
+        }
     }
     @Synchronized fun set(appId: String, k: String, value: JsonElement, replace: Boolean) {
         val data = data(appId)

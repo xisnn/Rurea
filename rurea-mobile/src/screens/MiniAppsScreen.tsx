@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Image,
   Pressable,
   requireNativeComponent,
   ScrollView,
@@ -7,6 +8,7 @@ import {
   Text,
   View,
   type TextInput,
+  type TextStyle,
   type ViewProps,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -74,6 +76,24 @@ function Action({
   );
 }
 
+function MiniAppIconContent({app, textStyle}: {app: MiniAppSummary; textStyle: TextStyle}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [app.iconUri]);
+  if (app.iconUri && !failed) {
+    return (
+      <Image
+        source={{uri: app.iconUri}}
+        style={styles.iconImage}
+        resizeMode="cover"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return <Text style={textStyle}>{app.icon}</Text>;
+}
+
 export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniAppSummary}>) {
   const {colors} = useTheme();
   const nav = useNav();
@@ -81,7 +101,7 @@ export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniA
     <View style={[styles.legacyCard, {backgroundColor: colors.surfaceElevated, borderColor: colors.border}]}>
       <View style={styles.cardHeader}>
         <View style={[styles.iconTile, {backgroundColor: colors.brandWash}]}>
-          <Text style={styles.iconText}>{app.icon}</Text>
+          <MiniAppIconContent app={app} textStyle={styles.iconText} />
         </View>
         <View style={styles.cardCopy}>
           <Text accessibilityRole="header" style={[styles.name, {color: colors.text}]} numberOfLines={1}>
@@ -128,7 +148,7 @@ function ShelfCard({
       >
         <View style={styles.shelfTopRow}>
           <View style={[styles.shelfIconTile, {backgroundColor: colors.brandWash, borderColor: colors.border}]}>
-            <Text style={styles.shelfIconText}>{app.icon}</Text>
+            <MiniAppIconContent app={app} textStyle={styles.shelfIconText} />
           </View>
           <View style={styles.moreSpacer} />
         </View>
@@ -642,7 +662,7 @@ export function MiniAppsScreen({
 
               <View style={styles.sheetHeader}>
                 <View style={[styles.sheetIconTile, {backgroundColor: colors.brandWash}]}>
-                  <Text style={styles.iconText}>{menuApp.icon}</Text>
+                  <MiniAppIconContent app={menuApp} textStyle={styles.iconText} />
                 </View>
                 <View style={styles.sheetHeaderCopy}>
                   <Text style={[styles.sheetTitle, {color: colors.text}]} numberOfLines={1}>
@@ -908,7 +928,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  iconImage: {width: '100%', height: '100%'},
   shelfIconText: {fontSize: 23},
   moreSpacer: {width: 36, height: 36},
   moreBtn: {
@@ -981,6 +1003,7 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   sheetHeaderCopy: {flex: 1, minWidth: 0, gap: 2},
   sheetTitle: {fontSize: 16, fontWeight: '700'},
@@ -1051,7 +1074,7 @@ const styles = StyleSheet.create({
   // Backward-compatible MiniAppCard styles
   legacyCard: {borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, padding: 16, gap: 12},
   cardHeader: {flexDirection: 'row', alignItems: 'center', gap: 12},
-  iconTile: {width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center'},
+  iconTile: {width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
   iconText: {fontSize: 21},
   cardCopy: {flex: 1, minWidth: 0, gap: 3},
   name: {fontSize: 16, fontWeight: '700'},

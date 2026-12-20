@@ -1340,8 +1340,44 @@ class AgentRuntime private constructor(private val process: Process, val threadI
             val memoryProject = thread.projectOf(targetSessionId)
             buddyId?.let { toolList += BuddyMount.tools(app, it) }
             val localUtilityTools = LocalUtilityTools(app, memory, reminders, memoryProject)
-            toolList += com.dshpocket.agent.core.miniAppTools(miniApps) { summary ->
-                val card = JSONObject(summary.toString())
+            val turnImageAttachments = attachments.filter { it.kind == "image" }
+            val miniAppIconLoader = com.dshpocket.agent.core.MiniAppIconAttachmentLoader { rawRef ->
+                val cleanRef = rawRef?.trim().orEmpty()
+                val resolvedFile: File = when {
+                    cleanRef.isEmpty() || cleanRef.equals("latest", ignoreCase = true) || cleanRef.equals("auto", ignoreCase = true) -> {
+                        val att = turnImageAttachments.lastOrNull()
+                            ?: throw IllegalArgumentException("当前对话未附带可用图片，请先发送照片")
+                        attachmentStore.verifyAccessibleStoredFile(att.localPath)
+                    }
+                    cleanRef.matches(Regex("^[1-9]$")) -> {
+                        val idx = cleanRef.toInt() - 1
+                        val att = turnImageAttachments.getOrNull(idx)
+                            ?: throw IllegalArgumentException("找不到第 $cleanRef 张附带图片")
+                        attachmentStore.verifyAccessibleStoredFile(att.localPath)
+                    }
+                    else -> {
+                        val matched = turnImageAttachments.firstOrNull {
+                            it.workspacePath == cleanRef || it.name == cleanRef
+                        }
+                        if (matched != null) {
+                            attachmentStore.verifyAccessibleStoredFile(matched.localPath)
+                        } else {
+                            require(!cleanRef.startsWith("/") && !cleanRef.contains('\\') && !cleanRef.contains("..")) {
+                                "非法图片路径"
+                            }
+                            require(cleanRef.startsWith("uploads/")) {
+                                "仅允许从当前对话图片或 uploads/ 目录读取小工具图标"
+                            }
+                            val file = workspace.resolve(cleanRef).toFile()
+                            require(file.isFile) { "找不到图片：$cleanRef" }
+                            file
+                        }
+                    }
+                }
+                MiniAppPhotoPicker.encodeFileToIconJpeg(resolvedFile)
+            }
+            toolList += com.dshpocket.agent.core.miniAppTools(miniApps, miniAppIconLoader) { summary ->
+                val card = MiniAppShortcuts.enrichSummaryWithIconUri(miniApps, JSONObject(summary.toString()))
                 miniAppCards[card.getString("id")] = card
             }
             toolList += localUtilityTools.all()

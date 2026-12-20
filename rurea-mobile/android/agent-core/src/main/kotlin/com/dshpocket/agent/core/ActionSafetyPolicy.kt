@@ -555,7 +555,7 @@ if (ctx.toolName == "phone_open") {
             ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] !in setOf("append", "append_many", "insert")) {
             return Verdict(Tier.REQUIRE_APPROVAL, "MINIAPP_CHANGE", "覆盖或删除小工具内容需要确认")
         }
-        if (ctx.toolName == "miniapp_create" || ctx.toolName == "miniapp_write_data") {
+        if (ctx.toolName == "miniapp_create" || ctx.toolName == "miniapp_write_data" || ctx.toolName == "miniapp_set_icon_from_attachment") {
             if (ctx.approvalMode != ApprovalMode.STRICT) return Verdict(Tier.AUTONOMOUS, "MINIAPP_LOCAL", "本地新增小工具或数据")
         }
         if (ctx.approvalMode == ApprovalMode.BALANCED && ctx.toolName in BALANCED_LOCAL_TOOLS) {

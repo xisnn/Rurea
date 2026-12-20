@@ -355,4 +355,82 @@ class MiniAppTest {
         }
         assertEquals(before, s.snapshot())
     }
+
+    @Test fun customPhotoIconFromAttachmentPersistsAcrossUpdatesAndClearAndRejectsUnsafeIds() {
+        val root = tmp.newFolder().toPath()
+        val s = MiniAppStore(root)
+        val seenRefs = mutableListOf<String?>()
+        val loader = MiniAppIconAttachmentLoader { ref ->
+            seenRefs += ref
+            if (ref == "../secret.jpg") throw IllegalArgumentException("非法图片路径")
+            sampleJpeg
+        }
+        val definedCards = mutableListOf<JsonObject>()
+        val tools = miniAppTools(s, loader) { definedCards += it }.associateBy { it.spec.name }
+
+        // 1. Create with iconAttachment="latest" stores JPEG in private media dir & sets iconMediaId.
+        val createArgs = mapOf(
+            "miniappId" to "dog_vocab",
+            "name" to "四级背词机",
+            "icon" to "🐶",
+            "description" to "自定义狗狗图标背单词",
+            "html" to "<main><h1>CET-4</h1></main>",
+            "iconAttachment" to "latest",
+        )
+        val created = Json.parseToJsonElement(
+            tools.getValue("miniapp_create").execute(ToolCall("c1", "miniapp_create", createArgs)).content,
+        ).jsonObject
+        val firstIconId = created.getValue("iconMediaId").jsonPrimitive.content
+        assertTrue(firstIconId.startsWith("icon_"))
+        assertEquals(listOf<String?>("latest"), seenRefs)
+        assertNotNull(s.resolvePhoto("dog_vocab", firstIconId))
+        assertEquals(firstIconId, definedCards.last().getValue("iconMediaId").jsonPrimitive.content)
+
+        // 2. Updating HTML without iconAttachment preserves existing custom photo icon.
+        val updated = Json.parseToJsonElement(
+            tools.getValue("miniapp_update").execute(
+                ToolCall("u1", "miniapp_update", createArgs - "iconAttachment" + ("html" to "<main><h1>v2</h1></main>")),
+            ).content,
+        ).jsonObject
+        assertEquals(firstIconId, updated.getValue("iconMediaId").jsonPrimitive.content)
+
+        // 3. Clearing app data removes user photos while preserving the app's icon photo.
+        val diaryPhoto = s.savePhoto("dog_vocab", sampleJpeg, "entry_01")
+        s.clear("dog_vocab")
+        assertNull(s.resolvePhoto("dog_vocab", diaryPhoto))
+        assertNotNull(s.resolvePhoto("dog_vocab", firstIconId))
+
+        // 4. Dedicated miniapp_set_icon_from_attachment replaces icon and cleans old icon file.
+        val replaced = Json.parseToJsonElement(
+            tools.getValue("miniapp_set_icon_from_attachment").execute(
+                ToolCall("i1", "miniapp_set_icon_from_attachment", mapOf("miniappId" to "dog_vocab", "attachmentPath" to "uploads/dog2.jpg")),
+            ).content,
+        ).jsonObject
+        val secondIconId = replaced.getValue("iconMediaId").jsonPrimitive.content
+        assertNotEquals(firstIconId, secondIconId)
+        assertNull(s.resolvePhoto("dog_vocab", firstIconId))
+        assertNotNull(s.resolvePhoto("dog_vocab", secondIconId))
+        assertEquals(secondIconId, MiniAppStore(root).export("dog_vocab").getValue("iconMediaId").jsonPrimitive.content)
+
+        // 5. Rejects path traversal via loader and invalid iconMediaId in store.
+        assertThrows(IllegalArgumentException::class.java) {
+            tools.getValue("miniapp_set_icon_from_attachment").execute(
+                ToolCall("bad1", "miniapp_set_icon_from_attachment", mapOf("miniappId" to "dog_vocab", "attachmentPath" to "../secret.jpg")),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            s.define(buildJsonObject {
+                def("bad_icon").forEach { (k, v) -> put(k, v) }
+                put("iconMediaId", "../escape")
+            }, false)
+        }
+
+        // 6. Tool guidance exposes iconAttachment & miniapp_set_icon_from_attachment.
+        assertTrue(tools.getValue("miniapp_create").spec.description.contains("iconAttachment"))
+        assertTrue(tools.getValue("miniapp_create").spec.description.contains("miniapp_set_icon_from_attachment"))
+
+        // 7. Deleting app cleans up the icon file as well.
+        s.delete("dog_vocab")
+        assertNull(s.resolvePhoto("dog_vocab", secondIconId))
+    }
 }
