@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.FrameLayout
 import com.dshpocket.agent.core.CapsuleEdge
+import com.dshpocket.agent.core.CapsuleMorphMode
+import com.dshpocket.agent.core.CapsulePeekPose
 import com.dshpocket.agent.core.CapsuleSignal
 import com.dshpocket.agent.core.CapsuleSize
 import com.dshpocket.agent.core.CapsuleStyle
@@ -15,16 +17,21 @@ import java.util.concurrent.Executors
 
 /**
  * Native React Native preview host rendering the exact same [FloatingCapsulePillView]
- * Canvas geometry used on the Android overlay, keeping Settings thumbnails 1:1 faithful.
+ * Canvas geometry & bundled transparent sprites used on the Android overlay,
+ * keeping Settings thumbnails 1:1 faithful.
  */
 class FloatingCapsulePreviewHost(context: Context) : FrameLayout(context) {
     private val main = Handler(Looper.getMainLooper())
     private val avatarCache = FloatingCapsuleAvatarCache(context.applicationContext, sharedPreviewExecutor)
+    private val peekSpriteCache = FloatingCapsulePeekSpriteCache(context.applicationContext, sharedPreviewExecutor)
     private val pillView = FloatingCapsulePillView(context, CapsuleThemeColors.fromContext(context, dark = false))
 
-    private var style: CapsuleStyle = CapsuleStyle.STAR_CORE
+    private var style: CapsuleStyle = CapsuleStyle.DOT_MATRIX
     private var size: CapsuleSize = CapsuleSize.MEDIUM
     private var edge: CapsuleEdge = CapsuleEdge.RIGHT
+    private var morphMode: CapsuleMorphMode = CapsuleMorphMode.DORMANT
+    private var peekPose: CapsulePeekPose = CapsulePeekPose.ACTIVE
+    private var trayCount: Int = 0
     private var dark: Boolean = false
     private var brandId: String = BrandLauncher.selectedBrandId(context)
 
@@ -74,8 +81,33 @@ class FloatingCapsulePreviewHost(context: Context) : FrameLayout(context) {
         }
     }
 
+    fun setMorphModeWire(wire: String?) {
+        val next = CapsuleMorphMode.fromWire(wire)
+        if (next != morphMode) {
+            morphMode = next
+            rebind()
+        }
+    }
+
+    fun setPeekPoseWire(wire: String?) {
+        val next = CapsulePeekPose.fromWire(wire)
+        if (next != peekPose) {
+            peekPose = next
+            rebind()
+        }
+    }
+
+    fun setTrayCountValue(value: Int) {
+        val next = value.coerceAtLeast(0)
+        if (next != trayCount) {
+            trayCount = next
+            rebind()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         avatarCache.clear()
+        peekSpriteCache.clear()
         super.onDetachedFromWindow()
     }
 
@@ -88,16 +120,30 @@ class FloatingCapsulePreviewHost(context: Context) : FrameLayout(context) {
                 main.post { if (isAttachedToWindow) rebind() }
             }
         }
+        val peekBmp = if (style.isPeekCharacter) {
+            peekSpriteCache.getOrLoadSync(style, peekPose)
+        } else {
+            null
+        }
+        val previewSignal = when {
+            style == CapsuleStyle.DOT_MATRIX && morphMode == CapsuleMorphMode.RUNNING -> CapsuleSignal.RUNNING
+            style.isPeekCharacter && peekPose == CapsulePeekPose.ALERT -> CapsuleSignal.ATTENTION
+            else -> CapsuleSignal.IDLE
+        }
         pillView.bind(
             theme = theme,
             style = style,
             size = size,
             edge = edge,
-            signal = CapsuleSignal.IDLE,
+            signal = previewSignal,
             dragging = false,
             avatarBitmap = bmp,
             fallbackMonogram = avatarSpec?.fallbackMonogram ?: BrandLauncher.brandMonogram(brandId),
             motionEnabled = false,
+            morphMode = morphMode,
+            peekPose = peekPose,
+            peekBitmap = peekBmp,
+            trayCount = trayCount,
             previewFit = true,
         )
     }
@@ -127,4 +173,13 @@ class FloatingCapsulePreviewViewManager : SimpleViewManager<FloatingCapsulePrevi
 
     @ReactProp(name = "edge")
     fun setEdge(view: FloatingCapsulePreviewHost, value: String?) = view.setEdgeWire(value)
+
+    @ReactProp(name = "morphMode")
+    fun setMorphMode(view: FloatingCapsulePreviewHost, value: String?) = view.setMorphModeWire(value)
+
+    @ReactProp(name = "peekPose")
+    fun setPeekPose(view: FloatingCapsulePreviewHost, value: String?) = view.setPeekPoseWire(value)
+
+    @ReactProp(name = "trayCount")
+    fun setTrayCount(view: FloatingCapsulePreviewHost, value: Int) = view.setTrayCountValue(value)
 }

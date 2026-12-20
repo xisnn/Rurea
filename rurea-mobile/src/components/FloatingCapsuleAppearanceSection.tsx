@@ -16,6 +16,7 @@ import {
   capsuleStyleMeta,
   type CapsuleSizeId,
   type CapsuleStyleId,
+  type CapsuleStyleOption,
   type FloatingCapsuleAppearance,
 } from '../core/floatingCapsuleAppearance';
 import { useBrandAvatar, useBrandIdentity } from '../core/useBrand';
@@ -29,6 +30,9 @@ interface NativeCapsulePreviewProps {
   dark: boolean;
   brand: string;
   edge: 'left' | 'right';
+  morphMode?: 'dormant' | 'running' | 'tray' | 'voice';
+  peekPose?: 'idle' | 'active' | 'alert';
+  trayCount?: number;
   style?: object;
 }
 
@@ -43,30 +47,32 @@ interface FloatingCapsuleAppearanceSectionProps {
   onChange: (next: FloatingCapsuleAppearance) => void;
 }
 
-function StyleThumbnail({
-  styleId,
+function StylePreviewStage({
+  option,
   sizeId,
   selected,
+  wide = false,
 }: {
-  styleId: CapsuleStyleId;
+  option: CapsuleStyleOption;
   sizeId: CapsuleSizeId;
   selected: boolean;
+  wide?: boolean;
 }) {
   const tv = useTheme();
   const { colors: C, isDark } = tv;
   const identity = useBrandIdentity();
   const avatar = useBrandAvatar();
   const hairline = StyleSheet.hairlineWidth || 1;
-  // Subtle contrasting backdrop stage so moon-white origami & luminous crystal read with crisp depth
-  const stageBg = isDark ? '#181523' : '#EFEBE7';
-  const idleRing = isDark ? '#8A819E' : '#C7BEB5';
+  // High-key calm backdrop so warm jade porcelain, cream spirit cat, and airy glass avatar all read cleanly
+  const stageBg = isDark ? '#1E202B' : '#EEEAE4';
+  const edgeDocked = Boolean(option.edgeDocked);
 
   return (
     <View
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       style={[
-        styles.stage,
+        wide ? styles.featuredStage : styles.stage,
         {
           backgroundColor: stageBg,
           borderColor: selected ? C.brand : C.border,
@@ -74,7 +80,7 @@ function StyleThumbnail({
         },
       ]}
     >
-      {/* Subtle decorative lines suggesting an underlying app page */}
+      {/* Subtle decorative lines evoking an underlying app screen */}
       <View style={styles.stageMockLines}>
         <View style={[styles.stageLineShort, { backgroundColor: C.borderStrong }]} />
         <View style={[styles.stageLineLong, { backgroundColor: C.border }]} />
@@ -82,48 +88,54 @@ function StyleThumbnail({
 
       {NativeCapsulePreview ? (
         <NativeCapsulePreview
-          capsuleStyle={styleId}
+          capsuleStyle={option.id}
           capsuleSize={sizeId}
           dark={Boolean(isDark)}
           brand={identity.brand}
           edge="right"
-          style={styleId === 'liquid_drop' ? styles.nativeLiquidPreview : styles.nativeSculpturePreview}
+          morphMode={option.id === 'dot_matrix' ? 'running' : 'dormant'}
+          peekPose="active"
+          style={
+            option.id === 'dot_matrix'
+              ? styles.nativeDotMatrixPreview
+              : edgeDocked
+                ? styles.nativePeekPreview
+                : styles.nativeAvatarPreview
+          }
         />
       ) : (
         /* Graceful fallback for non-Android environments and JS unit test harnesses */
         <>
-          {styleId === 'star_core' ? (
-            <View style={[styles.fallbackDiamond, { backgroundColor: C.brand, borderColor: C.surfaceElevated }]} />
-          ) : null}
-          {styleId === 'liquid_drop' ? (
+          {option.id === 'dot_matrix' ? (
             <View
               style={[
-                styles.fallbackLiquid,
-                { backgroundColor: C.brandWash, borderColor: C.brand },
+                styles.fallbackPorcelainPill,
+                { backgroundColor: '#FAF8F4', borderColor: '#DDD7CE' },
               ]}
-            />
-          ) : null}
-          {styleId === 'origami_feather' ? (
+            >
+              <View style={[styles.fallbackDot, { backgroundColor: '#7B7773' }]} />
+              <View style={[styles.fallbackDot, { backgroundColor: '#E6A647' }]} />
+            </View>
+          ) : edgeDocked ? (
             <View
               style={[
-                styles.fallbackFeather,
-                { backgroundColor: C.surfaceElevated, borderColor: '#D4A84E' },
+                styles.fallbackPeekTab,
+                { backgroundColor: '#FAF8F4', borderColor: C.borderStrong },
               ]}
             />
-          ) : null}
-          {styleId === 'avatar' ? (
+          ) : (
             <View
               style={[
                 styles.fallbackAvatarHalo,
                 {
-                  backgroundColor: C.surfaceElevated,
-                  borderColor: selected ? C.brand : idleRing,
+                  backgroundColor: '#FAF8F4',
+                  borderColor: selected ? C.brand : '#D6D0C7',
                 },
               ]}
             >
               <Image source={avatar.source} resizeMode="cover" style={styles.fallbackAvatarImg} />
             </View>
-          ) : null}
+          )}
         </>
       )}
     </View>
@@ -140,6 +152,8 @@ export function FloatingCapsuleAppearanceSection({
   const hairline = StyleSheet.hairlineWidth || 1;
   const activeStyle = useMemo(() => capsuleStyleMeta(appearance.style), [appearance.style]);
   const activeSize = useMemo(() => capsuleSizeMeta(appearance.size), [appearance.size]);
+  const featuredOption = CAPSULE_STYLE_OPTIONS[0];
+  const gridOptions = CAPSULE_STYLE_OPTIONS.slice(1);
 
   const selectStyle = (style: CapsuleStyleId) => {
     if (busy || style === appearance.style) return;
@@ -156,6 +170,8 @@ export function FloatingCapsuleAppearanceSection({
     onChange({ ...appearance, autoFade });
   };
 
+  const featuredSelected = appearance.style === featuredOption.id;
+
   return (
     <View testID="floating-capsule-appearance">
       <View
@@ -169,12 +185,75 @@ export function FloatingCapsuleAppearanceSection({
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: C.text }]}>悬浮球样式</Text>
           <Text style={[styles.sectionSummary, { color: C.textTertiary }]}>
-            {activeStyle.title} · {activeSize.dp}dp
+            {activeStyle.title} · {activeSize.label}
           </Text>
         </View>
 
+        {/* Featured full-width card for default tactile dot-matrix morphing style */}
+        <Pressable
+          feedback="row"
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={`悬浮球样式 ${featuredOption.title}`}
+          accessibilityState={{ selected: featuredSelected, disabled: busy }}
+          testID={`capsule-style-${featuredOption.id}`}
+          onPress={() => selectStyle(featuredOption.id)}
+          style={[
+            styles.featuredTile,
+            {
+              backgroundColor: featuredSelected ? C.brandWash : C.bgRaised,
+              borderColor: featuredSelected ? C.brand : C.border,
+              borderWidth: featuredSelected ? 1.4 : hairline,
+            },
+          ]}
+        >
+          <View style={styles.featuredTextCol}>
+            <View style={styles.featuredTitleRow}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tileTitle,
+                  { color: featuredSelected ? C.brand : C.text },
+                ]}
+              >
+                {featuredOption.title}
+              </Text>
+              <View
+                style={[
+                  styles.defaultBadge,
+                  {
+                    backgroundColor: featuredSelected ? C.brand : C.fillControl,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.defaultBadgeText,
+                    { color: featuredSelected ? '#FFFFFF' : C.textSecondary },
+                  ]}
+                >
+                  默认
+                </Text>
+              </View>
+            </View>
+            <Text
+              numberOfLines={2}
+              style={[styles.featuredSub, { color: C.textTertiary }]}
+            >
+              {featuredOption.subtitle}
+            </Text>
+          </View>
+          <StylePreviewStage
+            option={featuredOption}
+            sizeId={appearance.size}
+            selected={featuredSelected}
+            wide
+          />
+        </Pressable>
+
+        {/* 2×2 companion & avatar style grid */}
         <View style={styles.grid}>
-          {CAPSULE_STYLE_OPTIONS.map((option) => {
+          {gridOptions.map((option) => {
             const selected = appearance.style === option.id;
             return (
               <Pressable
@@ -195,8 +274,8 @@ export function FloatingCapsuleAppearanceSection({
                   },
                 ]}
               >
-                <StyleThumbnail
-                  styleId={option.id}
+                <StylePreviewStage
+                  option={option}
                   sizeId={appearance.size}
                   selected={selected}
                 />
@@ -226,7 +305,7 @@ export function FloatingCapsuleAppearanceSection({
           <View style={styles.sectionHeader}>
             <Text style={[styles.subLabel, { color: C.textSecondary }]}>尺寸</Text>
             <Text style={[styles.sectionSummary, { color: C.textTertiary }]}>
-              {activeSize.label}（{activeSize.dp}dp）
+              {activeSize.label} · {activeSize.hint}
             </Text>
           </View>
           <View
@@ -247,7 +326,7 @@ export function FloatingCapsuleAppearanceSection({
                   feedback="row"
                   disabled={busy}
                   accessibilityRole="button"
-                  accessibilityLabel={`悬浮球尺寸 ${opt.label} ${opt.dp}dp`}
+                  accessibilityLabel={`悬浮球尺寸 ${opt.label}`}
                   accessibilityState={{ selected, disabled: busy }}
                   testID={`capsule-size-${opt.id}`}
                   onPress={() => selectSize(opt.id)}
@@ -289,7 +368,7 @@ export function FloatingCapsuleAppearanceSection({
           <View style={styles.fadeTextCol}>
             <Text style={[styles.fadeTitle, { color: C.text }]}>闲置自动半透明</Text>
             <Text style={[styles.fadeSub, { color: C.textSecondary }]}>
-              约 4 秒无操作淡至 40%，触摸或待处理时立即恢复
+              约 3.8 秒无操作淡出缩边，触摸或待处理时立即恢复
             </Text>
           </View>
           <Switch
@@ -311,7 +390,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SETTINGS_ROW_PADDING_H,
     paddingTop: 12,
     paddingBottom: 12,
-    gap: 12,
+    gap: 10,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -330,6 +409,45 @@ const styles = StyleSheet.create({
   sectionSummary: {
     fontSize: 12,
   },
+  featuredTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    padding: 9,
+    gap: 10,
+  },
+  featuredTextCol: {
+    flex: 1,
+    gap: 4,
+    paddingLeft: 2,
+  },
+  featuredTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  defaultBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+  },
+  defaultBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  featuredSub: {
+    fontSize: 11.5,
+    lineHeight: 16,
+  },
+  featuredStage: {
+    width: 112,
+    height: 54,
+    borderRadius: 9,
+    overflow: 'hidden',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    position: 'relative',
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -340,7 +458,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     borderRadius: 12,
     padding: 8,
-    gap: 7,
+    gap: 6,
   },
   stage: {
     height: 60,
@@ -358,58 +476,67 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   stageLineShort: {
-    width: 28,
+    width: 24,
     height: 3.5,
     borderRadius: 2,
   },
   stageLineLong: {
-    width: 44,
+    width: 40,
     height: 3.5,
     borderRadius: 2,
   },
-  nativeSculpturePreview: {
-    width: 56,
-    height: 56,
-  },
-  nativeLiquidPreview: {
+  nativeDotMatrixPreview: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
-    width: 44,
+    width: 96,
   },
-  fallbackDiamond: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    borderWidth: 1.2,
-    transform: [{ rotate: '45deg' }],
-  },
-  fallbackLiquid: {
+  nativePeekPreview: {
     position: 'absolute',
     right: 0,
-    top: 7,
-    width: 18,
-    height: 46,
-    borderTopLeftRadius: 14,
-    borderBottomLeftRadius: 14,
-    borderLeftWidth: 1.2,
-    borderTopWidth: 1.2,
-    borderBottomWidth: 1.2,
+    top: 2,
+    bottom: 2,
+    width: 52,
   },
-  fallbackFeather: {
-    width: 34,
-    height: 18,
-    borderTopLeftRadius: 14,
-    borderBottomRightRadius: 14,
-    borderWidth: 1.2,
-    transform: [{ rotate: '-32deg' }],
+  nativeAvatarPreview: {
+    width: 52,
+    height: 52,
+  },
+  fallbackPorcelainPill: {
+    position: 'absolute',
+    right: 0,
+    width: 56,
+    height: 24,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
+    borderWidth: 1,
+    borderRightWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  fallbackDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  fallbackPeekTab: {
+    position: 'absolute',
+    right: 0,
+    width: 26,
+    height: 44,
+    borderTopLeftRadius: 16,
+    borderBottomLeftRadius: 16,
+    borderWidth: 1,
+    borderRightWidth: 0,
   },
   fallbackAvatarHalo: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    borderWidth: 2,
+    borderWidth: 1.6,
     padding: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -453,7 +580,7 @@ const styles = StyleSheet.create({
   fadeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: 11,
+    paddingTop: 10,
     gap: 12,
   },
   fadeTextCol: {

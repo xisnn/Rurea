@@ -244,6 +244,19 @@ internal class BrandLauncher(private val react: ReactApplicationContext, private
         internal fun brandMonogram(id: String?): String =
             if (id?.trim()?.lowercase() == "hotaru") "H" else "R"
 
+        internal fun peekAssetPath(
+            style: com.dshpocket.agent.core.CapsuleStyle,
+            pose: com.dshpocket.agent.core.CapsulePeekPose,
+        ): String? {
+            val slug = when (style) {
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_RUREA -> "rurea"
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_HOTARU -> "hotaru"
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT -> "cat"
+                else -> return null
+            }
+            return "capsule/peek_${slug}_${pose.wire}.png"
+        }
+
         internal data class CapsuleJewelPalette(
             val deep: Int,
             val mid: Int,

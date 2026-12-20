@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -9,71 +10,96 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PointF
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.os.Build
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import com.dshpocket.agent.core.CapsuleEdge
-import com.dshpocket.agent.core.CapsuleGeometry
 import com.dshpocket.agent.core.CapsuleMetrics
+import com.dshpocket.agent.core.CapsuleMorphMode
+import com.dshpocket.agent.core.CapsulePeekPose
 import com.dshpocket.agent.core.CapsuleSignal
 import com.dshpocket.agent.core.CapsuleSize
 import com.dshpocket.agent.core.CapsuleStyle
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
+/**
+ * Decoupled theme snapshot so [FloatingCapsulePillView] renders identically on both
+ * the accessibility overlay window and the React Native Settings preview cards.
+ */
 internal data class CapsuleThemeColors(
-    val dark: Boolean,
     val brandId: String,
+    val dark: Boolean,
     val paper: Int,
     val cardSurface: Int,
     val accent: Int,
-    val accentWash: Int,
     val amber: Int,
     val line: Int,
 ) {
     companion object {
         fun fromOverlay(ui: AccessibilityOverlayUi): CapsuleThemeColors = CapsuleThemeColors(
-            dark = ui.dark,
             brandId = ui.brand,
+            dark = ui.dark,
             paper = ui.paper,
             cardSurface = ui.cardSurface,
             accent = ui.accent,
-            accentWash = ui.accentWash,
             amber = ui.amber,
             line = ui.line,
         )
 
-        fun fromContext(context: Context, dark: Boolean, brandId: String? = null): CapsuleThemeColors {
-            val resolvedBrand = brandId?.takeIf { it.isNotBlank() } ?: BrandLauncher.selectedBrandId(context)
-            val fallback = BrandLauncher.OverlayBrandPalette(
-                brandId = resolvedBrand,
-                ink = Color.parseColor(if (dark) "#EFEBF5" else "#282334"),
-                secondaryInk = Color.parseColor(if (dark) "#B8B0C8" else "#5A526A"),
-                paper = Color.parseColor(if (dark) "#1F1C2A" else "#FCF9F8"),
-                cardSurface = Color.parseColor(if (dark) "#2B273A" else "#F2EAEF"),
-                onAccent = Color.parseColor(if (dark) "#14121B" else "#FFFFFF"),
-                line = if (dark) 0x2EEDE6FA else 0x28443A56,
-                accent = Color.parseColor(if (dark) "#A496C4" else "#756497"),
-                accentWash = if (dark) 0x2EA496C4 else 0x18756497,
-                success = Color.parseColor(if (dark) "#7AB09B" else "#3A6B59"),
-                danger = Color.parseColor(if (dark) "#EC9CB0" else "#A63E52"),
-                amber = Color.parseColor(if (dark) "#E5B56E" else "#8F5B1B"),
-            )
-            val palette = BrandLauncher.overlayPalette(context, dark, !dark, fallback)
+        fun fromContext(
+            context: Context,
+            dark: Boolean = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES,
+            brandId: String = BrandLauncher.selectedBrandId(context),
+        ): CapsuleThemeColors {
+            val fallback = if (dark) {
+                BrandLauncher.OverlayBrandPalette(
+                    brandId = "rurea",
+                    ink = Color.parseColor("#ECECF2"),
+                    secondaryInk = Color.parseColor("#A4A2B2"),
+                    paper = Color.parseColor("#1D1D24"),
+                    cardSurface = Color.parseColor("#282834"),
+                    onAccent = Color.parseColor("#FFFFFF"),
+                    line = 0x26E2E0EC,
+                    accent = Color.parseColor("#9B86D6"),
+                    accentWash = 0x289B86D6,
+                    success = Color.parseColor("#7AB09B"),
+                    danger = Color.parseColor("#EC9CB0"),
+                    amber = Color.parseColor("#E6A647"),
+                )
+            } else {
+                BrandLauncher.OverlayBrandPalette(
+                    brandId = "rurea",
+                    ink = Color.parseColor("#2A2633"),
+                    secondaryInk = Color.parseColor("#6D667B"),
+                    paper = Color.parseColor("#FAF8F4"),
+                    cardSurface = Color.parseColor("#F2EFE9"),
+                    onAccent = Color.parseColor("#FFFFFF"),
+                    line = 0x223E384B,
+                    accent = Color.parseColor("#6D59A8"),
+                    accentWash = 0x1A6D59A8,
+                    success = Color.parseColor("#3A6B59"),
+                    danger = Color.parseColor("#A63E52"),
+                    amber = Color.parseColor("#D9942E"),
+                )
+            }
+            val palette = BrandLauncher.overlayPalette(context, dark = dark, light = !dark, fallback = fallback)
             return CapsuleThemeColors(
+                brandId = brandId,
                 dark = dark,
-                brandId = resolvedBrand,
                 paper = palette.paper,
                 cardSurface = palette.cardSurface,
                 accent = palette.accent,
-                accentWash = palette.accentWash,
                 amber = palette.amber,
                 line = palette.line,
             )
@@ -82,71 +108,61 @@ internal data class CapsuleThemeColors(
 }
 
 /**
- * Pure native Canvas v2 sculptural renderer for the 4 curated floating capsule styles:
- * - [CapsuleStyle.STAR_CORE] (default): faceted 4-point crystal star jewel with 8 optical facets & pearl core
- * - [CapsuleStyle.LIQUID_DROP]: edge-fused tangential liquid glass meniscus with curved specular ribbon
- * - [CapsuleStyle.ORIGAMI_FEATHER]: moon-white & gilded-gold 6-facet soaring origami wing/feather
- * - [CapsuleStyle.AVATAR]: circular partner avatar with dual-layer micro-glow metallic/glass status bezel
+ * Pure native Android Canvas renderer for the v3 All-Star 5 floating capsule styles:
+ * 1. `dot_matrix` (Jade Porcelain Dot-Matrix — default): warm frosted ceramic with elastic 4-mode morphing
+ *    (dormant edge bean / running amber sine-wave / collection tray mini paper cards / voice dot equalizer).
+ * 2. `peek_rurea`, `peek_hotaru`, `peek_cat`: transparent-background edge-peeking character sprites with
+ *    3 poses (`idle` tucked sleep / `active` edge peek / `alert` glowing orb or star) and automatic L/R mirroring.
+ * 3. `avatar`: airy circular partner avatar with luminous moon-white frosted glass rim and feather-light shadow.
+ *
+ * Every draw step explicitly resets Paint state (`resetFill` / `resetStroke`) so Skia Shaders, alpha,
+ * and MaskFilters never leak across layers.
  */
 internal class FloatingCapsulePillView(
     context: Context,
-    private var theme: CapsuleThemeColors,
+    initialTheme: CapsuleThemeColors,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
-    private val mainPath = Path()
-    private val subPath = Path()
-    private val clipPath = Path()
-    private val tempRect = RectF()
-    private val innerRect = RectF()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val workPath = Path()
+    private val workRect = RectF()
+    private val srcRect = Rect()
 
-    private var style: CapsuleStyle = CapsuleStyle.STAR_CORE
+    private var theme: CapsuleThemeColors = initialTheme
+    private var style: CapsuleStyle = CapsuleStyle.DOT_MATRIX
     private var size: CapsuleSize = CapsuleSize.MEDIUM
-    private var geometry: CapsuleGeometry = CapsuleMetrics.compute(style, size)
     private var edge: CapsuleEdge = CapsuleEdge.RIGHT
     private var signal: CapsuleSignal = CapsuleSignal.IDLE
+    private var morphMode: CapsuleMorphMode = CapsuleMorphMode.DORMANT
+    private var peekPose: CapsulePeekPose = CapsulePeekPose.ACTIVE
+    private var trayCount: Int = 0
     private var dragging: Boolean = false
     private var avatarBitmap: Bitmap? = null
+    private var peekBitmap: Bitmap? = null
     private var fallbackMonogram: String = "R"
     private var motionEnabled: Boolean = true
     private var previewFit: Boolean = false
-    private var pulsePhase: Float = 0f
-    private var pulseAnimator: ValueAnimator? = null
+
+    // Elastic morph interpolation (in dp) for dot_matrix transitions
+    private var animatedWdp: Float = 36f
+    private var animatedHdp: Float = 28f
+    private var animatedRadiusDp: Float = 14f
+    private var morphAnimator: ValueAnimator? = null
+
+    // Ambient live wave phase (0..1) used only when running / attention / voice
+    private var phaseAnimator: ValueAnimator? = null
+    private var phase: Float = 0f
 
     init {
         isClickable = false
         isFocusable = false
-    }
-
-    private fun dpF(value: Float): Float = value * density
-
-    private fun resetFill(color: Int = Color.WHITE): Paint = fillPaint.apply {
-        reset()
-        isAntiAlias = true
-        style = Paint.Style.FILL
-        this.color = color
-    }
-
-    private fun resetStroke(
-        widthPx: Float,
-        color: Int = Color.WHITE,
-        cap: Paint.Cap = Paint.Cap.ROUND,
-        join: Paint.Join = Paint.Join.ROUND,
-    ): Paint = strokePaint.apply {
-        reset()
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeWidth = widthPx
-        strokeCap = cap
-        strokeJoin = join
-        this.color = color
+        setWillNotDraw(false)
     }
 
     fun bind(
@@ -159,945 +175,659 @@ internal class FloatingCapsulePillView(
         avatarBitmap: Bitmap?,
         fallbackMonogram: String,
         motionEnabled: Boolean,
+        morphMode: CapsuleMorphMode = CapsuleMorphMode.DORMANT,
+        peekPose: CapsulePeekPose = CapsulePeekPose.ACTIVE,
+        peekBitmap: Bitmap? = null,
+        trayCount: Int = 0,
         previewFit: Boolean = false,
     ) {
+        val styleChanged = this.style != style
+        val morphChanged = this.morphMode != morphMode || this.size != size
         this.theme = theme
         this.style = style
         this.size = size
-        this.geometry = CapsuleMetrics.compute(style, size)
         this.edge = edge
         this.signal = signal
+        this.morphMode = morphMode
+        this.peekPose = peekPose
+        this.trayCount = trayCount
         this.dragging = dragging
         this.avatarBitmap = avatarBitmap
+        this.peekBitmap = peekBitmap
         this.fallbackMonogram = fallbackMonogram.ifBlank { "R" }
         this.motionEnabled = motionEnabled
         this.previewFit = previewFit
-        syncPulseAnimator()
+
+        val targetGeo = CapsuleMetrics.compute(style, size, morphMode, peekPose)
+        val targetW = targetGeo.visualWidthDp.toFloat()
+        val targetH = targetGeo.visualHeightDp.toFloat()
+        val targetR = targetGeo.cornerRadiusDp
+
+        if (style == CapsuleStyle.DOT_MATRIX) {
+            if (!motionEnabled || previewFit || styleChanged || !isAttachedToWindow) {
+                stopMorphAnimator()
+                animatedWdp = targetW
+                animatedHdp = targetH
+                animatedRadiusDp = targetR
+            } else if (morphChanged) {
+                animateDotMatrixMorph(targetW, targetH, targetR)
+            }
+        } else {
+            stopMorphAnimator()
+            animatedWdp = targetW
+            animatedHdp = targetH
+            animatedRadiusDp = targetR
+        }
+
+        syncPhaseAnimator()
         invalidate()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        syncPulseAnimator()
+        syncPhaseAnimator()
     }
 
     override fun onDetachedFromWindow() {
-        stopPulseAnimator()
+        stopPhaseAnimator()
+        stopMorphAnimator()
         super.onDetachedFromWindow()
     }
 
-    private fun syncPulseAnimator() {
-        val shouldAnimate = isAttachedToWindow && motionEnabled && signal != CapsuleSignal.IDLE
-        if (!shouldAnimate) {
-            stopPulseAnimator()
-            pulsePhase = 0f
+    private fun animateDotMatrixMorph(targetW: Float, targetH: Float, targetR: Float) {
+        stopMorphAnimator()
+        val startW = animatedWdp
+        val startH = animatedHdp
+        val startR = animatedRadiusDp
+        if (abs(startW - targetW) < 0.25f && abs(startH - targetH) < 0.25f) {
+            animatedWdp = targetW
+            animatedHdp = targetH
+            animatedRadiusDp = targetR
+            invalidate()
             return
         }
-        val targetDuration = if (signal == CapsuleSignal.ATTENTION) 1_400L else 2_200L
-        val existing = pulseAnimator
-        if (existing != null && existing.duration == targetDuration && existing.isRunning) return
-        stopPulseAnimator()
-        pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = targetDuration
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.RESTART
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener {
-                pulsePhase = it.animatedValue as Float
+        morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 250L
+            interpolator = DecelerateInterpolator(2.0f)
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                animatedWdp = startW + (targetW - startW) * t
+                animatedHdp = startH + (targetH - startH) * t
+                animatedRadiusDp = startR + (targetR - startR) * t
                 invalidate()
             }
             start()
         }
     }
 
-    private fun stopPulseAnimator() {
-        pulseAnimator?.cancel()
-        pulseAnimator = null
+    private fun stopMorphAnimator() {
+        morphAnimator?.cancel()
+        morphAnimator = null
     }
 
-    private fun withAlpha(color: Int, alphaFraction: Float): Int {
-        val a = (alphaFraction.coerceIn(0f, 1f) * 255f).toInt()
-        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
-    }
-
-    private fun breathWave(): Float {
-        if (!motionEnabled || signal == CapsuleSignal.IDLE) return 0f
-        return (0.5f - 0.5f * cos(pulsePhase * 2.0 * PI)).toFloat()
-    }
-
-    private fun drawPathShadow(
-        canvas: Canvas,
-        path: Path,
-        dx: Float,
-        dy: Float,
-        blurRadius: Float,
-        color: Int,
-        alphaFraction: Float,
-    ) {
-        if (alphaFraction <= 0f) return
-        canvas.save()
-        canvas.translate(dx, dy)
-        shadowPaint.reset()
-        shadowPaint.isAntiAlias = true
-        shadowPaint.style = Paint.Style.FILL
-        if (Build.VERSION.SDK_INT >= 28 && blurRadius > 0.5f) {
-            shadowPaint.color = withAlpha(color, alphaFraction)
-            shadowPaint.maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
-            canvas.drawPath(path, shadowPaint)
-        } else {
-            // Safe layered fallback on older software/hardware pipelines
-            val steps = 3
-            for (i in steps downTo 1) {
-                val frac = alphaFraction * (0.45f / i)
-                shadowPaint.color = withAlpha(color, frac)
-                canvas.save()
-                val pad = (i - 1) * dpF(0.9f)
-                canvas.translate(0f, pad * 0.45f)
-                canvas.drawPath(path, shadowPaint)
-                canvas.restore()
-            }
+    private fun syncPhaseAnimator() {
+        val needsMotion = isAttachedToWindow &&
+            motionEnabled &&
+            !previewFit &&
+            (
+                (style == CapsuleStyle.DOT_MATRIX && (morphMode == CapsuleMorphMode.RUNNING || morphMode == CapsuleMorphMode.VOICE)) ||
+                    (style == CapsuleStyle.AVATAR && (signal == CapsuleSignal.RUNNING || signal == CapsuleSignal.ATTENTION))
+                )
+        if (!needsMotion) {
+            stopPhaseAnimator()
+            phase = if (previewFit) 0.22f else 0f
+            return
         }
-        shadowPaint.maskFilter = null
-        canvas.restore()
+        val targetDuration = when {
+            style == CapsuleStyle.DOT_MATRIX && morphMode == CapsuleMorphMode.VOICE -> 820L
+            signal == CapsuleSignal.ATTENTION -> 1200L
+            else -> 1850L
+        }
+        val existing = phaseAnimator
+        if (existing != null && existing.isRunning && existing.duration == targetDuration) return
+        stopPhaseAnimator()
+        phaseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = targetDuration
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
-    private fun visualDiameterPx(): Float {
-        val minSide = min(width, height).toFloat()
-        return if (previewFit) {
-            (minSide * 0.78f).coerceAtLeast(dpF(20f))
-        } else {
-            dpF(geometry.visualWidthDp.toFloat()).coerceAtMost(minSide - dpF(4f))
+    private fun stopPhaseAnimator() {
+        phaseAnimator?.cancel()
+        phaseAnimator = null
+    }
+
+    private fun dp(value: Float): Float = value * density
+
+    private fun resetFill(alpha: Int = 255): Paint = fillPaint.apply {
+        reset()
+        isAntiAlias = true
+        style = Paint.Style.FILL
+        color = Color.WHITE
+        this.alpha = alpha.coerceIn(0, 255)
+    }
+
+    private fun resetStroke(
+        widthPx: Float,
+        color: Int,
+        alpha: Int = 255,
+        cap: Paint.Cap = Paint.Cap.ROUND,
+    ): Paint = strokePaint.apply {
+        reset()
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = widthPx
+        strokeCap = cap
+        strokeJoin = Paint.Join.ROUND
+        this.color = color
+        this.alpha = alpha.coerceIn(0, 255)
+    }
+
+    private fun applyBlur(paint: Paint, radiusPx: Float) {
+        if (Build.VERSION.SDK_INT >= 28 && radiusPx >= 0.6f) {
+            paint.maskFilter = BlurMaskFilter(radiusPx, BlurMaskFilter.Blur.NORMAL)
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (width <= 0 || height <= 0) return
-        when (style) {
-            CapsuleStyle.STAR_CORE -> drawStarCore(canvas)
-            CapsuleStyle.LIQUID_DROP -> drawLiquidDrop(canvas)
-            CapsuleStyle.ORIGAMI_FEATHER -> drawOrigamiFeather(canvas)
-            CapsuleStyle.AVATAR -> drawAvatar(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 1f || h <= 1f) return
+
+        when {
+            style == CapsuleStyle.DOT_MATRIX -> drawDotMatrix(canvas, w, h)
+            style.isPeekCharacter -> drawPeekCharacter(canvas, w, h)
+            else -> drawAiryAvatar(canvas, w, h)
         }
     }
 
-    // ── Style 1: STAR_CORE (琉璃星核 · 异形切面四芒星宝石) ──────────────
-    private fun buildStarPath(out: Path, cx: Float, cy: Float, outerR: Float, waistR: Float) {
-        // Sculpted 4-point star diamond with softly polished tips and smooth concave crystal waists.
-        val tipBevel = outerR * 0.085f
-        val ctrlOut = outerR * 0.44f
-        val ctrlWaist = waistR * 0.92f
-        val diag = 0.70710678f
-        val wx = waistR * diag
-        val wy = waistR * diag
+    // ── 1. 玉瓷点阵 (DOT_MATRIX): 暖白磨砂玉瓷 + 4 态弹性变形 ─────────────────────────
 
-        out.reset()
-        // Top tip (slightly rounded via smooth cubic shoulder)
-        out.moveTo(cx - tipBevel, cy - outerR + tipBevel * 0.55f)
-        out.quadTo(cx, cy - outerR - tipBevel * 0.35f, cx + tipBevel, cy - outerR + tipBevel * 0.55f)
-        // Top -> NE waist -> Right tip
-        out.cubicTo(
-            cx + tipBevel * 1.4f, cy - ctrlOut,
-            cx + ctrlWaist * 0.78f, cy - ctrlWaist * 0.78f,
-            cx + wx, cy - wy,
-        )
-        out.cubicTo(
-            cx + ctrlWaist * 0.78f, cy - ctrlWaist * 0.78f,
-            cx + ctrlOut, cy - tipBevel * 1.4f,
-            cx + outerR - tipBevel * 0.55f, cy - tipBevel,
-        )
-        // Right tip
-        out.quadTo(cx + outerR + tipBevel * 0.35f, cy, cx + outerR - tipBevel * 0.55f, cy + tipBevel)
-        // Right -> SE waist -> Bottom tip
-        out.cubicTo(
-            cx + ctrlOut, cy + tipBevel * 1.4f,
-            cx + ctrlWaist * 0.78f, cy + ctrlWaist * 0.78f,
-            cx + wx, cy + wy,
-        )
-        out.cubicTo(
-            cx + ctrlWaist * 0.78f, cy + ctrlWaist * 0.78f,
-            cx + tipBevel * 1.4f, cy + ctrlOut,
-            cx + tipBevel, cy + outerR - tipBevel * 0.55f,
-        )
-        // Bottom tip
-        out.quadTo(cx, cy + outerR + tipBevel * 0.35f, cx - tipBevel, cy + outerR - tipBevel * 0.55f)
-        // Bottom -> SW waist -> Left tip
-        out.cubicTo(
-            cx - tipBevel * 1.4f, cy + ctrlOut,
-            cx - ctrlWaist * 0.78f, cy + ctrlWaist * 0.78f,
-            cx - wx, cy + wy,
-        )
-        out.cubicTo(
-            cx - ctrlWaist * 0.78f, cy + ctrlWaist * 0.78f,
-            cx - ctrlOut, cy + tipBevel * 1.4f,
-            cx - outerR + tipBevel * 0.55f, cy + tipBevel,
-        )
-        // Left tip
-        out.quadTo(cx - outerR - tipBevel * 0.35f, cy, cx - outerR + tipBevel * 0.55f, cy - tipBevel)
-        // Left -> NW waist -> Top tip
-        out.cubicTo(
-            cx - ctrlOut, cy - tipBevel * 1.4f,
-            cx - ctrlWaist * 0.78f, cy - ctrlWaist * 0.78f,
-            cx - wx, cy - wy,
-        )
-        out.cubicTo(
-            cx - ctrlWaist * 0.78f, cy - ctrlWaist * 0.78f,
-            cx - tipBevel * 1.4f, cy - ctrlOut,
-            cx - tipBevel, cy - outerR + tipBevel * 0.55f,
-        )
-        out.close()
-    }
-
-    private fun drawStarCore(canvas: Canvas) {
-        val d = visualDiameterPx()
-        val cx = width / 2f
-        val cy = height / 2f
-        val outerR = d * 0.52f
-        val waistR = outerR * 0.44f
-        val wave = breathWave()
-        val isAttention = signal == CapsuleSignal.ATTENTION
-        val jewel = BrandLauncher.capsuleJewelPalette(theme.brandId, theme.dark)
-
-        val deepCol = if (isAttention) Color.parseColor("#9E4E09") else jewel.deep
-        val midCol = if (isAttention) Color.parseColor("#E39C32") else jewel.mid
-        val lightCol = if (isAttention) Color.parseColor("#FBE09B") else jewel.light
-        val pearlCol = if (isAttention) Color.parseColor("#FFF8DF") else jewel.pearl
-
-        buildStarPath(mainPath, cx, cy, outerR, waistR)
-
-        // Attention molten amber outer aura pulse
-        if (isAttention) {
-            val auraScale = 1f + 0.10f * pulsePhase
-            buildStarPath(subPath, cx, cy, outerR * auraScale, waistR * auraScale)
-            drawPathShadow(
-                canvas,
-                subPath,
-                0f,
-                0f,
-                dpF(5f),
-                Color.parseColor("#F2A83B"),
-                0.42f * (1f - pulsePhase),
-            )
+    private fun drawDotMatrix(canvas: Canvas, w: Float, h: Float) {
+        val targetWpx: Float
+        val targetHpx: Float
+        val radiusPx: Float
+        if (previewFit) {
+            // Fit proportionally inside the Settings preview stage
+            val geo = CapsuleMetrics.compute(style, size, morphMode, peekPose)
+            val aspect = geo.visualWidthDp.toFloat() / geo.visualHeightDp.toFloat().coerceAtLeast(1f)
+            val maxW = w - dp(8f)
+            val maxH = h - dp(10f)
+            if (maxW / maxH > aspect) {
+                targetHpx = maxH.coerceAtMost(dp(geo.visualHeightDp.toFloat()))
+                targetWpx = targetHpx * aspect
+            } else {
+                targetWpx = maxW.coerceAtMost(dp(geo.visualWidthDp.toFloat()))
+                targetHpx = targetWpx / aspect
+            }
+            radiusPx = min(targetHpx * 0.48f, dp(geo.cornerRadiusDp))
+        } else {
+            targetWpx = dp(animatedWdp).coerceAtMost(w - dp(4f))
+            targetHpx = dp(animatedHdp).coerceAtMost(h - dp(6f))
+            radiusPx = min(targetHpx * 0.48f, dp(animatedRadiusDp))
         }
 
-        // Dual ambient + contact shadow so the crystal jewel floats crisply on BOTH pure white & dark wallpapers
-        val shadowColor = if (isAttention) Color.parseColor("#4A2606") else Color.parseColor("#1D1333")
-        drawPathShadow(canvas, mainPath, 0f, dpF(2.4f), dpF(4.4f), shadowColor, if (theme.dark) 0.52f else 0.30f)
-        drawPathShadow(canvas, mainPath, 0f, dpF(0.9f), dpF(1.4f), shadowColor, if (theme.dark) 0.40f else 0.20f)
+        val left: Float
+        val right: Float
+        if (dragging) {
+            left = (w - targetWpx) / 2f
+            right = left + targetWpx
+        } else if (edge == CapsuleEdge.RIGHT) {
+            right = w
+            left = (w - targetWpx).coerceAtLeast(dp(2f))
+        } else {
+            left = 0f
+            right = targetWpx.coerceAtMost(w - dp(2f))
+        }
+        val top = (h - targetHpx) / 2f
+        val bottom = top + targetHpx
+        workRect.set(left, top, right, bottom)
 
-        // Base multi-stop luminous crystal body
+        val dockCorner = if (dragging) radiusPx else dp(3f)
+        val radii = if (edge == CapsuleEdge.RIGHT && !dragging) {
+            floatArrayOf(radiusPx, radiusPx, dockCorner, dockCorner, dockCorner, dockCorner, radiusPx, radiusPx)
+        } else if (edge == CapsuleEdge.LEFT && !dragging) {
+            floatArrayOf(dockCorner, dockCorner, radiusPx, radiusPx, radiusPx, radiusPx, dockCorner, dockCorner)
+        } else {
+            floatArrayOf(radiusPx, radiusPx, radiusPx, radiusPx, radiusPx, radiusPx, radiusPx, radiusPx)
+        }
+
+        workPath.reset()
+        workPath.addRoundRect(workRect, radii, Path.Direction.CW)
+
+        // Feather-light neutral warm shadow (ZERO dark purple!)
         canvas.save()
-        canvas.clipPath(mainPath)
+        canvas.translate(if (edge == CapsuleEdge.RIGHT && !dragging) -dp(1.2f) else dp(1.2f), dp(2.2f))
+        val ambientShadow = resetFill(if (theme.dark) 62 else 34).apply {
+            color = Color.rgb(62, 58, 54)
+            applyBlur(this, dp(4.2f))
+        }
+        canvas.drawPath(workPath, ambientShadow)
+        canvas.restore()
 
-        resetFill().apply {
+        canvas.save()
+        canvas.translate(0f, dp(0.9f))
+        val contactShadow = resetFill(if (theme.dark) 44 else 22).apply {
+            color = Color.rgb(74, 68, 62)
+            applyBlur(this, dp(1.6f))
+        }
+        canvas.drawPath(workPath, contactShadow)
+        canvas.restore()
+
+        // High-key matte jade porcelain body (#FAF8F4 -> #F0ECE5)
+        val bodyTop = Color.parseColor("#FCFBF8")
+        val bodyMid = Color.parseColor("#F6F3ED")
+        val bodyBot = Color.parseColor("#EAE5DC")
+        val bodyPaint = resetFill(248).apply {
             shader = LinearGradient(
-                cx - outerR * 0.75f,
-                cy - outerR * 0.78f,
-                cx + outerR * 0.80f,
-                cy + outerR * 0.82f,
-                intArrayOf(pearlCol, lightCol, midCol, deepCol),
-                floatArrayOf(0f, 0.28f, 0.62f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(mainPath, fillPaint)
-
-        // 8 cut optical crystal facets radiating from center to N/NE/E/SE/S/SW/W/NW
-        val diag = 0.70710678f
-        val wx = waistR * diag
-        val wy = waistR * diag
-        val pts = arrayOf(
-            PointF(cx, cy - outerR),         // 0: N
-            PointF(cx + wx, cy - wy),        // 1: NE
-            PointF(cx + outerR, cy),         // 2: E
-            PointF(cx + wx, cy + wy),        // 3: SE
-            PointF(cx, cy + outerR),         // 4: S
-            PointF(cx - wx, cy + wy),        // 5: SW
-            PointF(cx - outerR, cy),         // 6: W
-            PointF(cx - wx, cy - wy),        // 7: NW
-        )
-        // Facet tint overlay colors simulating top-left directional key light + bottom-right glass refraction
-        val facetColors = intArrayOf(
-            withAlpha(Color.WHITE, 0.24f),                       // N-NE (upper lit-mid)
-            withAlpha(deepCol, 0.14f),                           // NE-E (soft shade)
-            withAlpha(deepCol, 0.30f),                           // E-SE (rich deep facet)
-            withAlpha(deepCol, 0.42f),                           // SE-S (deepest cut)
-            withAlpha(midCol, 0.18f),                            // S-SW (reflected bounce)
-            withAlpha(Color.WHITE, 0.18f),                       // SW-W (side catch-light)
-            withAlpha(Color.WHITE, 0.38f),                       // W-NW (bright bevel)
-            withAlpha(Color.WHITE, 0.54f),                       // NW-N (primary specular facet)
-        )
-        for (i in 0 until 8) {
-            val p1 = pts[i]
-            val p2 = pts[(i + 1) % 8]
-            subPath.reset()
-            subPath.moveTo(cx, cy)
-            subPath.lineTo(p1.x, p1.y)
-            subPath.lineTo(p2.x, p2.y)
-            subPath.close()
-            resetFill(facetColors[i])
-            canvas.drawPath(subPath, fillPaint)
-        }
-
-        // Bottom-right internal refractive caustic glow (gives glass transparency depth)
-        resetFill().apply {
-            shader = RadialGradient(
-                cx + outerR * 0.24f,
-                cy + outerR * 0.26f,
-                outerR * 0.56f,
-                intArrayOf(
-                    withAlpha(pearlCol, 0.34f + 0.14f * wave),
-                    withAlpha(lightCol, 0.14f),
-                    Color.TRANSPARENT,
-                ),
+                workRect.left,
+                workRect.top,
+                workRect.left,
+                workRect.bottom,
+                intArrayOf(bodyTop, bodyMid, bodyBot),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawCircle(cx + outerR * 0.24f, cy + outerR * 0.26f, outerR * 0.56f, fillPaint)
+        canvas.drawPath(workPath, bodyPaint)
 
-        // Delicate crystalline facet ridge lines meeting at center
-        resetStroke(dpF(0.65f), withAlpha(Color.WHITE, 0.44f))
-        for (i in 0 until 8) {
-            val alpha = if (i == 0 || i == 6 || i == 7) 0.58f else 0.28f
-            strokePaint.color = withAlpha(Color.WHITE, alpha)
-            canvas.drawLine(cx, cy, pts[i].x, pts[i].y, strokePaint)
+        // Subtle inner porcelain top-edge specular sheen
+        val insetRect = RectF(
+            workRect.left + dp(0.8f),
+            workRect.top + dp(0.8f),
+            workRect.right - dp(0.8f),
+            workRect.bottom - dp(0.8f),
+        )
+        val innerPath = Path().apply {
+            addRoundRect(insetRect, radii, Path.Direction.CW)
         }
+        val innerHighlight = resetStroke(dp(0.9f), Color.WHITE, 210)
+        canvas.drawPath(innerPath, innerHighlight)
 
-        // Inner radiant pearl star-core glow
-        val coreGlowR = outerR * (0.44f + if (signal != CapsuleSignal.IDLE) 0.08f * wave else 0f)
-        resetFill().apply {
+        // Delicate warm-gray hairline ceramic outline
+        val borderColor = if (signal == CapsuleSignal.ATTENTION) {
+            Color.parseColor("#E6A647")
+        } else {
+            Color.parseColor("#DDD7CE")
+        }
+        val borderAlpha = if (signal == CapsuleSignal.ATTENTION) 210 else 220
+        canvas.drawPath(workPath, resetStroke(dp(0.85f), borderColor, borderAlpha))
+
+        // Render active dot-matrix state content inside the porcelain body
+        when (morphMode) {
+            CapsuleMorphMode.DORMANT -> drawDormantDots(canvas, workRect)
+            CapsuleMorphMode.RUNNING -> drawRunningSineWave(canvas, workRect)
+            CapsuleMorphMode.TRAY -> drawTrayMiniCards(canvas, workRect)
+            CapsuleMorphMode.VOICE -> drawVoiceEqualizer(canvas, workRect)
+        }
+    }
+
+    private fun drawDormantDots(canvas: Canvas, rect: RectF) {
+        val cy = rect.centerY()
+        val shift = when {
+            dragging -> 0f
+            edge == CapsuleEdge.RIGHT -> -dp(1.2f)
+            else -> dp(1.2f)
+        }
+        val cx = rect.centerX() + shift
+        val dotR = (min(rect.width(), rect.height()) * 0.088f).coerceIn(dp(1.8f), dp(2.8f))
+        val spacing = dotR * 3.1f
+        val dotColor = Color.parseColor("#7B7773")
+        val p = resetFill(215).apply { color = dotColor }
+        canvas.drawCircle(cx - spacing / 2f, cy, dotR, p)
+        canvas.drawCircle(cx + spacing / 2f, cy, dotR, p)
+    }
+
+    private fun drawRunningSineWave(canvas: Canvas, rect: RectF) {
+        val rightDocked = edge == CapsuleEdge.RIGHT && !dragging
+        val ledR = (rect.height() * 0.11f).coerceIn(dp(2.4f), dp(3.6f))
+        val ledX = if (rightDocked) rect.right - dp(9.5f) else rect.left + dp(9.5f)
+        val cy = rect.centerY()
+
+        // Breathing warm-amber LED on docked side
+        val pulse = 0.72f + 0.28f * sin(phase * 2f * PI.toFloat())
+        val glowR = ledR * (2.6f + 0.5f * pulse)
+        val ledGlow = resetFill((135 * pulse).toInt()).apply {
             shader = RadialGradient(
-                cx,
+                ledX,
                 cy,
-                coreGlowR,
-                intArrayOf(
-                    withAlpha(Color.WHITE, 0.96f),
-                    withAlpha(pearlCol, 0.72f + 0.18f * wave),
-                    withAlpha(lightCol, 0.18f),
-                    Color.TRANSPARENT,
-                ),
-                floatArrayOf(0f, 0.34f, 0.68f, 1f),
+                glowR,
+                intArrayOf(Color.argb(180, 238, 174, 68), Color.argb(0, 238, 174, 68)),
+                floatArrayOf(0.15f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawCircle(cx, cy, coreGlowR, fillPaint)
+        canvas.drawCircle(ledX, cy, glowR, ledGlow)
+        val ledCore = resetFill(245).apply {
+            color = if (signal == CapsuleSignal.ATTENTION) Color.parseColor("#E89B2D") else Color.parseColor("#E6A647")
+        }
+        canvas.drawCircle(ledX, cy, ledR, ledCore)
+        canvas.drawCircle(ledX - ledR * 0.25f, cy - ledR * 0.25f, ledR * 0.36f, resetFill(225))
 
-        // Crisp inner diamond star-nucleus
-        val nucleusR = outerR * (0.20f + 0.03f * wave)
-        buildStarPath(subPath, cx, cy, nucleusR, nucleusR * 0.46f)
-        resetFill(Color.WHITE)
-        canvas.drawPath(subPath, fillPaint)
+        // Flowing warm-amber dot-matrix sine wave in the remaining capsule interior
+        val waveLeft = if (rightDocked) rect.left + dp(10f) else ledX + dp(9f)
+        val waveRight = if (rightDocked) ledX - dp(9f) else rect.right - dp(10f)
+        val span = (waveRight - waveLeft).coerceAtLeast(dp(12f))
+        val count = 13
+        val amp = rect.height() * 0.21f
+        val dotR = (rect.height() * 0.052f).coerceIn(dp(1.25f), dp(1.85f))
 
-        // Curved top-left specular glass sheen arc
-        subPath.reset()
-        subPath.moveTo(cx - outerR * 0.66f, cy - outerR * 0.06f)
-        subPath.quadTo(cx - waistR * 0.76f, cy - waistR * 0.76f, cx - outerR * 0.06f, cy - outerR * 0.66f)
-        resetStroke(dpF(1.35f)).apply {
-            shader = LinearGradient(
-                cx - outerR * 0.66f,
-                cy - outerR * 0.06f,
-                cx - outerR * 0.06f,
-                cy - outerR * 0.66f,
-                intArrayOf(Color.TRANSPARENT, withAlpha(Color.WHITE, 0.82f), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f),
+        for (i in 0 until count) {
+            val u = i.toFloat() / (count - 1).toFloat()
+            val x = waveLeft + u * span
+            val angle = u * 2.1f * PI.toFloat() - phase * 2f * PI.toFloat()
+            val y = cy + sin(angle) * amp
+            val highlight = (0.5f + 0.5f * cos(angle)).coerceIn(0f, 1f)
+            // Soft amber bloom behind peak dots
+            if (highlight > 0.45f) {
+                val bloom = resetFill((65 * highlight).toInt()).apply {
+                    color = Color.parseColor("#F0B44C")
+                    applyBlur(this, dotR * 1.4f)
+                }
+                canvas.drawCircle(x, y, dotR * 1.55f, bloom)
+            }
+            val dotAlpha = (140 + (115 * highlight)).toInt().coerceIn(135, 255)
+            val dotPaint = resetFill(dotAlpha).apply {
+                color = blendRgb(Color.parseColor("#E8D3B0"), Color.parseColor("#E59F3A"), highlight)
+            }
+            canvas.drawCircle(x, y, dotR * (0.86f + 0.22f * highlight), dotPaint)
+        }
+    }
+
+    private fun drawTrayMiniCards(canvas: Canvas, rect: RectF) {
+        val rightDocked = edge == CapsuleEdge.RIGHT && !dragging
+        val ledZoneW = dp(16f)
+        val cardsLeft = if (rightDocked) rect.left + dp(7.5f) else rect.left + ledZoneW + dp(3f)
+        val cardsRight = if (rightDocked) rect.right - ledZoneW - dp(3f) else rect.right - dp(7.5f)
+        val cardW = (cardsRight - cardsLeft).coerceAtLeast(dp(20f))
+        val gap = dp(3.5f)
+        val padV = dp(6.5f)
+        val cardH = ((rect.height() - padV * 2f - gap) / 2f).coerceAtLeast(dp(10f))
+        val cardR = (cardH * 0.34f).coerceIn(dp(3.5f), dp(6f))
+
+        // Draw 2 stacked mini porcelain paper cards (top: 3x3 micro dot grid, bottom: 2x2 micro dot grid)
+        for (idx in 0..1) {
+            val top = rect.top + padV + idx * (cardH + gap)
+            val cardRect = RectF(cardsLeft, top, cardsLeft + cardW, top + cardH)
+
+            // Crisp micro-card shadow
+            val shadowRect = RectF(cardRect).apply { offset(0f, dp(0.9f)) }
+            val cShadow = resetFill(24).apply {
+                color = Color.rgb(70, 64, 58)
+                applyBlur(this, dp(1.4f))
+            }
+            canvas.drawRoundRect(shadowRect, cardR, cardR, cShadow)
+
+            // Mini porcelain card fill + hairline border
+            val cFill = resetFill(252).apply { color = Color.parseColor("#FDFCFA") }
+            canvas.drawRoundRect(cardRect, cardR, cardR, cFill)
+            canvas.drawRoundRect(cardRect, cardR, cardR, resetStroke(dp(0.65f), Color.parseColor("#E2DDD4"), 215))
+
+            // Micro dot grid on the left side of each paper card (3x3 on top card, 2x2 on bottom card)
+            val gridN = if (idx == 0) 3 else 2
+            val dotR = (cardH * 0.068f).coerceIn(dp(0.85f), dp(1.25f))
+            val step = dotR * 2.9f
+            val gridW = (gridN - 1) * step
+            val startX = cardRect.left + dp(4.5f) + dotR
+            val startY = cardRect.centerY() - gridW / 2f
+            val dotP = resetFill(195).apply { color = Color.parseColor("#8A847D") }
+            for (r in 0 until gridN) {
+                for (c in 0 until gridN) {
+                    canvas.drawCircle(startX + c * step, startY + r * step, dotR, dotP)
+                }
+            }
+        }
+
+        // Right-edge (or left-edge) warm amber indicator LED + subtle count number
+        val ledX = if (rightDocked) rect.right - dp(9.5f) else rect.left + dp(9.5f)
+        val hasCount = trayCount > 0
+        val ledY = if (hasCount) rect.centerY() - dp(5.5f) else rect.centerY()
+        val ledR = dp(2.7f)
+        val ledGlow = resetFill(125).apply {
+            shader = RadialGradient(
+                ledX,
+                ledY,
+                ledR * 2.7f,
+                intArrayOf(Color.argb(175, 238, 174, 68), Color.argb(0, 238, 174, 68)),
+                floatArrayOf(0.15f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawPath(subPath, strokePaint)
+        canvas.drawCircle(ledX, ledY, ledR * 2.7f, ledGlow)
+        canvas.drawCircle(ledX, ledY, ledR, resetFill(245).apply { color = Color.parseColor("#E6A647") })
+        canvas.drawCircle(ledX - ledR * 0.25f, ledY - ledR * 0.25f, ledR * 0.35f, resetFill(220))
 
-        canvas.restore()
+        if (hasCount) {
+            textPaint.color = Color.parseColor("#6E6860")
+            textPaint.textSize = dp(9.5f)
+            val fm = textPaint.fontMetrics
+            val countY = rect.centerY() + dp(7.5f) - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(trayCount.toString(), ledX, countY, textPaint)
+        }
+    }
 
-        // Crisp outer rim light gradient (guarantees crisp silhouette on both pure white & pitch black)
-        resetStroke(dpF(1.05f)).apply {
+    private fun drawVoiceEqualizer(canvas: Canvas, rect: RectF) {
+        val cols = 7
+        val padX = dp(11f)
+        val innerW = (rect.width() - padX * 2f).coerceAtLeast(dp(24f))
+        val colStep = innerW / (cols - 1).toFloat()
+        val dotR = (rect.height() * 0.048f).coerceIn(dp(1.2f), dp(1.7f))
+        val rowStep = dotR * 2.85f
+        val maxRows = ((rect.height() - dp(10f)) / rowStep).toInt().coerceIn(3, 6)
+        val baseHeights = floatArrayOf(0.42f, 0.65f, 0.52f, 1.0f, 0.78f, 0.56f, 0.44f)
+
+        for (c in 0 until cols) {
+            val x = rect.left + padX + c * colStep
+            val isAmber = c in 2..4
+            val wave = if (previewFit) {
+                0f
+            } else {
+                0.24f * sin(phase * 2f * PI.toFloat() + c * 0.95f)
+            }
+            val level = (baseHeights[c] + wave).coerceIn(0.28f, 1f)
+            val activeDots = max(2, (level * maxRows).toInt().coerceAtMost(maxRows))
+            val totalH = (activeDots - 1) * rowStep
+            val startY = rect.centerY() - totalH / 2f
+
+            for (r in 0 until activeDots) {
+                val y = startY + r * rowStep
+                val distFromCenter = abs(r - (activeDots - 1) / 2f) / max(1f, activeDots / 2f)
+                val alpha = (235 - distFromCenter * 55f).toInt().coerceIn(150, 245)
+                if (isAmber && distFromCenter < 0.6f) {
+                    val glow = resetFill(55).apply {
+                        color = Color.parseColor("#E6A647")
+                        applyBlur(this, dotR * 1.4f)
+                    }
+                    canvas.drawCircle(x, y, dotR * 1.5f, glow)
+                }
+                val dotP = resetFill(alpha).apply {
+                    color = if (isAmber) Color.parseColor("#E6A647") else Color.parseColor("#7B7773")
+                }
+                canvas.drawCircle(x, y, dotR, dotP)
+            }
+        }
+    }
+
+    // ── 2. 扒边三角色 (PEEK_RUREA / PEEK_HOTARU / PEEK_CAT) ────────────────────────
+
+    private fun drawPeekCharacter(canvas: Canvas, w: Float, h: Float) {
+        val bmp = peekBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        if (bmp == null) {
+            // Ultra-brief graceful placeholder before async asset finishes decoding
+            drawFallbackPeekSilhouette(canvas, w, h)
+            return
+        }
+
+        val geo = CapsuleMetrics.compute(style, size, morphMode, peekPose)
+        val availW = if (previewFit) w - dp(4f) else dp(geo.visualWidthDp.toFloat()).coerceAtMost(w)
+        val availH = if (previewFit) h - dp(4f) else dp(geo.visualHeightDp.toFloat()).coerceAtMost(h)
+        val scale = min(availW / bmp.width.toFloat(), availH / bmp.height.toFloat())
+        val drawW = bmp.width * scale
+        val drawH = bmp.height * scale
+        val top = (h - drawH) / 2f
+
+        srcRect.set(0, 0, bmp.width, bmp.height)
+        bitmapPaint.alpha = 255
+        bitmapPaint.isFilterBitmap = true
+        bitmapPaint.isAntiAlias = true
+
+        if (dragging) {
+            val left = (w - drawW) / 2f
+            workRect.set(left, top, left + drawW, top + drawH)
+            canvas.save()
+            if (edge == CapsuleEdge.LEFT) {
+                canvas.scale(-1f, 1f, w / 2f, h / 2f)
+            }
+            canvas.drawBitmap(bmp, srcRect, workRect, bitmapPaint)
+            canvas.restore()
+            return
+        }
+
+        if (edge == CapsuleEdge.RIGHT) {
+            // Anchor flush to the right screen border (sprites face left and are cropped flush on the right)
+            workRect.set(w - drawW, top, w, top + drawH)
+            canvas.drawBitmap(bmp, srcRect, workRect, bitmapPaint)
+        } else {
+            // Mirror horizontally so the character peeks cleanly out of the left screen border
+            canvas.save()
+            canvas.scale(-1f, 1f, w / 2f, h / 2f)
+            workRect.set(w - drawW, top, w, top + drawH)
+            canvas.drawBitmap(bmp, srcRect, workRect, bitmapPaint)
+            canvas.restore()
+        }
+    }
+
+    private fun drawFallbackPeekSilhouette(canvas: Canvas, w: Float, h: Float) {
+        val r = min(w, h) * 0.34f
+        val cx = if (edge == CapsuleEdge.RIGHT) w - r * 0.55f else r * 0.55f
+        val cy = h / 2f
+        val p = resetFill(225).apply { color = Color.parseColor("#F5F2EC") }
+        canvas.drawCircle(cx, cy, r, p)
+        canvas.drawCircle(cx, cy, r, resetStroke(dp(1f), Color.parseColor("#DDD7CE"), 200))
+    }
+
+    // ── 3. 伙伴头像球 (AVATAR): 轻透浅色精修 · 月白玻璃细环 + 轻柔浅灰投影 ─────────────
+
+    private fun drawAiryAvatar(canvas: Canvas, w: Float, h: Float) {
+        val cx = w / 2f
+        val cy = h / 2f
+        val geo = CapsuleMetrics.compute(style, size, morphMode, peekPose)
+        val visualDiam = if (previewFit) {
+            min(w, h) - dp(10f)
+        } else {
+            min(min(w, h) - dp(10f), dp(geo.visualWidthDp.toFloat()))
+        }
+        val outerR = visualDiam / 2f
+        if (outerR <= 2f) return
+
+        // Attention/running warm amber aura (gentle & airy, zero dark purple)
+        if (signal == CapsuleSignal.ATTENTION || signal == CapsuleSignal.RUNNING) {
+            val pulse = 0.65f + 0.35f * sin(phase * 2f * PI.toFloat())
+            val auraR = outerR + dp(3.8f)
+            val auraColor = Color.parseColor("#E6A647")
+            val aura = resetFill((95 * pulse).toInt()).apply {
+                shader = RadialGradient(
+                    cx,
+                    cy,
+                    auraR,
+                    intArrayOf(
+                        Color.argb(0, Color.red(auraColor), Color.green(auraColor), Color.blue(auraColor)),
+                        Color.argb(135, Color.red(auraColor), Color.green(auraColor), Color.blue(auraColor)),
+                        Color.argb(0, Color.red(auraColor), Color.green(auraColor), Color.blue(auraColor)),
+                    ),
+                    floatArrayOf(0.72f, 0.88f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawCircle(cx, cy, auraR, aura)
+        }
+
+        // Feather-light neutral warm-gray drop shadow (ZERO dark purple!)
+        val ambientShadow = resetFill(if (theme.dark) 60 else 34).apply {
+            color = Color.rgb(66, 62, 58)
+            applyBlur(this, dp(4.2f))
+        }
+        canvas.drawCircle(cx, cy + dp(2.0f), outerR, ambientShadow)
+
+        val contactShadow = resetFill(if (theme.dark) 40 else 20).apply {
+            color = Color.rgb(80, 75, 70)
+            applyBlur(this, dp(1.4f))
+        }
+        canvas.drawCircle(cx, cy + dp(0.8f), outerR * 0.98f, contactShadow)
+
+        // Luminous moon-white frosted glass rim carrier
+        val rimBg = resetFill(246).apply {
             shader = LinearGradient(
                 cx - outerR,
                 cy - outerR,
                 cx + outerR,
                 cy + outerR,
-                intArrayOf(
-                    withAlpha(Color.WHITE, 0.88f),
-                    withAlpha(lightCol, 0.72f),
-                    withAlpha(deepCol, if (theme.dark) 0.55f else 0.72f),
-                ),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(mainPath, strokePaint)
-    }
-
-    // ── Style 2: LIQUID_DROP (流体水滴 · 贴边无缝融合液态琉璃水珠) ────────
-    private fun buildLiquidMeniscusPath(
-        out: Path,
-        edgeX: Float,
-        cy: Float,
-        dropW: Float,
-        dropH: Float,
-        inwardSign: Float, // -1f for RIGHT edge (bulges left), +1f for LEFT edge (bulges right)
-    ) {
-        val halfH = dropH / 2f
-        val topY = cy - halfH
-        val botY = cy + halfH
-        val apexX = edgeX + inwardSign * dropW
-        out.reset()
-        out.moveTo(edgeX, topY)
-        // Upper smooth S-curve emerging tangentially from the screen edge into the droplet shoulder
-        out.cubicTo(
-            edgeX, topY + dropH * 0.16f,
-            apexX, cy - dropH * 0.24f,
-            apexX, cy,
-        )
-        // Lower smooth S-curve flowing back tangentially into the screen edge
-        out.cubicTo(
-            apexX, cy + dropH * 0.24f,
-            edgeX, botY - dropH * 0.16f,
-            edgeX, botY,
-        )
-        out.close()
-    }
-
-    private fun drawLiquidDrop(canvas: Canvas) {
-        val dropW: Float
-        val dropH: Float
-        if (previewFit) {
-            dropW = (width * 0.46f).coerceIn(dpF(16f), dpF(26f))
-            dropH = (height * 0.84f).coerceAtLeast(dpF(38f))
-        } else {
-            dropW = dpF(geometry.visualWidthDp.toFloat()).coerceAtMost(width - dpF(4f))
-            dropH = dpF(geometry.visualHeightDp.toFloat()).coerceAtMost(height - dpF(6f))
-        }
-
-        val cy = height / 2f
-        val wave = breathWave()
-        val isAttention = signal == CapsuleSignal.ATTENTION
-        val jewel = BrandLauncher.capsuleJewelPalette(theme.brandId, theme.dark)
-        val outerTone = if (isAttention) Color.parseColor("#D8891F") else jewel.liquidOuter
-        val innerTone = if (isAttention) Color.parseColor("#FFF2CF") else jewel.liquidInner
-        val deepTone = if (isAttention) Color.parseColor("#9C500A") else jewel.deep
-
-        if (dragging && !previewFit) {
-            // While dragging freely across the screen, morph cleanly into a symmetrical floating liquid pebble
-            val cx = width / 2f
-            val rx = dropW * 0.56f
-            val ry = dropH * 0.36f
-            tempRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-            mainPath.reset()
-            mainPath.addOval(tempRect, Path.Direction.CW)
-            drawPathShadow(canvas, mainPath, 0f, dpF(2.2f), dpF(4f), Color.parseColor("#1D1333"), 0.32f)
-            resetFill().apply {
-                shader = RadialGradient(
-                    cx - rx * 0.25f,
-                    cy - ry * 0.25f,
-                    ry * 1.15f,
-                    intArrayOf(
-                        withAlpha(Color.WHITE, 0.92f),
-                        withAlpha(innerTone, 0.84f),
-                        withAlpha(outerTone, 0.78f),
-                    ),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            canvas.drawPath(mainPath, fillPaint)
-            resetStroke(dpF(1.1f), withAlpha(Color.WHITE, 0.82f))
-            canvas.drawPath(mainPath, strokePaint)
-            return
-        }
-
-        val isRight = edge == CapsuleEdge.RIGHT
-        val edgeX = if (isRight) width.toFloat() else 0f
-        val inwardSign = if (isRight) -1f else 1f
-        val apexX = edgeX + inwardSign * dropW
-
-        buildLiquidMeniscusPath(mainPath, edgeX, cy, dropW, dropH, inwardSign)
-
-        // Attention amber aura
-        if (isAttention) {
-            buildLiquidMeniscusPath(
-                subPath,
-                edgeX,
-                cy,
-                dropW + dpF(3.5f) * pulsePhase,
-                dropH + dpF(6f) * pulsePhase,
-                inwardSign,
-            )
-            drawPathShadow(
-                canvas,
-                subPath,
-                inwardSign * dpF(1f),
-                0f,
-                dpF(4.5f),
-                Color.parseColor("#F0A535"),
-                0.42f * (1f - pulsePhase),
-            )
-        }
-
-        // Soft inward ambient shadow so the translucent liquid glass separates cleanly from pure-white pages
-        drawPathShadow(
-            canvas,
-            mainPath,
-            inwardSign * dpF(1.6f),
-            dpF(1.6f),
-            dpF(4.2f),
-            Color.parseColor("#211638"),
-            if (theme.dark) 0.50f else 0.26f,
-        )
-
-        canvas.save()
-        canvas.clipPath(mainPath)
-
-        // Translucent refractive liquid glass gradient across the belly
-        resetFill().apply {
-            shader = LinearGradient(
-                apexX,
-                cy - dropH * 0.30f,
-                edgeX,
-                cy + dropH * 0.30f,
-                intArrayOf(
-                    withAlpha(Color.WHITE, if (theme.dark) 0.78f else 0.92f),
-                    withAlpha(innerTone, if (theme.dark) 0.70f else 0.86f),
-                    withAlpha(outerTone, if (theme.dark) 0.78f else 0.68f),
-                    withAlpha(deepTone, if (theme.dark) 0.82f else 0.58f),
-                ),
-                floatArrayOf(0f, 0.34f, 0.74f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(mainPath, fillPaint)
-
-        // Internal luminous refractive caustic pool near the droplet core
-        val causticX = edgeX + inwardSign * dropW * 0.42f
-        val causticY = cy + dropH * 0.08f
-        val causticR = dropW * (0.95f + 0.14f * wave)
-        resetFill().apply {
-            shader = RadialGradient(
-                causticX,
-                causticY,
-                causticR,
-                intArrayOf(
-                    withAlpha(if (isAttention) Color.parseColor("#FFE49A") else Color.WHITE, 0.72f + 0.20f * wave),
-                    withAlpha(outerTone, if (isAttention) 0.46f else 0.28f),
-                    Color.TRANSPARENT,
-                ),
+                intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#F5F2EC"), Color.parseColor("#EAE5DD")),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawCircle(causticX, causticY, causticR, fillPaint)
+        canvas.drawCircle(cx, cy, outerR, rimBg)
 
-        // Graceful curved specular highlight ribbon hugging the inner liquid arc (replaces flat straight stick!)
-        val arcInset = dropW * 0.20f
-        val arcApexX = apexX - inwardSign * arcInset
-        val arcShoulderX = edgeX + inwardSign * dropW * 0.58f
-        subPath.reset()
-        subPath.moveTo(arcShoulderX, cy - dropH * 0.24f)
-        subPath.cubicTo(
-            arcApexX, cy - dropH * 0.12f,
-            arcApexX, cy + dropH * 0.10f,
-            arcShoulderX, cy + dropH * 0.22f,
-        )
-        resetStroke(dpF(2.1f)).apply {
-            shader = LinearGradient(
-                arcApexX,
-                cy - dropH * 0.24f,
-                arcApexX,
-                cy + dropH * 0.24f,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    withAlpha(Color.WHITE, 0.92f),
-                    withAlpha(if (isAttention) Color.parseColor("#FFF0B8") else innerTone, 0.78f),
-                    Color.TRANSPARENT,
-                ),
-                floatArrayOf(0f, 0.34f, 0.68f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(subPath, strokePaint)
-
-        // Tiny crisp specular droplet pinpoint near upper curve
-        val dotX = edgeX + inwardSign * dropW * 0.64f
-        val dotY = cy - dropH * 0.19f
-        resetFill(withAlpha(Color.WHITE, 0.90f))
-        canvas.drawCircle(dotX, dotY, dpF(1.35f), fillPaint)
-
-        // Subtle inner edge depth along the screen bezel contact line
-        resetStroke(dpF(1.6f), withAlpha(deepTone, if (theme.dark) 0.48f else 0.26f))
-        canvas.drawLine(edgeX, cy - dropH * 0.48f, edgeX, cy + dropH * 0.48f, strokePaint)
-
-        canvas.restore()
-
-        // Crisp translucent outer meniscus rim stroke along the curved free boundary only
-        subPath.reset()
-        val halfH = dropH / 2f
-        subPath.moveTo(edgeX, cy - halfH)
-        subPath.cubicTo(edgeX, cy - halfH + dropH * 0.16f, apexX, cy - dropH * 0.24f, apexX, cy)
-        subPath.cubicTo(apexX, cy + dropH * 0.24f, edgeX, cy + halfH - dropH * 0.16f, edgeX, cy + halfH)
-        resetStroke(dpF(1.1f)).apply {
-            shader = LinearGradient(
-                apexX,
-                cy - halfH,
-                apexX,
-                cy + halfH,
-                intArrayOf(
-                    withAlpha(if (isAttention) Color.parseColor("#E8A438") else outerTone, 0.55f),
-                    withAlpha(Color.WHITE, 0.88f),
-                    withAlpha(deepTone, if (theme.dark) 0.58f else 0.68f),
-                ),
-                floatArrayOf(0f, 0.44f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(subPath, strokePaint)
-    }
-
-    // ── Style 3: ORIGAMI_FEATHER (折纸飞羽 · 月白鎏金立体多折面雕塑) ──────
-    private fun drawOrigamiFeather(canvas: Canvas) {
-        val d = visualDiameterPx()
-        val cx = width / 2f
-        val cy = height / 2f
-        val s = d * 0.52f // half-span coordinate unit
-        val wave = breathWave()
-        val isAttention = signal == CapsuleSignal.ATTENTION
-
-        fun pt(nx: Float, ny: Float): PointF = PointF(cx + nx * s, cy + ny * s)
-
-        // Sculptural soaring origami feather / crane-wing silhouette (6 interlocking paper facets)
-        val pTip = pt(0.90f, -0.84f)         // Soaring upper-right feather tip
-        val pUpperCrest = pt(0.06f, -0.56f)  // Primary upper wing crest
-        val pMidSpine = pt(0.08f, -0.04f)    // Central folded spine junction
-        val pUpperLeft = pt(-0.56f, -0.14f)  // Upper-left collar fold
-        val pQuill = pt(-0.88f, 0.82f)       // Tapered lower-left quill tail
-        val pLowerNotch = pt(0.18f, 0.42f)   // Origami fold notch on trailing edge
-        val pLowerWing = pt(0.68f, -0.08f)   // Secondary lower soaring blade point
-        val pLowerSpine = pt(-0.36f, 0.36f)  // Lower spine hinge
-        val pLowerTail = pt(-0.24f, 0.68f)   // Lower vane tail corner
-
-        // Full outer origami silhouette for clean shadow & crisp outer rim
-        mainPath.reset()
-        mainPath.moveTo(pQuill.x, pQuill.y)
-        mainPath.lineTo(pUpperLeft.x, pUpperLeft.y)
-        mainPath.lineTo(pUpperCrest.x, pUpperCrest.y)
-        mainPath.lineTo(pTip.x, pTip.y)
-        mainPath.lineTo(pLowerWing.x, pLowerWing.y)
-        mainPath.lineTo(pLowerNotch.x, pLowerNotch.y)
-        mainPath.lineTo(pLowerTail.x, pLowerTail.y)
-        mainPath.close()
-
-        // Attention warm gilded amber aura
-        if (isAttention) {
-            drawPathShadow(
-                canvas,
-                mainPath,
-                0f,
-                0f,
-                dpF(5.5f + 2f * pulsePhase),
-                Color.parseColor("#EBA636"),
-                0.48f * (1f - pulsePhase * 0.55f),
-            )
-        }
-
-        // Layered ambient + contact drop shadow so the moon-white paper sculpture pops even on #FFFFFF white!
-        val shadowBase = Color.parseColor("#251D34")
-        drawPathShadow(canvas, mainPath, dpF(0.6f), dpF(2.8f), dpF(4.6f), shadowBase, if (theme.dark) 0.52f else 0.30f)
-        drawPathShadow(canvas, mainPath, dpF(0.2f), dpF(1.0f), dpF(1.5f), shadowBase, if (theme.dark) 0.40f else 0.20f)
-
-        fun drawFacet(
-            vertices: List<PointF>,
-            startColor: Int,
-            endColor: Int,
-            x0: Float,
-            y0: Float,
-            x1: Float,
-            y1: Float,
-        ) {
-            subPath.reset()
-            subPath.moveTo(vertices[0].x, vertices[0].y)
-            for (i in 1 until vertices.size) subPath.lineTo(vertices[i].x, vertices[i].y)
-            subPath.close()
-            resetFill().apply {
-                shader = LinearGradient(x0, y0, x1, y1, startColor, endColor, Shader.TileMode.CLAMP)
-            }
-            canvas.drawPath(subPath, fillPaint)
-        }
-
-        // 1. Primary lit upper wing plane (温润月白象牙: #FCFBF8 -> #EFEBE2)
-        drawFacet(
-            listOf(pTip, pUpperCrest, pMidSpine),
-            Color.parseColor(if (isAttention) "#FFF8E6" else "#FCFBF8"),
-            Color.parseColor(if (isAttention) "#F4E4BE" else "#ECE7DF"),
-            pUpperCrest.x, pUpperCrest.y, pMidSpine.x, pMidSpine.y,
-        )
-
-        // 2. Upper-left lit collar plane (珍珠月白: #F7F4ED -> #E7E2D8)
-        drawFacet(
-            listOf(pUpperCrest, pUpperLeft, pLowerSpine, pMidSpine),
-            Color.parseColor(if (isAttention) "#F9EED4" else "#F7F4ED"),
-            Color.parseColor(if (isAttention) "#EAD7AE" else "#E4DFD6"),
-            pUpperLeft.x, pUpperLeft.y, pLowerSpine.x, pLowerSpine.y,
-        )
-
-        // 3. Lower-left lit quill bevel (#FAF8F3 -> #E6E0D7)
-        drawFacet(
-            listOf(pUpperLeft, pQuill, pLowerSpine),
-            Color.parseColor("#FAF8F3"),
-            Color.parseColor("#E5E0D8"),
-            pUpperLeft.x, pUpperLeft.y, pQuill.x, pQuill.y,
-        )
-
-        // 4. Shaded main lower wing blade (月影浅灰青/淡紫灰: #DFDBE6 -> #C5BFD1)
-        drawFacet(
-            listOf(pTip, pMidSpine, pLowerWing),
-            Color.parseColor(if (isAttention) "#E8CFA0" else "#E1DDE8"),
-            Color.parseColor(if (isAttention) "#CFA661" else "#C5BFD1"),
-            pMidSpine.x, pMidSpine.y, pLowerWing.x, pLowerWing.y,
-        )
-
-        // 5. Shaded secondary lower trailing fold (深月影灰紫: #D2CDD9 -> #B6AFC4)
-        drawFacet(
-            listOf(pMidSpine, pLowerWing, pLowerNotch, pLowerSpine),
-            Color.parseColor(if (isAttention) "#DFBC7E" else "#D3CEDB"),
-            Color.parseColor(if (isAttention) "#C19145" else "#B8B1C6"),
-            pMidSpine.x, pMidSpine.y, pLowerNotch.x, pLowerNotch.y,
-        )
-
-        // 6. Shaded lower tail crease (柔和折影: #CAC4D4 -> #B0A9BF)
-        drawFacet(
-            listOf(pLowerSpine, pLowerNotch, pLowerTail, pQuill),
-            Color.parseColor(if (isAttention) "#D2AA65" else "#CBC5D5"),
-            Color.parseColor(if (isAttention) "#B48134" else "#B2ABC0"),
-            pLowerSpine.x, pLowerSpine.y, pLowerTail.x, pLowerTail.y,
-        )
-
-        // Subtle gilded bevel accent at the soaring tip
-        val tipGoldBaseA = pt(0.54f, -0.58f)
-        val tipGoldBaseB = pt(0.64f, -0.44f)
-        drawFacet(
-            listOf(pTip, tipGoldBaseA, tipGoldBaseB),
-            Color.parseColor("#F5D98E"),
-            withAlpha(Color.parseColor("#D4A143"), 0.55f),
-            pTip.x, pTip.y, tipGoldBaseB.x, tipGoldBaseB.y,
-        )
-
-        // Crisp paper fold creases (secondary subtle metallic gold / ivory edges)
-        val goldBright = Color.parseColor("#F7DF9C")
-        val goldMid = Color.parseColor("#DFB256")
-        val goldDeep = Color.parseColor("#B58026")
-        val glowBoost = if (signal != CapsuleSignal.IDLE) 0.22f * wave else 0f
-
-        resetStroke(dpF(0.75f), withAlpha(goldMid, (0.58f + glowBoost).coerceAtMost(1f)))
-        canvas.drawLine(pUpperCrest.x, pUpperCrest.y, pMidSpine.x, pMidSpine.y, strokePaint)
-        canvas.drawLine(pMidSpine.x, pMidSpine.y, pLowerNotch.x, pLowerNotch.y, strokePaint)
-        canvas.drawLine(pUpperLeft.x, pUpperLeft.y, pLowerSpine.x, pLowerSpine.y, strokePaint)
-
-        // Hero gilded-gold central spine ridge (鎏金折脊) from quill through spine to tip
-        subPath.reset()
-        subPath.moveTo(pQuill.x, pQuill.y)
-        subPath.lineTo(pLowerSpine.x, pLowerSpine.y)
-        subPath.lineTo(pMidSpine.x, pMidSpine.y)
-        subPath.lineTo(pTip.x, pTip.y)
-        resetStroke(dpF(1.75f)).apply {
-            shader = LinearGradient(
-                pQuill.x,
-                pQuill.y,
-                pTip.x,
-                pTip.y,
-                intArrayOf(
-                    withAlpha(goldDeep, 0.80f),
-                    goldMid,
-                    goldBright,
-                    Color.parseColor("#FFF4CC"),
-                ),
-                floatArrayOf(0f, 0.38f, 0.78f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(subPath, strokePaint)
-
-        // Soft golden shimmer along spine when RUNNING / ATTENTION
-        if (signal != CapsuleSignal.IDLE) {
-            resetStroke(dpF(3.0f), withAlpha(goldBright, 0.22f + 0.30f * wave))
-            canvas.drawPath(subPath, strokePaint)
-        }
-
-        // Crisp hairline outer contour so moon-white upper edge never blends into pure-white screens
-        resetStroke(dpF(0.85f)).apply {
-            shader = LinearGradient(
-                pUpperCrest.x,
-                pUpperCrest.y,
-                pLowerNotch.x,
-                pLowerNotch.y,
-                intArrayOf(
-                    withAlpha(Color.parseColor("#C7BECE"), if (theme.dark) 0.55f else 0.78f),
-                    withAlpha(goldMid, 0.75f),
-                    withAlpha(Color.parseColor("#8D859C"), if (theme.dark) 0.45f else 0.65f),
-                ),
-                floatArrayOf(0f, 0.46f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawPath(mainPath, strokePaint)
-
-        // Delicate 4-point champagne-gold star glint kissing the soaring feather tip
-        val gx = pTip.x + dpF(0.4f)
-        val gy = pTip.y - dpF(0.4f)
-        val gr = dpF(3.4f + if (signal != CapsuleSignal.IDLE) 1.0f * wave else 0f)
-        val gi = gr * 0.24f
-        subPath.reset()
-        subPath.moveTo(gx, gy - gr)
-        subPath.quadTo(gx + gi * 0.35f, gy - gi * 0.35f, gx + gr, gy)
-        subPath.quadTo(gx + gi * 0.35f, gy + gi * 0.35f, gx, gy + gr)
-        subPath.quadTo(gx - gi * 0.35f, gy + gi * 0.35f, gx - gr, gy)
-        subPath.quadTo(gx - gi * 0.35f, gy - gi * 0.35f, gx, gy - gr)
-        subPath.close()
-        resetFill(Color.parseColor("#FBE3A1"))
-        canvas.drawPath(subPath, fillPaint)
-    }
-
-    // ── Style 4: AVATAR (伙伴头像球 · 精修双层微光玻璃/细金属状态环) ─────
-    private fun drawAvatar(canvas: Canvas) {
-        val d = visualDiameterPx()
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = d / 2f
-        val wave = breathWave()
-        val isAttention = signal == CapsuleSignal.ATTENTION
-        val isRunning = signal == CapsuleSignal.RUNNING
-        val jewel = BrandLauncher.capsuleJewelPalette(theme.brandId, theme.dark)
-
-        mainPath.reset()
-        mainPath.addCircle(cx, cy, r, Path.Direction.CW)
-
-        if (isAttention) {
-            subPath.reset()
-            subPath.addCircle(cx, cy, r + dpF(2.8f) * pulsePhase, Path.Direction.CW)
-            drawPathShadow(
-                canvas,
-                subPath,
-                0f,
-                0f,
-                dpF(4.5f),
-                Color.parseColor("#F0A535"),
-                0.42f * (1f - pulsePhase),
-            )
-        }
-
-        // Soft ambient + contact drop shadow
-        val shadowCol = Color.parseColor("#1C152B")
-        drawPathShadow(canvas, mainPath, 0f, dpF(2.2f), dpF(4.2f), shadowCol, if (theme.dark) 0.50f else 0.28f)
-        drawPathShadow(canvas, mainPath, 0f, dpF(0.8f), dpF(1.4f), shadowCol, if (theme.dark) 0.36f else 0.16f)
-
-        // Outer metallic / frosted glass base disc
-        resetFill(theme.paper)
-        canvas.drawCircle(cx, cy, r, fillPaint)
-
-        // Inner circular avatar photo
-        val outerRingW = dpF(2.5f)
-        val innerHighlightW = dpF(1.0f)
-        val avatarR = (r - outerRingW - innerHighlightW * 0.85f).coerceAtLeast(dpF(8f))
-        innerRect.set(cx - avatarR, cy - avatarR, cx + avatarR, cy + avatarR)
-
-        val bmp = avatarBitmap
-        if (bmp != null && !bmp.isRecycled) {
-            canvas.save()
-            clipPath.reset()
-            clipPath.addCircle(cx, cy, avatarR, Path.Direction.CW)
-            canvas.clipPath(clipPath)
-            canvas.drawBitmap(bmp, null, innerRect, bitmapPaint)
-
-            // Whisper-light top curved watch-crystal gloss over the avatar lens
-            resetFill().apply {
+        // Circular partner avatar inset inside the thin moon-white glass bezel
+        val bezelWidth = dp(2.2f)
+        val avatarR = (outerR - bezelWidth).coerceAtLeast(dp(6f))
+        val bmp = avatarBitmap?.takeIf { !it.isRecycled }
+        if (bmp != null) {
+            workRect.set(cx - avatarR, cy - avatarR, cx + avatarR, cy + avatarR)
+            srcRect.set(0, 0, bmp.width, bmp.height)
+            bitmapPaint.alpha = 255
+            canvas.drawBitmap(bmp, srcRect, workRect, bitmapPaint)
+        } else {
+            val fallbackFill = resetFill(245).apply {
                 shader = LinearGradient(
-                    cx,
+                    cx - avatarR,
                     cy - avatarR,
-                    cx,
-                    cy - avatarR * 0.05f,
-                    Color.argb(if (theme.dark) 30 else 40, 255, 255, 255),
-                    Color.TRANSPARENT,
+                    cx + avatarR,
+                    cy + avatarR,
+                    Color.parseColor("#F7F4EE"),
+                    Color.parseColor("#E9E4DC"),
                     Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawCircle(cx, cy, avatarR, fillPaint)
-            canvas.restore()
-        } else {
-            resetFill(theme.accentWash)
-            canvas.drawCircle(cx, cy, avatarR, fillPaint)
-            textPaint.color = theme.accent
-            textPaint.textSize = avatarR * 1.05f
+            canvas.drawCircle(cx, cy, avatarR, fallbackFill)
+            textPaint.color = Color.parseColor("#5C564F")
+            textPaint.textSize = avatarR * 0.92f
             val fm = textPaint.fontMetrics
             val baseline = cy - (fm.ascent + fm.descent) / 2f
             canvas.drawText(fallbackMonogram, cx, baseline, textPaint)
         }
 
-        // Layer 1 (inner): crisp micro-glow glass separator highlight ring
-        val innerRingR = avatarR + innerHighlightW * 0.45f
-        resetStroke(innerHighlightW).apply {
-            shader = LinearGradient(
-                cx - innerRingR,
-                cy - innerRingR,
-                cx + innerRingR,
-                cy + innerRingR,
-                intArrayOf(
-                    withAlpha(Color.WHITE, 0.94f),
-                    withAlpha(theme.paper, 0.72f),
-                    withAlpha(Color.WHITE, 0.36f),
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawCircle(cx, cy, innerRingR, strokePaint)
+        // Crisp hairline inner pearl glass highlight ring
+        canvas.drawCircle(cx, cy, avatarR + dp(0.35f), resetStroke(dp(0.85f), Color.WHITE, 225))
 
-        // Layer 2 (outer): brushed metallic / luminous status bezel halo
-        val outerRingR = r - outerRingW / 2f
-        val bezelColors = when {
-            isAttention -> intArrayOf(
-                Color.parseColor("#FFE49E"),
-                Color.parseColor("#E89F31"),
-                Color.parseColor("#B05C0E"),
-                Color.parseColor("#F5C36A"),
-                Color.parseColor("#FFE49E"),
-            )
-            isRunning -> intArrayOf(
-                jewel.pearl,
-                jewel.mid,
-                jewel.deep,
-                jewel.light,
-                jewel.pearl,
-            )
-            theme.dark -> intArrayOf(
-                Color.parseColor("#B8AFCB"),
-                Color.parseColor("#7E7593"),
-                Color.parseColor("#544D65"),
-                Color.parseColor("#9B91B0"),
-                Color.parseColor("#B8AFCB"),
-            )
-            else -> intArrayOf(
-                Color.parseColor("#F4EFE9"),
-                Color.parseColor("#C7BEB5"),
-                Color.parseColor("#9C939A"),
-                Color.parseColor("#DDD5CC"),
-                Color.parseColor("#F4EFE9"),
-            )
+        // Outer hairline ring: subtle warm gray at rest, soft glowing amber on running/attention
+        val ringColor = when (signal) {
+            CapsuleSignal.ATTENTION -> Color.parseColor("#E6A647")
+            CapsuleSignal.RUNNING -> Color.parseColor("#EAB866")
+            CapsuleSignal.IDLE -> if (theme.dark) Color.parseColor("#E8E4DC") else Color.parseColor("#D6D0C7")
         }
-        resetStroke(outerRingW).apply {
-            shader = SweepGradient(cx, cy, bezelColors, null)
-            if (isRunning || isAttention) {
-                alpha = ((0.76f + 0.24f * wave) * 255f).toInt()
-            }
+        val ringAlpha = when (signal) {
+            CapsuleSignal.ATTENTION -> 235
+            CapsuleSignal.RUNNING -> 215
+            CapsuleSignal.IDLE -> 195
         }
-        canvas.drawCircle(cx, cy, outerRingR, strokePaint)
+        canvas.drawCircle(cx, cy, outerR - dp(0.45f), resetStroke(dp(1.0f), ringColor, ringAlpha))
+    }
 
-        // Subtle outer hairline contour so light metallic bezel never blends into pure-white screens
-        resetStroke(
-            dpF(0.7f),
-            when {
-                isAttention -> withAlpha(Color.parseColor("#B86714"), 0.70f)
-                isRunning -> withAlpha(jewel.deep, 0.55f)
-                theme.dark -> withAlpha(Color.WHITE, 0.26f)
-                else -> withAlpha(Color.parseColor("#736884"), 0.34f)
-            },
-        )
-        canvas.drawCircle(cx, cy, r - dpF(0.35f), strokePaint)
+    private fun blendRgb(from: Int, to: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val r = (Color.red(from) + (Color.red(to) - Color.red(from)) * t).toInt().coerceIn(0, 255)
+        val g = (Color.green(from) + (Color.green(to) - Color.green(from)) * t).toInt().coerceIn(0, 255)
+        val b = (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 }

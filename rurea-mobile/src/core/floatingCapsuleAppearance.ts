@@ -1,9 +1,14 @@
 /**
- * Floating capsule v2 visual appearance model shared by Settings UI and native bridge.
- * Transparently maps legacy v1 style keys (`orb`, `edge_tab`, `glass_cloud`) to v2 successors.
+ * Floating capsule v3 visual appearance model shared by Settings UI and native bridge.
+ * Transparently maps legacy v1/v2 style keys (`orb`, `star_core`, `edge_tab`, `liquid_drop`,
+ * `glass_cloud`, `origami_feather`) to the new default `dot_matrix`, while preserving `avatar`.
  */
+import {
+  BRAND_PEEK_STYLE_OPTIONS,
+  type BrandPeekStyleId,
+} from './brandCapsuleStyles';
 
-export type CapsuleStyleId = 'star_core' | 'liquid_drop' | 'origami_feather' | 'avatar';
+export type CapsuleStyleId = 'dot_matrix' | BrandPeekStyleId | 'peek_cat' | 'avatar';
 export type CapsuleSizeId = 'small' | 'medium' | 'large';
 
 export interface FloatingCapsuleAppearance {
@@ -13,7 +18,7 @@ export interface FloatingCapsuleAppearance {
 }
 
 export const DEFAULT_CAPSULE_APPEARANCE: FloatingCapsuleAppearance = {
-  style: 'star_core',
+  style: 'dot_matrix',
   size: 'medium',
   autoFade: true,
 };
@@ -22,31 +27,58 @@ export interface CapsuleStyleOption {
   id: CapsuleStyleId;
   title: string;
   subtitle: string;
+  featured?: boolean;
+  edgeDocked?: boolean;
 }
 
 export const CAPSULE_STYLE_OPTIONS: readonly CapsuleStyleOption[] = [
-  { id: 'star_core', title: '琉璃星核', subtitle: '切面宝石星芒' },
-  { id: 'liquid_drop', title: '流体水滴', subtitle: '贴边液态琉璃' },
-  { id: 'origami_feather', title: '折纸飞羽', subtitle: '月白鎏金折翼' },
-  { id: 'avatar', title: '伙伴头像球', subtitle: '双层微光环' },
+  {
+    id: 'dot_matrix',
+    title: '玉瓷点阵',
+    subtitle: '贴边四态弹性变形 · 休眠/运行/收集篮/语音',
+    featured: true,
+    edgeDocked: true,
+  },
+  ...BRAND_PEEK_STYLE_OPTIONS.map((item) => ({
+    id: item.id,
+    title: item.title,
+    subtitle: item.subtitle,
+    edgeDocked: true,
+  })),
+  {
+    id: 'peek_cat',
+    title: '云灵猫扒边',
+    subtitle: '软萌猫爪 · 星芒提醒',
+    edgeDocked: true,
+  },
+  {
+    id: 'avatar',
+    title: '伙伴头像球',
+    subtitle: '轻透月白玻璃环',
+    edgeDocked: false,
+  },
 ] as const;
 
 export interface CapsuleSizeOption {
   id: CapsuleSizeId;
   label: string;
+  hint: string;
   dp: number;
 }
 
 export const CAPSULE_SIZE_OPTIONS: readonly CapsuleSizeOption[] = [
-  { id: 'small', label: '精巧', dp: 40 },
-  { id: 'medium', label: '标准', dp: 48 },
-  { id: 'large', label: '醒目', dp: 56 },
+  { id: 'small', label: '精巧', hint: '小巧克制', dp: 36 },
+  { id: 'medium', label: '标准', hint: '均衡手感', dp: 44 },
+  { id: 'large', label: '醒目', hint: '清晰易触', dp: 52 },
 ] as const;
 
 const LEGACY_STYLE_ALIASES: Record<string, CapsuleStyleId> = {
-  orb: 'star_core',
-  edge_tab: 'liquid_drop',
-  glass_cloud: 'origami_feather',
+  orb: 'dot_matrix',
+  star_core: 'dot_matrix',
+  edge_tab: 'dot_matrix',
+  liquid_drop: 'dot_matrix',
+  glass_cloud: 'dot_matrix',
+  origami_feather: 'dot_matrix',
 };
 
 const VALID_STYLES = new Set<string>(CAPSULE_STYLE_OPTIONS.map((o) => o.id));
