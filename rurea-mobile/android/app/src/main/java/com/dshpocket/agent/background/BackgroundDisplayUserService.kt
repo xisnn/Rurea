@@ -123,6 +123,63 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
         }
     }
 
+    override fun launchSecondaryHome(displayId: Int, component: String) {
+        try {
+            if (displayId <= 0) throw RemoteException("refusing default display")
+            synchronized(displays) {
+                if (!displays.containsKey(displayId)) throw RemoteException("unknown display $displayId")
+            }
+            val separator = component.indexOf('/')
+            if (separator <= 0 || separator == component.lastIndex) throw RemoteException("invalid component")
+            val packageName = component.substring(0, separator)
+            val className = component.substring(separator + 1)
+            if (!PACKAGE_NAME_REGEX.matches(packageName) || !CLASS_NAME_REGEX.matches(className) ||
+                AppCatalog.isPaymentRestricted(packageName) || PhoneBridge.isSensitivePackage(packageName)
+            ) {
+                throw RemoteException("secondary home component rejected")
+            }
+            val isStandbyHome = packageName == BuildConfig.APPLICATION_ID &&
+                className == BackgroundDisplayHomeActivity::class.java.name
+            if (packageName == BuildConfig.APPLICATION_ID && !isStandbyHome) {
+                throw RemoteException("own non-home activity rejected")
+            }
+            val command = buildList {
+                add("/system/bin/am")
+                add("start")
+                add("--display")
+                add(displayId.toString())
+                add("-a")
+                add(Intent.ACTION_MAIN)
+                if (!isStandbyHome) {
+                    add("-c")
+                    add(Intent.CATEGORY_SECONDARY_HOME)
+                } else {
+                    add("--activity-exclude-from-recents")
+                }
+                add("--activity-multiple-task")
+                add("-n")
+                add(component)
+            }
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            try {
+                if (!process.waitFor(8, TimeUnit.SECONDS)) throw RemoteException("secondary home launch timed out")
+                val output = process.inputStream.bufferedReader().use { it.readText() }
+                val failed = output.lineSequence().any {
+                    it.startsWith("Error", ignoreCase = true) || it.startsWith("Exception")
+                }
+                Log.i(TAG, "launchSecondaryHome display=$displayId component=$component code=${process.exitValue()} output=$output")
+                if (process.exitValue() != 0 || failed) throw RemoteException("am start secondary home failed: $output")
+            } finally {
+                process.destroy()
+            }
+        } catch (error: RemoteException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.e(TAG, "launchSecondaryHome failed", error)
+            throw RemoteException("launchSecondaryHome: $error")
+        }
+    }
+
     override fun openShortcut(displayId: Int, packageName: String, validatedUri: String) {
         if (AppCatalog.isPaymentRestricted(packageName) || PhoneBridge.isSensitivePackage(packageName) ||
             !AppShortcutPolicy.isShellSafe(packageName, validatedUri)

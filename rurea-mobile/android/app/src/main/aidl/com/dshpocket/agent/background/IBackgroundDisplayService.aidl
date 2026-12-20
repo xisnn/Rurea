@@ -29,6 +29,7 @@ interface IBackgroundDisplayService {
     String accessibilityRepairState() = 20;
     void setAccessibilityRepairEnabled(boolean enabled) = 21;
     void setAccessibilityRepairConfig(boolean enabled, boolean priorGrantAuthorized, boolean tcpKeepaliveAllowed) = 22;
+    void launchSecondaryHome(int displayId, String component) = 23;
 
     void destroy() = 16777114;
 }

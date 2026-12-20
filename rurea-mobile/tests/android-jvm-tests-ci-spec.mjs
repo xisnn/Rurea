@@ -204,6 +204,8 @@ const EXPECTED = {
   'R2714SystemSettingsWriteTest.kt': 12,
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
+  // R27.26：后台副屏默认桌面策略（优先安全 SECONDARY_HOME，拒绝主屏桌面/singleTask/singleInstance，HyperOS 回退隔离待机桌面）。
+  'BackgroundDisplayHomePolicyTest.kt': 7,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

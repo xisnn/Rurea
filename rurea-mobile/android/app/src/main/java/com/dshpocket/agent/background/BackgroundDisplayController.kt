@@ -8,7 +8,9 @@ import android.provider.Settings
 import android.view.WindowManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,6 +35,7 @@ import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.BackgroundDirectInputPolicy
+import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 import com.dshpocket.agent.background.adb.AdbClient
 import com.dshpocket.agent.background.adb.AdbKey
 import com.dshpocket.agent.background.adb.AdbMdnsDiscovery
@@ -193,6 +196,7 @@ class BackgroundDisplayController private constructor(
     private var service: IBackgroundDisplayService? = null
     private var reader: ImageReader? = null
     private var displayId = -1
+    @Volatile private var secondaryHomePackage: String? = null
     private var latestDisplaySize: Pair<Int, Int>? = null
     private var latestFrame: Bitmap? = null
     private var latestVisionFrame: Bitmap? = null
@@ -1470,10 +1474,75 @@ class BackgroundDisplayController private constructor(
         cancelRetry()
         cancelPermissionWatch()
         cancelBindTimeout()
-        // Auto-start must not land on a sensitive system screen. Contacts is a
-        // safe visible default; the task can launch its real target via phone_open.
-        runCatching { launchInternal(remote, id, "com.android.contacts") }
-            .onFailure { Log.w(TAG, "default launch failed", it) }
+        // Auto-start lands safely on a secondary-display Home (dedicated
+        // CATEGORY_SECONDARY_HOME launcher when safe, otherwise Rurea's isolated
+        // standby desktop). Never launches primary CATEGORY_HOME or contacts.
+        runCatching { launchDefaultHome(remote, id) }
+            .onFailure { Log.w(TAG, "default home launch failed", it) }
+    }
+
+    private fun launchDefaultHome(remote: IBackgroundDisplayService, id: Int) {
+        if (!BackgroundDisplayHomePolicy.isSafeSecondaryDisplay(id)) return
+        val pm = react.packageManager
+        val primaryHomeComponents = runCatching {
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_ALL,
+            ).mapNotNull { info ->
+                val ai = info.activityInfo ?: return@mapNotNull null
+                "${ai.packageName}/${ai.name}"
+            }.toSet()
+        }.getOrDefault(emptySet())
+        val secondaryCandidates = runCatching {
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME),
+                PackageManager.MATCH_ALL,
+            ).mapNotNull { info ->
+                val ai = info.activityInfo ?: return@mapNotNull null
+                val flat = "${ai.packageName}/${ai.name}"
+                val isSystem = (ai.applicationInfo?.flags ?: 0) and
+                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                BackgroundDisplayHomePolicy.HomeCandidate(
+                    packageName = ai.packageName,
+                    className = ai.name,
+                    launchMode = ai.launchMode,
+                    isPrimaryHome = flat in primaryHomeComponents,
+                    isSystemApp = isSystem,
+                )
+            }
+        }.getOrDefault(emptyList())
+        val standbyClassName = BackgroundDisplayHomeActivity::class.java.name
+        val standbyComponent = "${react.packageName}/$standbyClassName"
+        val plan = BackgroundDisplayHomePolicy.selectDefaultHome(
+            secondaryHomeCandidates = secondaryCandidates,
+            primaryHomeComponents = primaryHomeComponents,
+            selfPackage = react.packageName,
+            standbyHomeClassName = standbyClassName,
+            blockedPackages = runCatching { AgentSettingsStore(react).blockedPackages() }.getOrDefault(emptySet()),
+        )
+        if (plan.kind == BackgroundDisplayHomePolicy.PlanKind.SYSTEM_SECONDARY_HOME) {
+            val launchedSystem = runCatching {
+                launchHomeComponent(remote, id, plan.component)
+            }.onFailure {
+                Log.w(TAG, "system secondary home ${plan.component} failed, falling back to standby home", it)
+            }.isSuccess
+            if (launchedSystem) {
+                secondaryHomePackage = plan.packageName
+                return
+            }
+        }
+        secondaryHomePackage = null
+        launchHomeComponent(remote, id, standbyComponent)
+    }
+
+    private fun launchHomeComponent(remote: IBackgroundDisplayService, id: Int, component: String) {
+        try {
+            remote.launchSecondaryHome(id, component)
+        } catch (error: Throwable) {
+            // Backward compatibility if an older daemon is still running in memory.
+            Log.w(TAG, "launchSecondaryHome unavailable, falling back to launchComponent", error)
+            remote.launchComponent(id, component)
+        }
     }
 
     fun launch(packageName: String): JSONObject {
@@ -2107,10 +2176,16 @@ class BackgroundDisplayController private constructor(
             val task = topTaskId(id)
             if (task >= 0) packageOfTask(task) else null
         } else null
+        val isHome = BackgroundDisplayHomePolicy.isHomeForegroundPackage(
+            packageName = pkg,
+            selfPackage = react.packageName,
+            secondaryHomePackages = secondaryHomePackage?.let(::setOf).orEmpty(),
+        )
+        val label = if (isHome) BackgroundDisplayHomePolicy.DEFAULT_HOME_LABEL else appLabelForPackage(pkg)
         return JSONObject()
             .put("displayId", id)
             .put("packageName", pkg ?: JSONObject.NULL)
-            .put("label", appLabelForPackage(pkg) ?: JSONObject.NULL)
+            .put("label", label ?: JSONObject.NULL)
     }
 
     /** Reports real audio-mute capability for the current background display foreground app. */
@@ -2264,6 +2339,7 @@ class BackgroundDisplayController private constructor(
     }
 
     private fun closeReaderLocked() {
+        secondaryHomePackage = null
         reader?.close()
         reader = null
         latestDisplaySize = null
