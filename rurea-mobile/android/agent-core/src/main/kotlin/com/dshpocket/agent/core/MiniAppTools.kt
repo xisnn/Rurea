@@ -4,7 +4,11 @@ import kotlinx.serialization.json.*
 
 fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
-    val usage = "Use one self-contained HTML document, inline styles and scripts. Offline. window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(). Records have id, at (epoch ms), value. Use var(--bg), var(--surface), var(--text), var(--accent)."
+    val usage = "Use one self-contained offline HTML document with inline styles and scripts (zero external CDN or network requests). " +
+        "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) where style is 'light' | 'medium' | 'success'. " +
+        "Records have id, at (epoch ms), value. " +
+        "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
+        "Craft a calm editorial native-feeling UI with generous whitespace, clear card hierarchy, tabular numerals, >=44px touch targets, and subtle RureaMiniApp.haptic() feedback on key actions."
     fun tool(name: String, description: String, required: List<String>, optional: List<String> = emptyList(),
              run: (Map<String, String>) -> JsonElement): AgentTool = object : AgentTool {
         override val risk = if (name in setOf("miniapp_list", "miniapp_read_data")) ToolRisk.READ else ToolRisk.WRITE

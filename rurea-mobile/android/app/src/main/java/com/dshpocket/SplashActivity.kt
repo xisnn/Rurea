@@ -9,6 +9,7 @@ import android.widget.Toast
 import android.widget.ImageView
 import android.app.Activity
 import androidx.core.content.ContextCompat
+import com.dshpocket.agent.MiniAppShortcuts
 
 /**
  * 启动页：居中完整展示羽化原画（fitCenter），短暂停留后无缝切换至 MainActivity。
@@ -24,6 +25,7 @@ class SplashActivity : Activity() {
         handler.removeCallbacks(openMain)
         val next = Intent(this, MainActivity::class.java)
         ShareInbox.forwardGrants(source, next)
+        MiniAppShortcuts.forwardLaunch(source, next)
         try {
             startActivity(next)
         } catch (error: SecurityException) {
@@ -45,8 +47,8 @@ class SplashActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (ShareInbox.isShare(intent)) {
-            // MainActivity's task owns the URI grants before this Activity finishes.
+        if (ShareInbox.isShare(intent) || MiniAppShortcuts.isMiniAppLaunch(intent)) {
+            // MainActivity's task owns the URI grants or direct mini-app shortcut before this Activity finishes.
             forwardToMain(intent)
             return
         }

@@ -100,4 +100,64 @@ class MiniAppTest {
         assertThrows(IllegalArgumentException::class.java) { imported.restore(snapshot.replace("records", "bad")) }
         assertEquals(snapshot, imported.snapshot())
     }
+    @Test fun shortcutContractParsesValidIntentsAndRejectsUnsafeIds() {
+        assertEquals("miniapp-water_log", MiniAppShortcutContract.shortcutId("water_log"))
+        assertEquals("rurea-miniapp://open/water_log", MiniAppShortcutContract.buildUri("water_log"))
+        assertEquals(
+            "water_log",
+            MiniAppShortcutContract.parseLaunchId(
+                MiniAppShortcutContract.ACTION_OPEN_MINIAPP,
+                "rurea-miniapp://open/water_log?src=pin",
+                null,
+            ),
+        )
+        assertEquals(
+            "ledger-1",
+            MiniAppShortcutContract.parseLaunchId(
+                MiniAppShortcutContract.ACTION_OPEN_MINIAPP,
+                null,
+                "ledger-1",
+            ),
+        )
+        assertNull(MiniAppShortcutContract.parseLaunchId("android.intent.action.MAIN", null, "water_log"))
+        for (bad in listOf("../water", "SOUL.md", "Water", "a/b", "")) {
+            assertNull(MiniAppShortcutContract.parseLaunchId(MiniAppShortcutContract.ACTION_OPEN_MINIAPP, "rurea-miniapp://open/$bad", bad))
+        }
+    }
+    @Test fun hapticStyleNormalizationAcceptsAllowedStylesOnly() {
+        assertEquals("light", MiniAppShortcutContract.normalizeHapticStyle(null))
+        assertEquals("light", MiniAppShortcutContract.normalizeHapticStyle(""))
+        assertEquals("light", MiniAppShortcutContract.normalizeHapticStyle("light"))
+        assertEquals("medium", MiniAppShortcutContract.normalizeHapticStyle("medium"))
+        assertEquals("success", MiniAppShortcutContract.normalizeHapticStyle("success"))
+        for (invalid in listOf("heavy", "vibrate", "LIGHT", "error")) {
+            assertThrows(IllegalArgumentException::class.java) { MiniAppShortcutContract.normalizeHapticStyle(invalid) }
+        }
+    }
+    @Test fun listSummaryTracksCountsAndToolGuidanceExposesDesignSystemAndHaptic() {
+        val s = MiniAppStore(tmp.newFolder().toPath())
+        s.define(def("water"), false)
+        assertEquals(0, s.list().single().jsonObject.getValue("kvCount").jsonPrimitive.int)
+        assertEquals(0, s.list().single().jsonObject.getValue("recordCount").jsonPrimitive.int)
+        s.set("water", "goal", JsonPrimitive(2000), false)
+        s.append("water", JsonPrimitive(250))
+        s.append("water", JsonPrimitive(300))
+        val item = s.list().single().jsonObject
+        assertEquals(1, item.getValue("kvCount").jsonPrimitive.int)
+        assertEquals(2, item.getValue("recordCount").jsonPrimitive.int)
+        s.clear("water")
+        assertEquals(0, s.list().single().jsonObject.getValue("recordCount").jsonPrimitive.int)
+
+        val tools = miniAppTools(s).associateBy { it.spec.name }
+        for (toolName in listOf("miniapp_create", "miniapp_update")) {
+            val desc = tools.getValue(toolName).spec.description
+            for (token in listOf(
+                "haptic", "--bg", "--surface", "--surface-2", "--border", "--text",
+                "--text-muted", "--accent", "--accent-soft", "--danger",
+                "--radius-card", "--radius-btn", "--shadow-card",
+            )) {
+                assertTrue("$toolName missing $token", desc.contains(token))
+            }
+        }
+    }
 }

@@ -2,10 +2,13 @@ package com.dshpocket.agent
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.*
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.dshpocket.agent.core.MiniAppShortcutContract
 import com.dshpocket.agent.core.MiniAppStore
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.SimpleViewManager
@@ -31,28 +34,56 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
         web?.let { removeView(it); it.removeJavascriptInterface("MiniAppHost"); it.stopLoading(); it.destroy() }
         web = null; removeAllViews()
     }
+    private fun hexToRgba(hex: String, alpha: String): String {
+        val c = Color.parseColor(hex)
+        return "rgba(${Color.red(c)},${Color.green(c)},${Color.blue(c)},$alpha)"
+    }
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     @Suppress("DEPRECATION")
     fun show(page: ReadableMap?) {
         close()
         if (page == null) return
-        val status = TextView(react)
-        status.text = "数据仅保存在本机"
-        status.setPadding(16, 6, 16, 6)
+        val dp = resources.displayMetrics.density
+        val status = TextView(react).apply {
+            visibility = View.GONE
+            textSize = 12f
+            setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
+        }
         addView(status, LayoutParams(-1, -2))
         try {
             val id = MiniAppStore.id(requireNotNull(page.getString("id")))
             val store = AgentRuntime.get(react).miniApps
             val (definition, lease) = store.open(id)
-            val theme = if (page.getBoolean("dark")) "dark" else "warm"
-            fun color(name: String) = requireNotNull(page.getString(name)).also { require(it.matches(Regex("#[a-fA-F0-9]{6}"))) }
-            val bg = color("bg"); val ink = color("text"); val accent = color("accent"); val surface = color("surface")
-            status.setTextColor(Color.parseColor(ink)); status.setBackgroundColor(Color.parseColor(surface))
+            val dark = page.getBoolean("dark")
+            val reduced = page.getBoolean("reduced")
+            val theme = if (dark) "dark" else "warm"
+            val hexPattern = Regex("#[a-fA-F0-9]{6}")
+            fun color(name: String) = requireNotNull(page.getString(name)).also { require(it.matches(hexPattern)) }
+            fun optionalColor(name: String, fallback: String): String {
+                val raw = if (page.hasKey(name) && !page.isNull(name)) page.getString(name) else null
+                return if (raw != null) raw.also { require(it.matches(hexPattern)) } else fallback
+            }
+            val bg = color("bg")
+            val surface = color("surface")
+            val surface2 = optionalColor("surface2", if (dark) "#332D42" else "#F2EAEF")
+            val ink = color("text")
+            val textMuted = optionalColor("textMuted", if (dark) "#C5BFD3" else "#5A526A")
+            val accent = color("accent")
+            val danger = optionalColor("danger", if (dark) "#EC9CB0" else "#A63E52")
+            val border = if (dark) "rgba(237,230,250,0.10)" else "rgba(68,58,86,0.10)"
+            val accentSoft = hexToRgba(accent, if (dark) "0.18" else "0.11")
+            val onAccent = if (dark) "#14121B" else "#FFFFFF"
+            val shadowCard = if (dark) "0 4px 16px rgba(0,0,0,0.28)" else "0 2px 12px rgba(40,35,52,0.055), 0 1px 2px rgba(40,35,52,0.04)"
+
+            status.setTextColor(Color.parseColor(danger))
+            status.setBackgroundColor(Color.parseColor(if (dark) "#2E2028" else "#FAEEF0"))
+
             val alive = AtomicBoolean(true); active = alive
             val receipt = java.util.concurrent.atomic.AtomicReference("")
             fun blocked(kind: String = "外联请求") {
                 if (receipt.getAndSet(kind) != kind) post { if (alive.get()) {
                     status.text = "离线保护已拦截" + kind
+                    status.visibility = View.VISIBLE
                     android.util.Log.i("RureaMiniApp", "已拦截" + kind)
                 } }
             }
@@ -92,25 +123,48 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
                 override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean { blocked("外部跳转"); return true }
             }
             view.setDownloadListener { _, _, _, _, _ -> blocked() }
-            view.addJavascriptInterface(MiniAppBridge(store, id, lease, theme, alive) { blocked() }, "MiniAppHost")
-            val motion = if (page.getBoolean("reduced")) "*{animation:none!important;transition:none!important;scroll-behavior:auto!important}" else ""
+            val performHaptic: (String) -> Boolean = { style ->
+                if (reduced || !alive.get()) {
+                    false
+                } else {
+                    val feedback = when (style) {
+                        "medium" -> HapticFeedbackConstants.CONTEXT_CLICK
+                        "success" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK
+                        else -> HapticFeedbackConstants.CLOCK_TICK
+                    }
+                    view.post { if (alive.get()) view.performHapticFeedback(feedback) }
+                    true
+                }
+            }
+            view.addJavascriptInterface(MiniAppBridge(store, id, lease, theme, alive, { blocked() }, performHaptic), "MiniAppHost")
+            val motion = if (reduced) "*{animation:none!important;transition:none!important;scroll-behavior:auto!important}" else ""
             val scheme = if (theme == "dark") "dark" else "light"
-            val bootstrap = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="x-dns-prefetch-control" content="off">
-                <style>:root{--bg:$bg;--surface:$surface;--text:$ink;--accent:$accent;color-scheme:$scheme}body{background:var(--bg);color:var(--text);font:16px/1.5 sans-serif;margin:16px}button,input,select{min-height:44px}button{color:var(--accent)}$motion</style><script>
+            val bootstrap = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="x-dns-prefetch-control" content="off">
+                <style>:root{--bg:$bg;--surface:$surface;--surface-2:$surface2;--border:$border;--text:$ink;--text-muted:$textMuted;--accent:$accent;--accent-soft:$accentSoft;--on-accent:$onAccent;--danger:$danger;--radius-card:18px;--radius-btn:13px;--shadow-card:$shadowCard;color-scheme:$scheme}*,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,'Noto Sans SC','PingFang SC',sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}body{padding:18px 18px 28px;max-width:560px;margin:0 auto}h1,h2,h3{margin:0 0 8px;letter-spacing:-0.015em;line-height:1.25;font-weight:700}h1{font-size:22px}h2{font-size:17px}p{margin:0 0 10px;color:var(--text-muted)}:where(.card){background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:16px;box-shadow:var(--shadow-card)}:where(.muted){color:var(--text-muted)}:where(.num){font-variant-numeric:tabular-nums}button,input,select,textarea{min-height:44px}:where(button){appearance:none;padding:10px 16px;border-radius:var(--radius-btn);border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .12s ease,opacity .12s ease,background-color .15s ease}:where(button:active){transform:scale(0.97);opacity:.86}:where(button.primary,button[data-primary]){background:var(--accent);border-color:transparent;color:var(--on-accent)}:where(button.soft){background:var(--accent-soft);border-color:transparent;color:var(--accent)}:where(button.danger){background:transparent;border-color:var(--danger);color:var(--danger)}:where(input,select,textarea){padding:10px 13px;border-radius:var(--radius-btn);border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:15px/1.4 inherit;outline:none}:where(input:focus,select:focus,textarea:focus){border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}$motion</style><script>
                 (()=>{const host=MiniAppHost;const call=(name,args)=>{const raw=JSON.stringify([name,...args]);if(raw.length>32768)throw Error('数据过大');const r=JSON.parse(host.call(raw));if(r.error)throw Error(r.error);return r.value};
-                const api={};for(const name of ['getData','setData','listRecords','appendRecord','deleteRecord','getTheme'])api[name]=(...args)=>call(name,args);
+                const api={};for(const name of ['getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic'])api[name]=(...args)=>call(name,args);
                 Object.defineProperty(window,'RureaMiniApp',{value:Object.freeze(api)});
                 for(const name of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport','Worker','SharedWorker','open'])Object.defineProperty(window,name,{value:undefined,configurable:false});
                 addEventListener('securitypolicyviolation',()=>host.blocked());})();</script>"""
             addView(view, LayoutParams(-1, 0, 1f))
             document = (bootstrap + definition.getValue("html").jsonPrimitive.content).toByteArray()
             view.loadUrl(pageUrl)
-        } catch (failure: Exception) { status.text = failure.message ?: "无法打开小工具"; status.visibility = View.VISIBLE }
+        } catch (failure: Exception) {
+            status.text = failure.message ?: "无法打开小工具"
+            status.visibility = View.VISIBLE
+        }
     }
 }
 
-internal class MiniAppBridge(private val store: MiniAppStore, private val id: String, private val lease: Any,
-    private val theme: String, private val alive: AtomicBoolean, private val report: () -> Unit) {
+internal class MiniAppBridge(
+    private val store: MiniAppStore,
+    private val id: String,
+    private val lease: Any,
+    private val theme: String,
+    private val alive: AtomicBoolean,
+    private val report: () -> Unit,
+    private val onHaptic: (String) -> Boolean = { false },
+) {
     @JavascriptInterface fun blocked() { if (alive.get()) report() }
     @JavascriptInterface fun call(raw: String): String = try {
         val args = MiniAppStore.parse(raw, 32768).jsonArray
@@ -124,6 +178,11 @@ internal class MiniAppBridge(private val store: MiniAppStore, private val id: St
                 "appendRecord" -> { require(args.size == 2); append(id, args[1]) }
                 "deleteRecord" -> { require(args.size == 2); removeRecord(id, str(1)); JsonPrimitive(true) }
                 "getTheme" -> { require(args.size == 1); JsonPrimitive(theme) }
+                "haptic" -> {
+                    require(args.size in 1..2)
+                    val style = MiniAppShortcutContract.normalizeHapticStyle(if (args.size == 2 && args[1] !== JsonNull) str(1) else null)
+                    JsonPrimitive(onHaptic(style))
+                }
                 else -> error("未知的小工具操作")
             }
         }

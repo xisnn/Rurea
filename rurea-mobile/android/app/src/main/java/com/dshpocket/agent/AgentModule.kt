@@ -63,6 +63,22 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                 "data" -> store.data(id).toString()
                 "clear" -> { store.clear(id); "true" }
                 "delete" -> { store.delete(id); "true" }
+                "pin" -> MiniAppShortcuts.pin(react, store, id).toString()
+                "takeLaunch" -> {
+                    val launchId = MiniAppLaunchInbox.take()
+                    if (launchId == null) {
+                        ""
+                    } else {
+                        val existing = runCatching { store.export(launchId) }.getOrNull()
+                        JSONObject()
+                            .put("id", launchId)
+                            .put("exists", existing != null)
+                            .put("name", existing?.get("name")?.let {
+                                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            } ?: "")
+                            .toString()
+                    }
+                }
                 else -> error("未知的小工具操作")
             }
             promise.resolve(result)
@@ -425,6 +441,11 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
         if (reason == "r21_overlay_open") streamMain.post {
             if (react.hasActiveReactInstance()) runCatching {
                 react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("rureaOverlayAction", null)
+            }
+        }
+        if (reason == "miniapp_shortcut_open") streamMain.post {
+            if (react.hasActiveReactInstance()) runCatching {
+                react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("rureaMiniAppLaunch", null)
             }
         }
         if (reason == "activity_resume" || reason == "window_focus") {

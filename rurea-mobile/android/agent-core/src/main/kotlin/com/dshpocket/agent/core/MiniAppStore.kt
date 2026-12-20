@@ -87,6 +87,12 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
         private fun emptyData() = buildJsonObject { put("kv", JsonObject(emptyMap())); put("records", JsonArray(emptyList())) }
         fun summary(def: JsonObject) = JsonObject(def - "html")
+        fun summary(def: JsonObject, data: JsonObject): JsonObject = JsonObject(
+            (def - "html") + mapOf(
+                "kvCount" to JsonPrimitive(data.getValue("kv").jsonObject.size),
+                "recordCount" to JsonPrimitive(data.getValue("records").jsonArray.size),
+            )
+        )
     }
 
     private val file = directory.resolve("mini-apps.json")
@@ -111,7 +117,10 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     private fun row(appId: String) = apps[id(appId)]?.jsonObject ?: error("找不到小工具")
     @Synchronized fun snapshot() = apps.toString()
     @Synchronized fun restore(raw: String) { persist(validateSnapshot(raw)); leases.clear() }
-    @Synchronized fun list() = JsonArray(apps.values.map { summary(it.jsonObject.getValue("definition").jsonObject) })
+    @Synchronized fun list() = JsonArray(apps.values.map {
+        val entry = it.jsonObject
+        summary(entry.getValue("definition").jsonObject, entry.getValue("data").jsonObject)
+    })
     @Synchronized fun export(appId: String) = row(appId).getValue("definition").jsonObject
     @Synchronized fun data(appId: String) = row(appId).getValue("data").jsonObject
     @Synchronized fun importNew(raw: String) = save(definition(parse(raw, PACKAGE_BYTES).jsonObject), false)
@@ -164,5 +173,37 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     @Synchronized fun <T> withPage(appId: String, lease: Any, action: MiniAppStore.() -> T): T {
         check(leases[id(appId)] === lease) { "小工具已变更，请重新打开" }
         return action()
+    }
+}
+
+object MiniAppShortcutContract {
+    const val ACTION_OPEN_MINIAPP = "com.dshpocket.action.OPEN_MINIAPP"
+    const val EXTRA_MINIAPP_ID = "rurea_miniapp_id"
+    const val URI_SCHEME = "rurea-miniapp"
+    const val URI_HOST = "open"
+    const val SHORTCUT_ID_PREFIX = "miniapp-"
+    val HAPTIC_STYLES = setOf("light", "medium", "success")
+
+    fun shortcutId(appId: String): String = SHORTCUT_ID_PREFIX + MiniAppStore.id(appId)
+
+    fun buildUri(appId: String): String = "$URI_SCHEME://$URI_HOST/${MiniAppStore.id(appId)}"
+
+    fun parseLaunchId(action: String?, uriString: String?, extraId: String?): String? {
+        val uriMatch = uriString?.let { raw ->
+            val prefix = "$URI_SCHEME://$URI_HOST/"
+            if (raw.startsWith(prefix)) raw.removePrefix(prefix).substringBefore('?').substringBefore('#') else null
+        }
+        val candidate = when {
+            !uriMatch.isNullOrEmpty() -> uriMatch
+            action == ACTION_OPEN_MINIAPP && !extraId.isNullOrEmpty() -> extraId
+            else -> null
+        } ?: return null
+        return runCatching { MiniAppStore.id(candidate) }.getOrNull()
+    }
+
+    fun normalizeHapticStyle(style: String?): String {
+        if (style == null || style.isEmpty()) return "light"
+        require(style in HAPTIC_STYLES) { "不支持的触感类型：$style" }
+        return style
     }
 }

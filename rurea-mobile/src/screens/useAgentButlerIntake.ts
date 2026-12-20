@@ -20,6 +20,7 @@ import {
 } from '../core/agentStore';
 import { applyStreamEvent, isTerminalAgentPhase } from '../core/agentStream';
 import { consumePendingSkillDraft } from '../core/agentSkills';
+import { miniApps } from '../core/miniApps';
 import { mergeCapsuleAttachments } from '../core/capsuleDraft';
 import { getThreadDraft, saveThreadDraft } from '../core/draftStore';
 import {
@@ -367,6 +368,7 @@ export function useAgentButlerIntake(params: {
       setDraft(pendingSkill);
       persistCurrentDraft(pendingSkill, liveComposerRef.current.files);
       patchUi({ slashTrayOpen: false });
+      bumpComposerFocus();
     }
     return () => {
       stopped = true;
@@ -376,6 +378,7 @@ export function useAgentButlerIntake(params: {
   }, [
     active,
     acceptStaged,
+    bumpComposerFocus,
     liveComposerRef,
     maxDraft,
     maxStagedAttachments,
@@ -468,6 +471,44 @@ export function useAgentButlerIntake(params: {
     });
     return () => listener.remove();
   }, [foreground]);
+
+  // Direct home-screen shortcut launch for MiniApps (cold start + warm start + deleted-app fallback).
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  useEffect(() => {
+    let mounted = true;
+    const consumeShortcutLaunch = async () => {
+      try {
+        const launch = await miniApps.takeLaunch();
+        if (!mounted || !launch) return;
+        navRef.current.popToRoot();
+        if (launch.exists) {
+          navRef.current.push('MiniAppRunner', {
+            id: launch.id,
+            title: launch.name || '小工具',
+          });
+        } else {
+          navRef.current.push('MiniApps', {
+            missingShortcutId: launch.id,
+          });
+        }
+      } catch {
+        // Optional native shortcut handoff.
+      }
+    };
+    void consumeShortcutLaunch();
+    const sub = DeviceEventEmitter.addListener('rureaMiniAppLaunch', () => {
+      void consumeShortcutLaunch();
+    });
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void consumeShortcutLaunch();
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+      appSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!overlayAttention || !visible || !(snapshot?.pendingApproval || snapshot?.pendingHandoff)) {
