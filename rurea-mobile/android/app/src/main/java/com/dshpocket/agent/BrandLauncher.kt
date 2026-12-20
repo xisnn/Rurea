@@ -235,6 +235,80 @@ internal class BrandLauncher(private val react: ReactApplicationContext, private
             return if (prefs.getString("selectedBrand", null) == "hotaru") "hotaru" else "rurea"
         }
 
+        internal fun builtinAvatarAssetPath(id: String?): String? = when (id?.trim()?.lowercase()) {
+            "rurea" -> "avatars/rurea-avatar.jpg"
+            "hotaru" -> "avatars/hotaru-avatar.jpg"
+            else -> null
+        }
+
+        internal fun brandMonogram(id: String?): String =
+            if (id?.trim()?.lowercase() == "hotaru") "H" else "R"
+
+        internal fun peekAssetPath(
+            style: com.dshpocket.agent.core.CapsuleStyle,
+            pose: com.dshpocket.agent.core.CapsulePeekPose,
+        ): String? {
+            val slug = when (style) {
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_RUREA -> "rurea"
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_HOTARU -> "hotaru"
+                com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT -> "cat"
+                else -> return null
+            }
+            return "capsule/peek_${slug}_${pose.wire}.png"
+        }
+
+        internal data class CapsuleJewelPalette(
+            val deep: Int,
+            val mid: Int,
+            val light: Int,
+            val pearl: Int,
+            val liquidOuter: Int,
+            val liquidInner: Int,
+        )
+
+        internal fun capsuleJewelPalette(brandId: String?, dark: Boolean): CapsuleJewelPalette =
+            if (brandId?.trim()?.lowercase() == "hotaru") {
+                if (dark) {
+                    CapsuleJewelPalette(
+                        deep = android.graphics.Color.parseColor("#6E2A4D"),
+                        mid = android.graphics.Color.parseColor("#C76F95"),
+                        light = android.graphics.Color.parseColor("#F4C4D8"),
+                        pearl = android.graphics.Color.parseColor("#FFF4F8"),
+                        liquidOuter = android.graphics.Color.parseColor("#C76F95"),
+                        liquidInner = android.graphics.Color.parseColor("#F9D8E6"),
+                    )
+                } else {
+                    CapsuleJewelPalette(
+                        deep = android.graphics.Color.parseColor("#7D2E55"),
+                        mid = android.graphics.Color.parseColor("#C66A92"),
+                        light = android.graphics.Color.parseColor("#F2C2D6"),
+                        pearl = android.graphics.Color.parseColor("#FFF6FA"),
+                        liquidOuter = android.graphics.Color.parseColor("#B45580"),
+                        liquidInner = android.graphics.Color.parseColor("#FDF1F6"),
+                    )
+                }
+            } else {
+                if (dark) {
+                    CapsuleJewelPalette(
+                        deep = android.graphics.Color.parseColor("#4B3678"),
+                        mid = android.graphics.Color.parseColor("#927EC4"),
+                        light = android.graphics.Color.parseColor("#D5C8F2"),
+                        pearl = android.graphics.Color.parseColor("#F8F4FF"),
+                        liquidOuter = android.graphics.Color.parseColor("#8A75BE"),
+                        liquidInner = android.graphics.Color.parseColor("#EAE2FB"),
+                    )
+                } else {
+                    CapsuleJewelPalette(
+                        deep = android.graphics.Color.parseColor("#4E377B"),
+                        mid = android.graphics.Color.parseColor("#8B75BC"),
+                        light = android.graphics.Color.parseColor("#CFC1EE"),
+                        pearl = android.graphics.Color.parseColor("#FAF7FF"),
+                        liquidOuter = android.graphics.Color.parseColor("#7560A3"),
+                        liquidInner = android.graphics.Color.parseColor("#F5F1FC"),
+                    )
+                }
+            }
+
         internal fun overlayPalette(
             context: Context,
             dark: Boolean,

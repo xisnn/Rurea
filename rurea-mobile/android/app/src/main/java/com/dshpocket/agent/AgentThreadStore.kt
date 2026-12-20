@@ -159,8 +159,14 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
     private val indexRetry = android.os.Handler(android.os.Looper.getMainLooper())
     private val repair = Runnable { java.util.concurrent.ForkJoinPool.commonPool().execute { runCatching { repairSearchIndex() } } }
     private var sourceRevision = ""
+    data class CompanionAvatar(
+        val buddyId: String?,
+        val title: String,
+        val avatar: String,
+    )
+
     private data class Metadata(val owner: String?, val parent: String?, val title: String, val project: String?, val profile: String?,
-        val systemInbox: Boolean = false, val excludeFromMemory: Boolean = false)
+        val systemInbox: Boolean = false, val excludeFromMemory: Boolean = false, val avatar: String = "leaf")
     private var sessionMetadata = emptyMap<String, Metadata>()
     private fun metadata(): Map<String, Metadata> {
         if (sourceRevision.isEmpty()) loadState()
@@ -170,7 +176,17 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         if (sourceRevision == state.revision) return
         selectedId = state.activeSessionId
         sourceRevision = state.revision
-        sessionMetadata = state.sessions.associate { it.id to Metadata(it.buddyId, it.parentId, it.title, it.project, it.preferredProfileId, it.systemInbox, it.excludeFromMemory) }
+        sessionMetadata = state.sessions.associate { it.id to Metadata(it.buddyId, it.parentId, it.title, it.project, it.preferredProfileId, it.systemInbox, it.excludeFromMemory, it.avatar) }
+    }
+
+    @Synchronized
+    fun activeCompanionAvatar(): CompanionAvatar? {
+        val map = metadata()
+        val activeId = selectedId ?: return null
+        val active = map[activeId] ?: return null
+        val ownerId = active.owner ?: return null
+        val owner = map[ownerId] ?: active
+        return CompanionAvatar(buddyId = ownerId, title = owner.title, avatar = owner.avatar)
     }
 
     @Synchronized

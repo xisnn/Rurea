@@ -149,6 +149,7 @@ const EXPECTED = {
   'StopSummaryBuilderTest.kt': 2,
   'ScreenOcrFallbackPolicyTest.kt': 3,
   'FloatingCapsulePolicyTest.kt': 5,
+  'FloatingCapsuleAppearanceTest.kt': 11,
   'DemonstrationRecorderTest.kt': 4,
   'ScheduleCalculatorTest.kt': 5,
   'ScheduledTaskStoreTest.kt': 4,

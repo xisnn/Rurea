@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.dshpocket.agent.core.ArcQuickConfig
+import com.dshpocket.agent.core.FloatingCapsuleAppearance
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.ModelCatalogFetcher
@@ -66,6 +67,7 @@ class AgentSettingsStore private constructor(context: Context) {
         private const val KEY_ASSISTANT_ENABLED = "systemAssistantEnabled"
         private const val KEY_ASSISTANT_FOREGROUND_FALLBACK = "systemAssistantForegroundFallback"
         private const val KEY_ASSISTANT_CUSTOM_PACKAGE = "systemAssistantCustomPackage"
+        private const val KEY_CAPSULE_APPEARANCE = "floatingCapsuleAppearance"
         private const val PROFILE_CIPHER_PREFIX = "profileCipher_"
         private const val KEY_ALIAS = "dsh.agent.model.key.v1"
         private const val PROFILES_FILE = "agent-model-profiles.json"
@@ -129,6 +131,10 @@ class AgentSettingsStore private constructor(context: Context) {
     fun capsuleVisible() = !paused() && capsuleEnabled()
     fun capsuleEnabled(): Boolean = prefs.getBoolean("floatingCapsule", false)
     fun setCapsuleEnabled(value: Boolean): Boolean = prefs.edit().putBoolean("floatingCapsule", value).commit()
+    fun capsuleAppearance(): FloatingCapsuleAppearance =
+        FloatingCapsuleAppearance.decode(prefs.getString(KEY_CAPSULE_APPEARANCE, null))
+    fun saveCapsuleAppearance(value: FloatingCapsuleAppearance): Boolean =
+        prefs.edit().putString(KEY_CAPSULE_APPEARANCE, value.encode()).commit()
     fun cloudMaxSteps(): Int = prefs.getInt(KEY_MAX_STEPS, 80).coerceIn(10, 200)
     fun stepSettings(): JSONObject = JSONObject().put("maxSteps", cloudMaxSteps())
     fun setCloudMaxSteps(value: Int): JSONObject {

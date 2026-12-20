@@ -11,6 +11,12 @@ import { getOutpostAgentNative } from '../core/outpostBridge';
 import { FOCUS_KEYS } from '../core/settingsFocus';
 import { DangerSwitchCard, SettingsCard, SettingsRow } from './SettingsRows';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { FloatingCapsuleAppearanceSection } from './FloatingCapsuleAppearanceSection';
+import {
+  DEFAULT_CAPSULE_APPEARANCE,
+  normalizeCapsuleAppearance,
+  type FloatingCapsuleAppearance,
+} from '../core/floatingCapsuleAppearance';
 
 type AppRow = { packageName: string; name: string; blocked: boolean; recommended: boolean };
 
@@ -20,6 +26,8 @@ interface AppAccessNative {
   setAccessibilityRepair(value: boolean): Promise<boolean>;
   setBackgroundAutoMute(value: boolean): Promise<boolean>;
   setFloatingCapsule(value: boolean): Promise<boolean>;
+  getCapsuleAppearance?(): Promise<string>;
+  setCapsuleAppearance?(config: string): Promise<string>;
 }
 
 export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps' }) {
@@ -32,6 +40,8 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
   const [mute, setMute] = useState(true);
   const [capsule, setCapsule] = useState(false);
   const [capsuleSaving, setCapsuleSaving] = useState(false);
+  const [capsuleAppearance, setCapsuleAppearance] = useState<FloatingCapsuleAppearance>(DEFAULT_CAPSULE_APPEARANCE);
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [error, setError] = useState('');
   const native = getOutpostAgentNative<AppAccessNative>();
   const capsuleAvailable = supportsFloatingCapsule();
@@ -42,6 +52,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       setRepair(value.repairEnabled);
       setMute(value.autoMute);
       setCapsule(Boolean(value.floatingCapsule));
+      setCapsuleAppearance(normalizeCapsuleAppearance(value.capsuleAppearance));
     }).catch((reason: Error) => setError(reason.message));
   }, [native]);
 
@@ -80,6 +91,24 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
     } catch (reason) { setError(String(reason)); }
     finally { setCapsuleSaving(false); }
   };
+  const saveCapsuleAppearance = async (next: FloatingCapsuleAppearance) => {
+    const previous = capsuleAppearance;
+    setCapsuleAppearance(next);
+    setAppearanceSaving(true);
+    try {
+      if (!native || typeof native.setCapsuleAppearance !== 'function') {
+        throw new Error('悬浮胶囊外观设置保存失败');
+      }
+      const raw = await native.setCapsuleAppearance(JSON.stringify(next));
+      setCapsuleAppearance(normalizeCapsuleAppearance(JSON.parse(raw)));
+      setError('');
+    } catch (reason) {
+      setCapsuleAppearance(previous);
+      setError(String(reason));
+    } finally {
+      setAppearanceSaving(false);
+    }
+  };
   return <View>
     {section === 'phone' ? <>
     {/* 常用低风险开关合并成组；高风险恢复开关仍独立成卡。 */}
@@ -96,6 +125,13 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
         accessibilityLabel={settingsText('lowrisk.capsule.title')}
         onValueChange={value => void saveCapsule(value)}
       /> : null}
+      {capsuleAvailable && capsule ? (
+        <FloatingCapsuleAppearanceSection
+          appearance={capsuleAppearance}
+          busy={appearanceSaving}
+          onChange={next => void saveCapsuleAppearance(next)}
+        />
+      ) : null}
       <SettingsRow
         first={!capsuleAvailable}
         icon="♪"

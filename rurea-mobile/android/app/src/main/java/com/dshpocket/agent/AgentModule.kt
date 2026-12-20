@@ -218,7 +218,34 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
 
     @ReactMethod
     fun setFloatingCapsule(enabled: Boolean, promise: Promise) {
-        packageExecutor.execute { promise.resolve(AgentSettingsStore(react).setCapsuleEnabled(enabled)) }
+        packageExecutor.execute {
+            val saved = AgentSettingsStore(react).setCapsuleEnabled(enabled)
+            if (saved) OutpostAccessibilityService.instance?.refreshCapsule()
+            promise.resolve(saved)
+        }
+    }
+
+    @ReactMethod
+    fun getCapsuleAppearance(promise: Promise) {
+        packageExecutor.execute {
+            try { promise.resolve(AgentSettingsStore(react).capsuleAppearance().encode()) }
+            catch (error: Exception) { fail(promise, error) }
+        }
+    }
+
+    @ReactMethod
+    fun setCapsuleAppearance(config: String, promise: Promise) {
+        packageExecutor.execute {
+            try {
+                val parsed = com.dshpocket.agent.core.FloatingCapsuleAppearance.decodeStrict(config)
+                val saved = AgentSettingsStore(react).saveCapsuleAppearance(parsed)
+                check(saved) { "悬浮胶囊外观设置保存失败" }
+                OutpostAccessibilityService.instance?.refreshCapsule()
+                promise.resolve(parsed.encode())
+            } catch (error: Exception) {
+                fail(promise, error)
+            }
+        }
     }
 
     @ReactMethod
@@ -1947,6 +1974,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
             react.getSharedPreferences("outpost-brand", android.content.Context.MODE_PRIVATE)
                 .edit().putString("selectedBrand", brand).apply()
             AgentOverlayController.saveThemeMode(react, mode)
+            OutpostAccessibilityService.instance?.refreshCapsule()
             promise.resolve(true)
         } catch (error: Exception) {
             fail(promise, error)
@@ -1974,6 +2002,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
     fun clearBrandIcon(promise: Promise) = packageExecutor.execute {
         try {
             brandLauncher.clearCustomIcon()
+            OutpostAccessibilityService.instance?.refreshCapsule()
             promise.resolve(true)
         } catch (error: Exception) {
             fail(promise, error)
@@ -2427,6 +2456,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                 promise.resolve(org.json.JSONObject().put("apps", org.json.JSONArray(rows))
                     .put("repairEnabled", settings.accessibilityRepairEnabled())
                     .put("floatingCapsule", settings.capsuleEnabled())
+                    .put("capsuleAppearance", JSONObject(settings.capsuleAppearance().encode()))
                     .put("capsuleArc", JSONObject(settings.arcQuickConfig().encode()))
                     .put("autoMute", settings.backgroundAutoMuteEnabled()).toString())
             } catch (error: Exception) { promise.reject("APP_ACCESS", error) }
@@ -2882,5 +2912,5 @@ class AgentPackage : ReactPackage {
         listOf(AgentModule(reactContext), HapticFeedbackModule(reactContext), MotionPreferenceModule(reactContext), VoiceInputModule(reactContext), VoiceCallModule(reactContext), SpeechSettingsModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager())
+        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager(), FloatingCapsulePreviewViewManager())
 }

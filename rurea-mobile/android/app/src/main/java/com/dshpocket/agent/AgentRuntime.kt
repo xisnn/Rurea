@@ -4041,6 +4041,8 @@ class AgentRuntime private constructor(private val process: Process, val threadI
      * run-store/settings reads and token estimation so the main thread never
      * janks enough to delay accessibility events (spill detection window).
      */
+    fun activeCompanionAvatar(): AgentThreadStore.CompanionAvatar? = thread.activeCompanionAvatar()
+
     fun overlaySnapshot(): JSONObject {
         lock.lock()
         try {
