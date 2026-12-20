@@ -45,6 +45,17 @@ function ThemeHydrator({ onReady }: { onReady: () => void }) {
       .catch(() => {})
       .finally(() => {
         if (!cancelled) onReady();
+        if (!cancelled) {
+          setTimeout(() => {
+            try {
+              const { APP_VERSION } = require('../core/version') as typeof import('../core/version');
+              const { checkForUpdate } = require('../core/updater') as typeof import('../core/updater');
+              void checkForUpdate(APP_VERSION).catch(() => undefined);
+            } catch {
+              // 静默检查失败不打扰启动
+            }
+          }, 1800);
+        }
       });
     return () => {
       cancelled = true;

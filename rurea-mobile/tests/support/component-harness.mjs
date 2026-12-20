@@ -39,6 +39,29 @@ export function loadSource(file, modules = {}) {
         isErrorWithCode: (err) => Boolean(err && typeof err === 'object' && 'code' in err),
       };
     }
+    if (name === 'react-native-blob-util') {
+      return {
+        __esModule: true,
+        default: {
+          fs: {
+            dirs: { CacheDir: '/cache' },
+            exists: async () => false,
+            stat: async () => ({ size: 0 }),
+            unlink: async () => undefined,
+            ls: async () => [],
+            hash: async () => '',
+          },
+          config: () => ({
+            fetch: () => {
+              const p = Promise.resolve({ info: () => ({ status: 200 }) });
+              p.progress = () => p;
+              return p;
+            },
+          }),
+          android: { actionViewIntent: async () => undefined },
+        },
+      };
+    }
     if (/\.(png|jpe?g|webp|gif)$/i.test(name)) {
       if (!assetIds.has(name)) assetIds.set(name, assetIds.size + 1);
       return assetIds.get(name);

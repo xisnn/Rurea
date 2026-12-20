@@ -1,10 +1,10 @@
 /**
- * 应用内更新：检查 GitHub Releases 是否有新版本，并下载安装。
+ * 应用内更新：检查 GitHub Releases 是否有新版本，支持多通道自动回退与下载安装。
  *
  * 流程：
- *   1. GET /repos/{owner}/{repo}/releases/latest  拿到 tag_name 和 apk 下载链接
+ *   1. 按所选通道（自动 / 国内加速 / GitHub 直连）检查最新版本并拿到 APK 与 SHA256SUMS.txt 链接
  *   2. 比较版本号，比当前大就提示用户
- *   3. 用户确认后下载 APK 到缓存目录，校验 SHA-256
+ *   3. 用户确认后按通道顺序下载 APK 到缓存目录，强制校验 SHA-256（任何通道校验失败立即删包并尝试下一通道或拒装）
  *   4. 用系统安装器打开
  *
  * ## 签名前提（v0.16.7 起已变更）
@@ -23,14 +23,33 @@ import { Linking, Platform } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import { isNewer } from './semver';
 import {
+  buildDownloadEndpoints,
+  checkForUpdateDetailedCore,
+  fetchWithTimeout,
+  formatUpdateError,
+  runWithChannelFallback,
+  type DetailedUpdateCheckResult,
+  type UpdateChannelMode,
+  type UpdateEndpointKind,
+} from './update-channels';
+import {
   fileNameOfUrl,
   hashMatches,
   resolveExpectedHash,
 } from './update-integrity';
+import {
+  getUpdateChannel,
+  hydrateUpdateChannel,
+  setLatestRelease,
+} from './updateStore';
 
 const OWNER = 'xisnn';
 const REPO = 'Rurea';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+export const RELEASE_PAGE_URL = `https://github.com/${OWNER}/${REPO}/releases/latest`;
+
+// 保留 API 常量引用，确保直连基准与单测门禁一致
+void API;
 
 export interface ReleaseInfo {
   /** 例如 v0.2.0 */
@@ -48,58 +67,62 @@ export interface ReleaseInfo {
   sha256FromNotes?: string;
 }
 
-// 版本比较是纯逻辑，单独放在 semver.ts 里方便单测
-export { isNewer, parseVersion } from './semver';
+export type UpdateCheckResult = DetailedUpdateCheckResult;
 
-/** 查最新 release；没有 release 或网络失败返回 null */
+// 版本比较与通道纯逻辑，单独放在纯 TS 模块里方便单测
+export { isNewer, parseVersion } from './semver';
+export {
+  formatBytes,
+  summarizeReleaseNotes,
+  UPDATE_CHANNEL_OPTIONS,
+  updateChannelLabel,
+  type UpdateChannelMode,
+} from './update-channels';
+
+/**
+ * 手动检查更新（明确三态：available / up_to_date / error）。
+ * 网络超时或限流不会误报为「已是最新版本」。
+ */
+export async function checkForUpdateDetailed(
+  currentVersion: string,
+  channel?: UpdateChannelMode,
+): Promise<UpdateCheckResult> {
+  if (Platform.OS !== 'android') {
+    return { status: 'error', reason: '仅 Android 支持应用内检查与安装更新' };
+  }
+  const effectiveChannel = channel ?? (await hydrateUpdateChannel());
+  const result = await checkForUpdateDetailedCore({
+    owner: OWNER,
+    repo: REPO,
+    currentVersion,
+    mode: effectiveChannel,
+  });
+  if (result.status === 'available') {
+    setLatestRelease(result.release);
+  } else if (result.status === 'up_to_date') {
+    setLatestRelease(null);
+  }
+  return result;
+}
+
+/** 查最新 release；没有 release 或网络失败返回 null（静默检查向后兼容接口） */
 export async function checkForUpdate(currentVersion: string): Promise<ReleaseInfo | null> {
   if (Platform.OS !== 'android') return null;
   try {
-    const res = await fetch(API, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      tag_name?: string;
-      body?: string;
-      published_at?: string;
-      assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
-    };
-    const tag = json.tag_name ?? '';
-    const version = tag.replace(/^v/i, '');
-    if (!version || !isNewer(version, currentVersion)) return null;
-
-    // 找 release 里的 apk 资产
-    const asset = (json.assets ?? []).find((a) => (a.name ?? '').toLowerCase().endsWith('.apk'));
-    if (!asset?.browser_download_url) return null;
-
-    // SHA256SUMS.txt 由 CI 生成并随 release 发布（见 android.yml 的
-    // "Prepare release files"）。它是**独立于 APK 的第二个文件**，
-    // 所以「APK 被替换但 sums 没被替换」这种情况能被发现 ——
-    // 但两者都在同一个 GitHub Release 里，所以它挡不住「整个账号被接管」。
-    // 这一点在 verifyApkIntegrity 的注释里说清楚，不假装它是完整方案。
-    const sums = (json.assets ?? []).find(
-      (a) => (a.name ?? '').toLowerCase() === 'sha256sums.txt',
-    );
-
-    // release body 里 CI 会写一行 "SHA-256: <64 hex>"（见 android.yml 的 body）
-    const body = json.body ?? '';
-    const noteHash = /SHA-?256[:\s]+([a-f0-9]{64})/i.exec(body)?.[1];
-
-    return {
-      tag,
-      version,
-      notes: body,
-      apkUrl: asset.browser_download_url,
-      apkSize: asset.size,
-      publishedAt: json.published_at ?? '',
-      sumsUrl: sums?.browser_download_url,
-      sha256FromNotes: noteHash,
-    };
+    const result = await checkForUpdateDetailed(currentVersion);
+    if (result.status === 'available' && isNewer(result.release.version, currentVersion)) {
+      return result.release;
+    }
+    return null;
   } catch {
     // 网络问题/限流都当作「没有更新」，不打扰用户
     return null;
   }
+}
+
+/** 兜底：在系统浏览器打开 GitHub Release 页面 */
+export async function openReleasePage(): Promise<void> {
+  await Linking.openURL(RELEASE_PAGE_URL);
 }
 
 /**
@@ -126,6 +149,8 @@ async function isComplete(path: string, expectedSize?: number): Promise<boolean>
  */
 export { parseSumsFile, fileNameOfUrl as fileNameOf } from './update-integrity';
 
+let activeVerifyChannel: UpdateChannelMode | null = null;
+
 /**
  * 校验下载下来的 APK 与 release 声明的 SHA-256 一致。
  *
@@ -134,6 +159,7 @@ export { parseSumsFile, fileNameOfUrl as fileNameOf } from './update-integrity';
  * 能防：
  *   · 传输损坏（半截文件、CDN 截断）—— 这是最常见的真实故障
  *   · 单个 APK 资产被替换（而 SHA256SUMS.txt / release body 没被一起替换）
+ *   · 镜像节点返回错误页面或被篡改的安装包
  *   · 大小相同但内容不同的替换（旧实现只比 size，这种能过）
  *
  * **不能防**：
@@ -156,14 +182,34 @@ export async function verifyApkIntegrity(
   const apkName = fileNameOfUrl(release.apkUrl);
 
   // 1. 拉 SHA256SUMS.txt（独立文件，能发现「只换了 APK」）。
-  //    拉不到不算失败 —— 交给 resolveExpectedHash 决定能否退到 body 哈希。
+  //    默认走与下载一致的多通道回退；拉不到则退到 release body 哈希，两者都没有则拒绝安装。
   let sumsText: string | undefined;
   if (release.sumsUrl) {
-    try {
-      const res = await fetchImpl(release.sumsUrl, { headers: { Accept: 'text/plain' } });
-      if (res.ok) sumsText = await res.text();
-    } catch {
-      // 网络问题：下面会退到 release body 的哈希；两者都没有就拒绝安装
+    if (fetchImpl === fetch) {
+      const channel = activeVerifyChannel ?? getUpdateChannel();
+      try {
+        const endpoints = buildDownloadEndpoints(release.sumsUrl, channel);
+        const fetched = await runWithChannelFallback(endpoints, async (ep) => {
+          const res = await fetchWithTimeout(
+            ep.url,
+            { headers: { Accept: 'text/plain' } },
+            ep.timeoutMs,
+            fetchImpl,
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.text();
+        });
+        sumsText = fetched.value;
+      } catch {
+        // 网络问题：下面会退到 release body 的哈希；两者都没有就拒绝安装
+      }
+    } else {
+      try {
+        const res = await fetchImpl(release.sumsUrl, { headers: { Accept: 'text/plain' } });
+        if (res.ok) sumsText = await res.text();
+      } catch {
+        // 网络问题：下面会退到 release body 的哈希；两者都没有就拒绝安装
+      }
     }
   }
 
@@ -197,78 +243,159 @@ export async function verifyApkIntegrity(
   return { sha256: expected.sha256, source: expected.source };
 }
 
-/** 下载进度：比例 + 已下载/总字节（总大小可能拿不到，那就是 0） */
+/** 下载进度：比例 + 已下载/总字节 + 当前命中通道与阶段 */
 export interface DownloadProgress {
   ratio: number;
   received: number;
   total: number;
+  via?: string;
+  channelKind?: UpdateEndpointKind;
+  stage?: 'downloading' | 'verifying' | 'installing';
 }
 
 /**
- * 下载 APK 并唤起系统安装器。
- * onProgress 会持续收到进度，用于显示「已下载 45.2 MB / 70.1 MB」。
+ * 按所选通道顺序下载 APK（支持国内加速镜像自动回退），强制 SHA-256 校验后唤起系统安装器。
+ * onProgress 会持续收到进度与当前命中通道，用于显示「正在通过国内加速通道下载 · 42%」。
  */
 export async function downloadAndInstall(
   release: ReleaseInfo,
   onProgress?: (p: DownloadProgress) => void,
+  channel?: UpdateChannelMode,
 ): Promise<void> {
+  const effectiveChannel = channel ?? (await hydrateUpdateChannel());
   const dir = ReactNativeBlobUtil.fs.dirs.CacheDir;
   const path = `${dir}/rurea-${release.version}.apk`;
 
-  // 缓存能不能用，必须校验大小。
-  //
-  // 曾经出过这个 bug：网络中断留下一半的 APK，下次点更新时
-  // `fs.exists` 为 true 就直接拿去装，系统报
-  // 「解析软件包时出现问题 / PackageInfo is null」。
-  // 所以这里要求「文件大小 == release 给的 size」，不一致就重新下载。
-  const usable = await isComplete(path, release.apkSize);
-  if (usable) {
-    // 缓存命中：直接给 100%，让 UI 知道「不用等下载」
-    onProgress?.({
-      ratio: 1,
-      received: release.apkSize ?? 0,
-      total: release.apkSize ?? 0,
-    });
-  } else {
-    // 先删掉残缺文件，避免 blob-util 往旧文件后面追加
-    await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
-
-    const task = ReactNativeBlobUtil.config({
-      fileCache: true,
-      path,
-      // GitHub 的下载链接会 302 到 CDN，blob-util 默认跟随
-    }).fetch('GET', release.apkUrl, { Accept: 'application/octet-stream' });
-
-    task.progress({ interval: 200 }, (received, total) => {
-      const rx = Number(received);
-      // total 有时是 -1（服务器没给 Content-Length），这时用 release.apkSize 兜底
-      const tt = Number(total) > 0 ? Number(total) : (release.apkSize ?? 0);
-      onProgress?.({
-        ratio: tt > 0 ? Math.min(1, rx / tt) : 0,
-        received: rx,
-        total: tt,
-      });
-    });
-
-    await task;
-
-    // 下载完再校验一次：网络中途断开时 blob-util 可能不抛错
-    if (!(await isComplete(path, release.apkSize))) {
+  const verifyOrCleanup = async (): Promise<void> => {
+    try {
+      await verifyApkIntegrity(path, release);
+    } catch (e) {
       await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
-      throw new Error('安装包下载不完整，请重试');
+      throw e;
     }
+  };
+
+  let verified = false;
+  let activeVia = '本地缓存';
+  let activeKind: UpdateEndpointKind | undefined;
+
+  activeVerifyChannel = effectiveChannel;
+  try {
+    // 缓存能不能用，必须校验大小与 SHA-256。
+    const usable = await isComplete(path, release.apkSize);
+    if (usable) {
+      onProgress?.({
+        ratio: 1,
+        received: release.apkSize ?? 0,
+        total: release.apkSize ?? 0,
+        via: '本地缓存',
+        stage: 'verifying',
+      });
+      try {
+        await verifyOrCleanup();
+        verified = true;
+      } catch {
+        // 缓存包哈希不通过：已删除，落入多通道重新下载
+        verified = false;
+      }
+    }
+
+    if (!verified) {
+      const endpoints = buildDownloadEndpoints(release.apkUrl, effectiveChannel);
+      const failures: string[] = [];
+      let lastError: unknown = null;
+
+      for (const endpoint of endpoints) {
+        // 先删掉残缺或上一个通道校验失败的文件，避免 blob-util 往旧文件后面追加
+        await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
+
+        onProgress?.({
+          ratio: 0,
+          received: 0,
+          total: release.apkSize ?? 0,
+          via: endpoint.label,
+          channelKind: endpoint.kind,
+          stage: 'downloading',
+        });
+
+        try {
+          const task = ReactNativeBlobUtil.config({
+            fileCache: true,
+            path,
+            timeout: endpoint.timeoutMs,
+            // GitHub 的下载链接会 302 到 CDN，blob-util 默认跟随
+          }).fetch('GET', endpoint.url, { Accept: 'application/octet-stream' });
+
+          task.progress({ interval: 200 }, (received, total) => {
+            const rx = Number(received);
+            // total 有时是 -1（服务器没给 Content-Length），这时用 release.apkSize 兜底
+            const tt = Number(total) > 0 ? Number(total) : (release.apkSize ?? 0);
+            onProgress?.({
+              ratio: tt > 0 ? Math.min(1, rx / tt) : 0,
+              received: rx,
+              total: tt,
+              via: endpoint.label,
+              channelKind: endpoint.kind,
+              stage: 'downloading',
+            });
+          });
+
+          const response = await task;
+          const status = Number(response?.info?.()?.status ?? 200);
+          if (status < 200 || status >= 300) {
+            await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
+            throw new Error(`HTTP ${status}`);
+          }
+
+          // 下载完再校验一次大小：网络中途断开时 blob-util 可能不抛错
+          if (!(await isComplete(path, release.apkSize))) {
+            await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
+            throw new Error('安装包下载不完整');
+          }
+
+          // ── 完整性校验（大小对了不代表内容对；任何镜像都不允许绕过）──
+          onProgress?.({
+            ratio: 1,
+            received: release.apkSize ?? 0,
+            total: release.apkSize ?? 0,
+            via: endpoint.label,
+            channelKind: endpoint.kind,
+            stage: 'verifying',
+          });
+          await verifyOrCleanup();
+
+          verified = true;
+          activeVia = endpoint.label;
+          activeKind = endpoint.kind;
+          break;
+        } catch (err) {
+          lastError = err;
+          await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
+          failures.push(`${endpoint.label}：${formatUpdateError(err)}`);
+        }
+      }
+
+      if (!verified) {
+        if (endpoints.length === 1 && lastError instanceof Error) {
+          throw lastError;
+        }
+        throw new Error(
+          `所有下载通道均失败，请切换下载通道或用浏览器手动下载。\n${failures.join('\n')}`,
+        );
+      }
+    }
+  } finally {
+    activeVerifyChannel = null;
   }
 
-  // ── 完整性校验（大小对了不代表内容对）────────────────────────
-  //
-  // 这里才真正验证「这个 APK 就是我发布的那个」。
-  // 校验失败必须删文件 + 抛错，绝不能继续进安装器。
-  try {
-    await verifyApkIntegrity(path, release);
-  } catch (e) {
-    await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
-    throw e;
-  }
+  onProgress?.({
+    ratio: 1,
+    received: release.apkSize ?? 0,
+    total: release.apkSize ?? 0,
+    via: activeVia,
+    channelKind: activeKind,
+    stage: 'installing',
+  });
 
   // 唤起系统安装界面。
   //

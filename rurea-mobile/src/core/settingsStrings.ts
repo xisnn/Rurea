@@ -100,8 +100,9 @@ export const SETTINGS_STRINGS = {
 
   // 关于
   'about.version': '版本号',
-  'about.updateAvailable': '可更新',
+  'about.updateAvailable': '有新版本',
   'about.upToDate': '已是最新',
+  'about.channel': '更新下载通道',
 
   // 危险开关（各自独立成卡）
   'danger.wechat.title': '允许自动发送到微信文件传输助手',

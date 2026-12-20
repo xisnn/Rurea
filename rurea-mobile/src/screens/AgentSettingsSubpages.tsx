@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { AgentScreenOffNotice } from '../components/AgentScreenOffNotice';
 import { AppAccessPanel } from '../components/AppAccessPanel';
@@ -6,6 +6,7 @@ import { AssistantSettings } from '../components/AssistantSettings';
 import { BrandSettingsPanel } from '../components/BrandSettingsPanel';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { PhoneHealthChecklist } from '../components/PhoneHealthChecklist';
+import { useDialog } from '../components/RureaDialog';
 import {
   DangerSwitchCard,
   SettingsCard,
@@ -26,6 +27,23 @@ import { DANGEROUS_SWITCHES } from '../core/settingsDanger';
 import { FOCUS_KEYS, type FocusKey } from '../core/settingsFocus';
 import type { SettingsPageId } from '../core/settingsPages';
 import { settingsText } from '../core/settingsStrings';
+import {
+  checkForUpdateDetailed,
+  downloadAndInstall,
+  formatBytes,
+  InstallPermissionError,
+  openInstallPermissionSettings,
+  openReleasePage,
+  SignatureMismatchError,
+  summarizeReleaseNotes,
+  UPDATE_CHANNEL_OPTIONS,
+  updateChannelLabel,
+  type DownloadProgress,
+  type ReleaseInfo,
+  type UpdateChannelMode,
+  type UpdateCheckResult,
+} from '../core/updater';
+import { useLatestRelease, useUpdateChannel } from '../core/updateStore';
 import {
   haptic,
   loadHapticIntensity,
@@ -534,14 +552,189 @@ export function SettingsAdvancedPage({
   );
 }
 
+const CHANNEL_SEGMENT_OPTIONS: Array<{ value: UpdateChannelMode; label: string }> =
+  UPDATE_CHANNEL_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }));
+
+export type AboutCheckState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | UpdateCheckResult;
+
 export function SettingsAboutPage({
   styles,
   appVersion,
+  initialCheckState,
+  onCheckUpdateOverride,
+  onDownloadOverride,
+  onOpenReleaseOverride,
 }: {
   styles: SettingsStyles;
   appVersion: string;
+  initialCheckState?: AboutCheckState;
+  onCheckUpdateOverride?: (version: string, channel: UpdateChannelMode) => Promise<UpdateCheckResult>;
+  onDownloadOverride?: (
+    release: ReleaseInfo,
+    onProgress: (p: DownloadProgress) => void,
+    channel: UpdateChannelMode,
+  ) => Promise<void>;
+  onOpenReleaseOverride?: () => Promise<void>;
 }) {
   const tv = useTheme();
+  const showDialog = useDialog();
+  const [channel, setChannel] = useUpdateChannel();
+  const cachedLatestRelease = useLatestRelease();
+
+  const initialAboutState: AboutCheckState = initialCheckState
+    ? initialCheckState
+    : cachedLatestRelease
+      ? {
+          status: 'available',
+          release: cachedLatestRelease,
+          via: updateChannelLabel(channel),
+          channelKind: channel === 'direct' ? 'direct' : 'mirror',
+        }
+      : { status: 'idle' };
+  const [checkState, setCheckState] = useState<AboutCheckState>(initialAboutState);
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState<DownloadProgress | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const checkingRef = useRef(false);
+
+  // 若后台静默检查刚刚发现了新版本，且当前页仍是初始空闲态，同步展示出来
+  useEffect(() => {
+    if (cachedLatestRelease && checkState.status === 'idle') {
+      setCheckState({
+        status: 'available',
+        release: cachedLatestRelease,
+        via: updateChannelLabel(channel),
+        channelKind: channel === 'direct' ? 'direct' : 'mirror',
+      });
+    }
+  }, [cachedLatestRelease, channel, checkState.status]);
+
+  const handleCheckUpdate = useCallback(async () => {
+    if (checkingRef.current || downloading) return;
+    checkingRef.current = true;
+    haptic('tick');
+    setDownloadError(null);
+    setCheckState({ status: 'checking' });
+    try {
+      const fn = onCheckUpdateOverride ?? checkForUpdateDetailed;
+      const result = await fn(appVersion, channel);
+      setCheckState(result);
+      if (result.status === 'available' || result.status === 'up_to_date') {
+        haptic('confirm');
+      }
+    } catch (err) {
+      setCheckState({
+        status: 'error',
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      checkingRef.current = false;
+    }
+  }, [appVersion, channel, downloading, onCheckUpdateOverride]);
+
+  const handleChannelChange = useCallback(
+    (next: UpdateChannelMode) => {
+      if (next === channel) return;
+      haptic('tick');
+      void setChannel(next);
+    },
+    [channel, setChannel],
+  );
+
+  const handleOpenRelease = useCallback(() => {
+    const fn = onOpenReleaseOverride ?? openReleasePage;
+    void fn().catch((err) => {
+      showDialog('打开失败', err instanceof Error ? err.message : String(err));
+    });
+  }, [onOpenReleaseOverride, showDialog]);
+
+  const handleDownloadAndInstall = useCallback(
+    async (release: ReleaseInfo) => {
+      if (downloading) return;
+      haptic('confirm');
+      setDownloading(true);
+      setDownloadError(null);
+      setProgress({
+        ratio: 0,
+        received: 0,
+        total: release.apkSize ?? 0,
+        via: updateChannelLabel(channel),
+        stage: 'downloading',
+      });
+      try {
+        const fn = onDownloadOverride ?? downloadAndInstall;
+        await fn(release, (p) => setProgress(p), channel);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setDownloadError(msg);
+        if (err instanceof SignatureMismatchError) {
+          showDialog('需要卸载后重装', msg, [
+            { text: '浏览器打开 Release', onPress: handleOpenRelease },
+            { text: '知道了', style: 'cancel' },
+          ]);
+        } else if (err instanceof InstallPermissionError) {
+          showDialog('需要安装权限', msg, [
+            { text: '取消', style: 'cancel' },
+            {
+              text: '去开启',
+              onPress: () => {
+                void openInstallPermissionSettings('com.dshpocket');
+              },
+            },
+          ]);
+        }
+      } finally {
+        setDownloading(false);
+      }
+    },
+    [channel, downloading, handleOpenRelease, onDownloadOverride, showDialog],
+  );
+
+  const versionSubtitle =
+    checkState.status === 'checking'
+      ? '正在检查更新…'
+      : checkState.status === 'up_to_date'
+        ? `当前已是最新版本（v${checkState.latestVersion}）`
+        : checkState.status === 'available'
+          ? `发现新版本 v${checkState.release.version} · 点击重新检查`
+          : checkState.status === 'error'
+            ? `检查失败：${checkState.reason}（点击重试）`
+            : '点击检查更新';
+
+  const versionValue =
+    checkState.status === 'checking'
+      ? '检查中…'
+      : checkState.status === 'available'
+        ? `v${checkState.release.version}`
+        : `v${appVersion}`;
+
+  const versionTone =
+    checkState.status === 'available'
+      ? 'warn'
+      : checkState.status === 'error'
+        ? 'bad'
+        : 'neutral';
+
+  const selectedChannelOption =
+    UPDATE_CHANNEL_OPTIONS.find((item) => item.value === channel) ?? UPDATE_CHANNEL_OPTIONS[0];
+
+  const activeRelease = checkState.status === 'available' ? checkState.release : null;
+  const activeVia = checkState.status === 'available' ? checkState.via : updateChannelLabel(channel);
+  const progressPct = Math.round(Math.max(0, Math.min(1, progress?.ratio ?? 0)) * 100);
+  const progressLine = !progress
+    ? ''
+    : progress.stage === 'verifying'
+      ? '正在校验安装包 SHA-256 完整性…'
+      : progress.stage === 'installing'
+        ? '校验通过，正在唤起系统安装器…'
+        : `正在通过${progress.via ?? updateChannelLabel(channel)}下载 · ${progressPct}%` +
+          (progress.total > 0
+            ? `（${formatBytes(progress.received)} / ${formatBytes(progress.total)}）`
+            : '');
+
   return (
     <>
       <SettingsCard style={{ marginTop: tv.space.md }}>
@@ -549,12 +742,147 @@ export function SettingsAboutPage({
           first
           icon="ⓘ"
           title={settingsText('about.version')}
+          subtitle={versionSubtitle}
           trailing="value"
-          value={appVersion}
+          value={versionValue}
+          tone={versionTone}
           focusKey={FOCUS_KEYS.VERSION}
+          testID="about-version-row"
+          accessibilityLabel={`版本号 v${appVersion}，${versionSubtitle}`}
+          onPress={() => void handleCheckUpdate()}
         />
       </SettingsCard>
-      <Text style={styles.footnote}>界面版本 {appVersion}</Text>
+
+      {activeRelease ? (
+        <View style={[styles.card, { marginTop: tv.space.xs }]} testID="about-update-card">
+          <View style={styles.approvalHead}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.capTitle}>发现新版本 v{activeRelease.version}</Text>
+              <Text style={[styles.capSub, { marginTop: 2 }]}>
+                {[
+                  activeRelease.apkSize ? `安装包 ${formatBytes(activeRelease.apkSize)}` : null,
+                  `检查通道：${activeVia}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: tv.radius.sm,
+                backgroundColor: tv.colors.brandWash,
+              }}
+            >
+              <Text style={{ color: tv.colors.brand, fontSize: tv.type.micro, fontWeight: '600' }}>
+                {updateChannelLabel(channel)}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[styles.hint, { marginTop: tv.space.sm, color: tv.colors.textSecondary }]}>
+            {summarizeReleaseNotes(activeRelease.notes)}
+          </Text>
+
+          {downloading && progress ? (
+            <View style={{ marginTop: tv.space.md, gap: 6 }} testID="about-download-progress">
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: tv.colors.fillControl,
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: tv.colors.brand,
+                    width: `${progressPct}%`,
+                  }}
+                />
+              </View>
+              <Text style={styles.capSub}>{progressLine}</Text>
+            </View>
+          ) : null}
+
+          {downloadError ? (
+            <Text style={[styles.inlineError, { marginTop: tv.space.sm }]} testID="about-download-error">
+              {downloadError}
+            </Text>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: tv.space.md }}>
+            <Pressable
+              onPress={() => void handleDownloadAndInstall(activeRelease)}
+              disabled={downloading}
+              accessibilityRole="button"
+              accessibilityLabel="下载并安装新版本"
+              testID="about-download-install-btn"
+              style={{
+                flex: 1,
+                minHeight: 44,
+                borderRadius: tv.radius.md,
+                backgroundColor: downloading ? tv.colors.fillControl : tv.colors.brand,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+              }}
+            >
+              <Text
+                style={{
+                  color: downloading ? tv.colors.textTertiary : tv.colors.bg,
+                  fontSize: tv.type.sm,
+                  fontWeight: '600',
+                }}
+              >
+                {downloading
+                  ? progress?.stage === 'verifying'
+                    ? '校验完整性…'
+                    : `下载中 ${progressPct}%`
+                  : downloadError
+                    ? '重试下载并安装'
+                    : '下载并安装'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleOpenRelease}
+              accessibilityRole="button"
+              accessibilityLabel="在浏览器中打开 Release 页面"
+              testID="about-open-release-btn"
+              style={{
+                minHeight: 44,
+                borderRadius: tv.radius.md,
+                backgroundColor: tv.colors.fillControl,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+              }}
+            >
+              <Text style={{ color: tv.colors.textSecondary, fontSize: tv.type.sm, fontWeight: '500' }}>
+                浏览器打开
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      <SectionLabel text={settingsText('about.channel')} />
+      <View style={styles.card} testID="about-channel-card">
+        <SlideSegmented<UpdateChannelMode>
+          options={CHANNEL_SEGMENT_OPTIONS}
+          value={channel}
+          onChange={handleChannelChange}
+          accessibilityLabel="选择更新下载通道"
+        />
+        <Text style={styles.hint}>{selectedChannelOption.summary}</Text>
+      </View>
+
+      <Text style={styles.footnote}>
+        当前版本 v{appVersion} · 安装前强制校验 SHA-256 完整性
+      </Text>
     </>
   );
 }
