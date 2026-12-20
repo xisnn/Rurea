@@ -578,4 +578,153 @@ class CloudModelClientTest {
         assertEquals("tool_result", messages[2].jsonObject["content"]!!.jsonArray[0].jsonObject["type"]!!.jsonPrimitive.content)
         assertEquals("toolu_1", messages[2].jsonObject["content"]!!.jsonArray[0].jsonObject["tool_use_id"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `modern long-output models default to 16384 max_tokens and auto-downgrade on 400 limit errors`() {
+        val okSse = HttpResponse(
+            200,
+            sse(
+                """data: {"choices":[{"delta":{"content":"downgraded-ok"},"finish_reason":"stop"}]}""",
+                "data: [DONE]",
+            ),
+        )
+        val transport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"message":"Invalid max_tokens: exceeds maximum allowed range [1, 8192]"}}"""),
+                okSse,
+                okSse,
+            ),
+        )
+        val client = CloudModelClient(
+            ModelConfig(
+                protocol = ModelProtocol.OPENAI_COMPAT,
+                baseUrl = "https://api.example/v1",
+                model = "deepseek-v4.1-flash",
+                apiKey = "test-key",
+                maxOutputTokens = 4096,
+            ),
+            transport,
+        )
+
+        val first = client.complete(request())
+        assertTrue(first is ModelReply.Text)
+        assertEquals("downgraded-ok", (first as ModelReply.Text).text)
+        assertEquals(2, transport.requests.size)
+        assertEquals(16384, Json.parseToJsonElement(transport.requests[0].body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(8192, Json.parseToJsonElement(transport.requests[1].body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt())
+
+        // Subsequent request on the same client remembers the downgraded 8192 ceiling without another 400.
+        val second = client.complete(request())
+        assertTrue(second is ModelReply.Text)
+        assertEquals(3, transport.requests.size)
+        assertEquals(8192, Json.parseToJsonElement(transport.requests[2].body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt())
+
+        // Verify two-step downgrade ladder 16384 -> 8192 -> 4096 for older gateways.
+        val ladderTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"message":"max_tokens is too large; limit is 4096"}}"""),
+                HttpResponse(400, """{"error":{"message":"max_tokens exceeds model limit 4096"}}"""),
+                okSse,
+            ),
+        )
+        val ladderClient = CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.example/v1", "gpt-4o", "test-key"),
+            ladderTransport,
+        )
+        val ladderReply = ladderClient.complete(request())
+        assertTrue(ladderReply is ModelReply.Text)
+        assertEquals(
+            listOf(16384, 8192, 4096),
+            ladderTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+    }
+
+    @Test
+    fun `max_tokens 400 auto-downgrade works across responses, anthropic, and gemini protocols`() {
+        val responsesTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"message":"max_output_tokens exceeds limit of 8192"}}"""),
+                HttpResponse(200, """{"output":[{"type":"message","content":[{"type":"output_text","text":"resp-ok"}]}]}"""),
+            ),
+        )
+        val responsesReply = CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_RESPONSES, "https://api.example/v1", "gpt-5", "test-key"),
+            responsesTransport,
+        ).complete(request())
+        assertEquals("resp-ok", (responsesReply as ModelReply.Text).text)
+        assertEquals(
+            listOf(16384, 8192),
+            responsesTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["max_output_tokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+
+        val anthropicTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"type":"invalid_request_error","message":"max_tokens: 16384 > 8192 limit"}}"""),
+                HttpResponse(
+                    200,
+                    "event: content_block_delta\n" +
+                        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"anth-ok\"}}\n\n" +
+                        "event: message_delta\n" +
+                        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
+                ),
+            ),
+        )
+        val anthropicReply = CloudModelClient(
+            ModelConfig(ModelProtocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4", "test-key"),
+            anthropicTransport,
+        ).complete(request())
+        assertEquals("anth-ok", (anthropicReply as ModelReply.Text).text)
+        assertEquals(
+            listOf(16384, 8192),
+            anthropicTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+
+        val geminiTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"message":"generationConfig.maxOutputTokens exceeds maximum limit"}}"""),
+                HttpResponse(200, """{"candidates":[{"content":{"parts":[{"text":"gem-ok"}]}}]}"""),
+            ),
+        )
+        val geminiReply = CloudModelClient(
+            ModelConfig(ModelProtocol.GEMINI, "https://generativelanguage.googleapis.com", "gemini-2.5-pro", "test-key"),
+            geminiTransport,
+        ).complete(request())
+        assertEquals("gem-ok", (geminiReply as ModelReply.Text).text)
+        assertEquals(
+            listOf(16384, 8192),
+            geminiTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["generationConfig"]!!.jsonObject["maxOutputTokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+    }
+
+    @Test
+    fun `anthropic truncated tool_use at max_tokens reports empty-reply truncation failure`() {
+        val transport = FakeTransport(
+            HttpResponse(
+                200,
+                "event: content_block_start\n" +
+                    "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_trunc\",\"name\":\"miniapp_write_data\"}}\n\n" +
+                    "event: content_block_delta\n" +
+                    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"miniappId\\\":\\\"cet4\\\",\\\"valueJson\\\":\\\"[{\"}}\n\n" +
+                    "event: message_delta\n" +
+                    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}",
+            ),
+        )
+        val reply = CloudModelClient(
+            ModelConfig(ModelProtocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4", "test-key"),
+            transport,
+        ).complete(request())
+        assertTrue(reply is ModelReply.Failure)
+        val failure = reply as ModelReply.Failure
+        assertEquals("empty-reply", failure.code)
+        assertTrue(failure.message.contains("max_tokens"))
+        assertTrue(ToolRecoveryPolicy.isMaxTokensTruncatedFailure(failure.code, failure.message))
+    }
 }

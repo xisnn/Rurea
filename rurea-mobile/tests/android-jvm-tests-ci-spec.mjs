@@ -68,8 +68,8 @@ const EXPECTED = {
   'ActionSafetyPolicyTest.kt': 15,
   // C1 流式 UX：AgentLoopTest 新增 2 条流式 observer 契约（14 -> 16），
   // CloudModelClientTest 新增 5 条 Responses/Anthropic/Gemini 流式增量与失败闭环契约（13 -> 18）。
-  'AgentLoopTest.kt': 20,
-  'CloudModelClientTest.kt': 20,
+  'AgentLoopTest.kt': 22,
+  'CloudModelClientTest.kt': 23,
   // R27.12：补齐第 4 个尾部移动断点 / 网关 prompt_cache_key / 新一代 1M 窗口推断（11 -> 14）。
   'PromptCacheTest.kt': 14,
   // R27.12：跨步 & 跨轮 Prompt Cache 前缀命中率量化基准（三类高频场景，优化前 vs 优化后）。
@@ -140,7 +140,7 @@ const EXPECTED = {
   'DisplayDialogGuardTest.kt': 8,
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
-  'MiniAppTest.kt': 11,
+  'MiniAppTest.kt': 13,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'AgentRuntimeQueueTest.kt': 1,

@@ -8,6 +8,7 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
         "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(). " +
         "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
         "Records have id, at (epoch ms), value. No small artificial record/entry/HTML caps: feel free to build rich photo diaries, photo walls, memory calendars, sealed time-capsule envelopes, CSS 3D flips, and SVG/Canvas animations. " +
+        "IMPORTANT for large datasets (e.g. 200-500 vocabulary words, flashcards, or quiz banks): NEVER embed hundreds of items directly inside HTML source or stuff them into one single tool call; create a clean UI shell first, then populate data via miniapp_write_data(op='append_many') in batches of 50-80 items across multiple calls so output never truncates at max_tokens. " +
         "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
         "Craft a calm editorial native-feeling UI with generous whitespace, clear card hierarchy, tabular numerals, >=44px touch targets, and subtle RureaMiniApp.haptic() feedback on key actions."
     fun tool(name: String, description: String, required: List<String>, optional: List<String> = emptyList(),
@@ -16,8 +17,8 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
         override val spec = ToolSpec(name, description, mapOf("type" to "object", "additionalProperties" to false,
             "properties" to (required + optional).associateWith { field -> when (field) {
                 "miniappId" -> mapOf("type" to "string", "pattern" to "^[a-z][a-z0-9_-]{0,47}$")
-                "op" -> mapOf("type" to "string", "enum" to listOf("append", "insert", "replace"))
-                "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value")
+                "op" -> mapOf("type" to "string", "enum" to listOf("append", "append_many", "insert", "replace"))
+                "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value (for op='append_many', a non-empty JSON array of 50-80 items per batch)")
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {
@@ -37,13 +38,26 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
             val data = store.data(args.getValue("miniappId"))
             if ("key" in args) data.getValue("kv").jsonObject[MiniAppStore.key(args.getValue("key"))] ?: JsonNull else data
         },
-        tool("miniapp_write_data", "Append a record, insert a new key or replace a key with approval. Scheduled tasks can append and insert.",
+        tool("miniapp_write_data", "Append a record (op='append'), batch-append records atomically (op='append_many', valueJson must be a non-empty JSON array; omit key), insert a new key (op='insert'), or replace a key with approval (op='replace'). Scheduled tasks can append, append_many, and insert. For large word lists/quiz banks/datasets (e.g. 200-500 items), ALWAYS use op='append_many' in batches of 50-80 items across multiple calls rather than putting hundreds of items in one call.",
             listOf("miniappId", "op", "valueJson"), listOf("key")) { args ->
             val id = args.getValue("miniappId")
-            val value = MiniAppStore.parse(args.getValue("valueJson"), MiniAppStore.VALUE_BYTES)
             when (args.getValue("op")) {
-                "append" -> { require("key" !in args); store.append(id, value) }
-                "insert", "replace" -> { store.set(id, args.getValue("key"), value, args["op"] == "replace"); JsonPrimitive(true) }
+                "append" -> {
+                    require("key" !in args)
+                    val value = MiniAppStore.parse(args.getValue("valueJson"), MiniAppStore.VALUE_BYTES)
+                    store.append(id, value)
+                }
+                "append_many" -> {
+                    require("key" !in args) { "append_many 不允许同时传入 key" }
+                    val parsed = MiniAppStore.parse(args.getValue("valueJson"), MiniAppStore.DATA_BYTES)
+                    val array = parsed as? JsonArray ?: throw IllegalArgumentException("append_many 的 valueJson 必须是非空 JSON 数组")
+                    store.appendMany(id, array)
+                }
+                "insert", "replace" -> {
+                    val value = MiniAppStore.parse(args.getValue("valueJson"), MiniAppStore.VALUE_BYTES)
+                    store.set(id, args.getValue("key"), value, args["op"] == "replace")
+                    JsonPrimitive(true)
+                }
                 else -> error("无效的数据操作")
             }
         },

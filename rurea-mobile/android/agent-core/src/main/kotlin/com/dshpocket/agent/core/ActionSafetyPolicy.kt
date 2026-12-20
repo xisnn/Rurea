@@ -371,7 +371,7 @@ object ActionSafetyPolicy {
             return when {
                 ctx.toolName in setOf("phone_do_steps", "do_each") -> base
                 ctx.toolName in setOf("phone_handoff", "schedule_task", "phone_clipboard_read", "phone_remind") -> unattendedDenied()
-                ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] in setOf("append", "insert") -> base
+                ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] in setOf("append", "append_many", "insert") -> base
                 ctx.toolName in UNATTENDED_LOCAL_TOOLS || createsWorkspaceDocument(ctx.toolName) ->
                     Verdict(Tier.AUTONOMOUS, "UNATTENDED_LOCAL_WORKSPACE", "local workspace write")
                 base.tier != Tier.AUTONOMOUS -> unattendedDenied()
@@ -552,7 +552,7 @@ if (ctx.toolName == "phone_open") {
         }
 
         if (ctx.toolName in setOf("miniapp_delete", "miniapp_update") ||
-            ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] !in setOf("append", "insert")) {
+            ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] !in setOf("append", "append_many", "insert")) {
             return Verdict(Tier.REQUIRE_APPROVAL, "MINIAPP_CHANGE", "覆盖或删除小工具内容需要确认")
         }
         if (ctx.toolName == "miniapp_create" || ctx.toolName == "miniapp_write_data") {

@@ -41,6 +41,7 @@ class AgentLoop(
         var compactionCount = 0
         var visionFallbackApplied = false
         var emptyReplyNudgeApplied = false
+        var maxTokensRecoveries = 0
         val wrapUp = AgentMessage.User(
             "The collection wrap-up budget is active. Stop searching or browsing for material. Use the saved notes to finish the requested document, then export or share it and verify any recipient and delivery result.",
             reminder = true,
@@ -161,6 +162,28 @@ class AgentLoop(
                     observer.onModelRetry(attempt + 1, "vision-unsupported-fallback")
                     request = buildRequest()
                     continue
+                }
+                if (
+                    reply is ModelReply.Failure &&
+                    !control.isStopped() &&
+                    ToolRecoveryPolicy.isMaxTokensTruncatedFailure(reply.code, reply.message)
+                ) {
+                    if (maxTokensRecoveries < MAX_TOKENS_TRUNCATION_RECOVERIES) {
+                        maxTokensRecoveries += 1
+                        messages += AgentMessage.User(
+                            "[Harness Notice: 上一步输出因单次内容过长撞到 max_tokens 上限被截断，导致工具参数不完整未执行。" +
+                                "请立刻缩小单次输出体积：若需往小工具写入大量词库/题库/记录，务必改用 miniapp_write_data(op=\"append_many\") 按每批 50～80 条分多次调用，" +
+                                "不要在单次调用里一次性塞入数百条，也不要把整批大词库写进 HTML 源码；已成功完成的步骤不要重复，请直接继续下一步。]",
+                            reminder = true,
+                        )
+                        observer.onModelRetry(maxTokensRecoveries, "max-tokens-recovery")
+                        request = buildRequest()
+                        continue
+                    }
+                    reply = reply.copy(
+                        message = "模型单次输出连续触发 max_tokens 截断，自动分批自救 $MAX_TOKENS_TRUNCATION_RECOVERIES 次后仍未完成；已完成步骤与已落盘数据已保留，可继续让我接着补完剩余部分。（原始错误：${reply.message}）",
+                    )
+                    break
                 }
                 if (
                     reply is ModelReply.Failure &&
@@ -570,6 +593,9 @@ class AgentLoop(
 
         /** Max images retained per single tool result to bound multimodal token usage. */
         const val MAX_IMAGES_PER_TOOL_RESULT = 4
+
+        /** Controlled self-recovery attempts when model output is truncated at max_tokens. */
+        const val MAX_TOKENS_TRUNCATION_RECOVERIES = 2
 
         /** Idempotent read tools guarded against silent proxy-drop repeat loops. */
         private val IDEMPOTENT_READ_LOOP_TOOLS = setOf("workspace_read", "workspace_list", "web_fetch")

@@ -503,7 +503,7 @@ class PhaseR8AttachmentsTest {
             ),
             tHigh,
         ).complete(ModelRequest(listOf(AgentMessage.User("think hard")), emptyList()))
-        assertEquals(8192, bodyOf(tHigh)["max_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(16384, bodyOf(tHigh)["max_tokens"]!!.jsonPrimitive.content.toInt())
 
         val tProbe = CapturingTransport(okOpenAiSse)
         CloudModelClient(

@@ -1,5 +1,12 @@
 package com.dshpocket.agent.core
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -646,5 +653,147 @@ class AgentLoopTest {
         assertEquals(ToolStatus.DENIED, result.toolResults.single().status)
         assertTrue(result.messages.any { it is AgentMessage.Tool && it.content.contains("PAYMENT_HARD_DENIED") })
         assertFalse(store.snapshot("run-hard-deny")!!.lastToolStatus == "STARTED")
+    }
+
+    @Test
+    fun `max tokens truncation auto-recovers and finishes 500-word append_many batch load`() {
+        val miniRoot = temporary.newFolder("miniapps-recovery").toPath()
+        val miniStore = MiniAppStore(miniRoot)
+        miniStore.define(
+            buildJsonObject {
+                put("id", "cet4_cards")
+                put("name", "四级词卡")
+                put("icon", "词")
+                put("description", "500 词背诵")
+                put("html", "<main><h1>CET-4</h1></main>")
+            },
+            false,
+        )
+        fun batchJson(batchIndex: Int): String = buildJsonArray {
+            for (offset in 1..50) {
+                val n = batchIndex * 50 + offset
+                add(
+                    buildJsonObject {
+                        put("word", "cet4_word_$n")
+                        put("phonetic", "/wɜːrd$n/")
+                        put("meaning", "四级释义 $n")
+                        put("example", "Example sentence for cet4_word_$n.")
+                    },
+                )
+            }
+        }.toString()
+
+        val replies = mutableListOf<ModelReply>(
+            ModelReply.Failure(
+                "empty-reply",
+                "model output truncated at max_tokens while streaming tool-call arguments",
+            ),
+        )
+        for (batch in 0 until 10) {
+            replies += ModelReply.Calls(
+                listOf(
+                    ToolCall(
+                        "call-batch-$batch",
+                        "miniapp_write_data",
+                        mapOf(
+                            "miniappId" to "cet4_cards",
+                            "op" to "append_many",
+                            "valueJson" to batchJson(batch),
+                        ),
+                    ),
+                ),
+            )
+        }
+        replies += ModelReply.Text("已分 10 批将 500 个四级核心词汇全部写入「四级词卡」。")
+
+        val model = FakeModel(*replies.toTypedArray())
+        val retries = mutableListOf<Pair<Int, String>>()
+        val result = AgentLoop(
+            model = model,
+            executor = ActionExecutor(ToolRegistry(miniAppTools(miniStore)), RecordingGate(ApprovalDecision.ALLOW_ONCE)),
+            store = MemoryRunStore(),
+            observer = object : RunObserver {
+                override fun onModelRetry(attempt: Int, reason: String) {
+                    retries += attempt to reason
+                }
+            },
+            retryConfig = RetryConfig(maxModelRetries = 2, baseDelayMs = 1L),
+        ).run(RunSpec("run-500-words", "请把 500 个四级词汇灌入 cet4_cards 小工具", maxSteps = 15))
+
+        assertEquals(RunPhase.COMPLETED, result.phase)
+        assertEquals(listOf(1 to "max-tokens-recovery"), retries)
+        val recoveredRequestMessages = model.requests[1].messages
+        assertTrue(
+            recoveredRequestMessages.any {
+                it is AgentMessage.User &&
+                    it.reminder &&
+                    it.text.contains("max_tokens") &&
+                    it.text.contains("append_many")
+            },
+        )
+        assertEquals(10, result.toolResults.size)
+        assertTrue(result.toolResults.all { it.status == ToolStatus.OK })
+        val persisted = MiniAppStore(miniRoot).data("cet4_cards").getValue("records").jsonArray
+        assertEquals(500, persisted.size)
+        assertEquals("cet4_word_1", persisted.first().jsonObject.getValue("value").jsonObject.getValue("word").jsonPrimitive.content)
+        assertEquals("cet4_word_500", persisted.last().jsonObject.getValue("value").jsonObject.getValue("word").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `repeated max tokens truncations fail gracefully after two recoveries preserving prior data`() {
+        val miniRoot = temporary.newFolder("miniapps-recovery-fail").toPath()
+        val miniStore = MiniAppStore(miniRoot)
+        miniStore.define(
+            buildJsonObject {
+                put("id", "cet4_partial")
+                put("name", "四级词卡")
+                put("icon", "词")
+                put("description", "测试部分入库")
+                put("html", "<main><h1>CET-4</h1></main>")
+            },
+            false,
+        )
+        val firstBatch = buildJsonArray {
+            for (n in 1..50) {
+                add(buildJsonObject { put("word", "saved_$n") })
+            }
+        }.toString()
+        val trunc = ModelReply.Failure(
+            "empty-reply",
+            "model output truncated at max_tokens while streaming tool-call arguments",
+        )
+        val model = FakeModel(
+            ModelReply.Calls(
+                listOf(
+                    ToolCall(
+                        "call-batch-0",
+                        "miniapp_write_data",
+                        mapOf("miniappId" to "cet4_partial", "op" to "append_many", "valueJson" to firstBatch),
+                    ),
+                ),
+            ),
+            trunc,
+            trunc,
+            trunc,
+        )
+        val retries = mutableListOf<Pair<Int, String>>()
+        val result = AgentLoop(
+            model = model,
+            executor = ActionExecutor(ToolRegistry(miniAppTools(miniStore)), RecordingGate(ApprovalDecision.ALLOW_ONCE)),
+            store = MemoryRunStore(),
+            observer = object : RunObserver {
+                override fun onModelRetry(attempt: Int, reason: String) {
+                    retries += attempt to reason
+                }
+            },
+            retryConfig = RetryConfig(maxModelRetries = 2, baseDelayMs = 1L),
+        ).run(RunSpec("run-500-fail", "写入词汇", maxSteps = 6))
+
+        assertEquals(RunPhase.FAILED, result.phase)
+        assertEquals(listOf(1 to "max-tokens-recovery", 2 to "max-tokens-recovery"), retries)
+        assertNotNull(result.error)
+        assertTrue(result.error!!.contains("max_tokens"))
+        assertTrue(result.error!!.contains("已保留"))
+        assertEquals(50, MiniAppStore(miniRoot).data("cet4_partial").getValue("records").jsonArray.size)
     }
 }

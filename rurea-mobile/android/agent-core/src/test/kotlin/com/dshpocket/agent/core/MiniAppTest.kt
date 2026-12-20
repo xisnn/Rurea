@@ -223,4 +223,136 @@ class MiniAppTest {
         assertFalse(Files.exists(root.resolve(MiniAppStore.MEDIA_DIR_NAME).resolve("other")))
         assertNull(s.resolvePhoto("other", o1))
     }
+
+    @Test fun appendManyBatchLoads500Cet4WordsAndPersistsAcrossReload() {
+        val root = tmp.newFolder().toPath()
+        val s = MiniAppStore(root)
+        val registry = ToolRegistry(miniAppTools(s))
+        fun executor(background: Boolean) = ActionExecutor(
+            registry,
+            ApprovalGate { ApprovalDecision.REJECT },
+            safetyPolicy = { tool, call ->
+                ActionSafetyPolicy.evaluate(
+                    ActionSafetyPolicy.ActionContext(
+                        call.name,
+                        tool.risk,
+                        call.arguments,
+                        approvalMode = ActionSafetyPolicy.ApprovalMode.FULL_ACCESS,
+                        unattended = background,
+                    ),
+                )
+            },
+        )
+        val createArgs = mapOf(
+            "miniappId" to "cet4_vocab",
+            "name" to "四级高频词打卡",
+            "icon" to "词",
+            "description" to "500个四级核心词汇复习卡",
+            "html" to "<main><h1>四级词汇</h1></main>",
+        )
+        assertEquals(ToolStatus.OK, executor(false).execute("chat", ToolCall("create", "miniapp_create", createArgs)).status)
+
+        val stems = listOf(
+            Triple("abandon", "/əˈbændən/", "v. 放弃；遗弃"),
+            Triple("ability", "/əˈbɪləti/", "n. 能力；才能"),
+            Triple("abstract", "/ˈæbstrækt/", "adj. 抽象的 n. 摘要"),
+            Triple("abundant", "/əˈbʌndənt/", "adj. 丰富的；充裕的"),
+            Triple("academic", "/ˌækəˈdemɪk/", "adj. 学术的；学院的"),
+        )
+        val startNs = System.nanoTime()
+        for (batch in 0 until 10) {
+            val items = buildJsonArray {
+                for (offset in 1..50) {
+                    val idx = batch * 50 + offset
+                    val (stem, phonetic, meaning) = stems[(idx - 1) % stems.size]
+                    add(
+                        buildJsonObject {
+                            put("index", idx)
+                            put("word", "$stem-$idx")
+                            put("phonetic", phonetic)
+                            put("meaning", meaning)
+                            put("example", "We practiced $stem-$idx in CET-4 reading unit ${batch + 1}.")
+                        },
+                    )
+                }
+            }
+            val res = executor(background = batch == 9).execute(
+                "run-batch-$batch",
+                ToolCall(
+                    "batch-$batch",
+                    "miniapp_write_data",
+                    mapOf(
+                        "miniappId" to "cet4_vocab",
+                        "op" to "append_many",
+                        "valueJson" to items.toString(),
+                    ),
+                ),
+            )
+            assertEquals("batch $batch failed: ${res.content}", ToolStatus.OK, res.status)
+            val payload = Json.parseToJsonElement(res.content).jsonObject
+            assertEquals(50, payload.getValue("addedCount").jsonPrimitive.int)
+            assertEquals((batch + 1) * 50, payload.getValue("totalRecords").jsonPrimitive.int)
+            assertTrue(payload.getValue("firstId").jsonPrimitive.content.isNotBlank())
+            assertTrue(payload.getValue("lastId").jsonPrimitive.content.isNotBlank())
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("10 batches of 50 should finish quickly, took ${elapsedMs}ms", elapsedMs < 15_000L)
+
+        // Reload fresh store from disk and verify all 500 words survived intact without corruption.
+        val reloaded = MiniAppStore(root)
+        val rows = reloaded.data("cet4_vocab").getValue("records").jsonArray
+        assertEquals(500, rows.size)
+        assertEquals("abandon-1", rows.first().jsonObject.getValue("value").jsonObject.getValue("word").jsonPrimitive.content)
+        assertEquals("academic-500", rows.last().jsonObject.getValue("value").jsonObject.getValue("word").jsonPrimitive.content)
+        assertEquals(500, rows.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet().size)
+        assertEquals(500, reloaded.list().single().jsonObject.getValue("recordCount").jsonPrimitive.int)
+
+        // Tool guidance explicitly instructs batching via append_many (50-80 items/batch).
+        val tools = miniAppTools(reloaded).associateBy { it.spec.name }
+        for (toolName in listOf("miniapp_create", "miniapp_update", "miniapp_write_data")) {
+            val desc = tools.getValue(toolName).spec.description
+            assertTrue("$toolName should mention append_many", desc.contains("append_many"))
+            assertTrue("$toolName should mention 50", desc.contains("50"))
+        }
+    }
+
+    @Test fun appendManyRejectsInvalidInputsAtomically() {
+        val s = MiniAppStore(tmp.newFolder().toPath())
+        s.define(def("cet4_vocab"), false)
+        s.append("cet4_vocab", JsonPrimitive("seed"))
+        val before = s.snapshot()
+        val writeTool = miniAppTools(s).single { it.spec.name == "miniapp_write_data" }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            writeTool.execute(
+                ToolCall(
+                    "bad-key",
+                    "miniapp_write_data",
+                    mapOf("miniappId" to "cet4_vocab", "op" to "append_many", "key" to "words", "valueJson" to "[1,2]"),
+                ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            writeTool.execute(
+                ToolCall(
+                    "bad-empty",
+                    "miniapp_write_data",
+                    mapOf("miniappId" to "cet4_vocab", "op" to "append_many", "valueJson" to "[]"),
+                ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            writeTool.execute(
+                ToolCall(
+                    "bad-object",
+                    "miniapp_write_data",
+                    mapOf("miniappId" to "cet4_vocab", "op" to "append_many", "valueJson" to "{\"word\":\"hello\"}"),
+                ),
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            s.appendMany("cet4_vocab", emptyList())
+        }
+        assertEquals(before, s.snapshot())
+    }
 }

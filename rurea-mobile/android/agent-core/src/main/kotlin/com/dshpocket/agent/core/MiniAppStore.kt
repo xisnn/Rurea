@@ -228,6 +228,27 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         setData(appId, JsonObject(data + ("records" to JsonArray(data.getValue("records").jsonArray + record))))
         return record
     }
+    @Synchronized fun appendMany(appId: String, values: List<JsonElement>): JsonObject {
+        require(values.isNotEmpty()) { "批量写入数组不能为空" }
+        val data = data(appId)
+        val existing = data.getValue("records").jsonArray
+        val now = clock()
+        val added = values.map { value ->
+            buildJsonObject {
+                put("id", UUID.randomUUID().toString())
+                put("at", now)
+                put("value", boundedValue(value))
+            }
+        }
+        val combined = JsonArray(existing + added)
+        setData(appId, JsonObject(data + ("records" to combined)))
+        return buildJsonObject {
+            put("addedCount", added.size)
+            put("totalRecords", combined.size)
+            put("firstId", added.first().getValue("id"))
+            put("lastId", added.last().getValue("id"))
+        }
+    }
     @Synchronized fun removeRecord(appId: String, recordId: String) {
         val data = data(appId)
         val records = data.getValue("records").jsonArray

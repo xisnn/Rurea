@@ -75,9 +75,19 @@ object ToolRecoveryPolicy {
         return classifyToolError("", status, content) == ToolErrorCategory.TRANSIENT
     }
 
+    fun isMaxTokensTruncatedFailure(code: String, message: String): Boolean {
+        val cleanCode = code.trim().lowercase()
+        if (cleanCode !in setOf("empty-reply", "provider-error", "tool-arguments")) return false
+        val lower = message.trim().lowercase()
+        return "max_tokens" in lower || "max_output_tokens" in lower
+    }
+
     fun isRetryableModelFailure(code: String, message: String): Boolean {
         val cleanCode = code.trim().lowercase()
         val cleanMsg = message.trim().lowercase()
+        if (isMaxTokensTruncatedFailure(cleanCode, cleanMsg)) {
+            return false
+        }
         if (
             cleanCode in setOf("http-400", "http-401", "http-403", "http-404", "cancelled", "missing-key", "missing-model", "invalid-model", "invalid-base-url", "insecure-base-url")
         ) {
