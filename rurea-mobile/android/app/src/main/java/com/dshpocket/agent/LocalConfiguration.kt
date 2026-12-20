@@ -39,6 +39,7 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
             .put("miniApps", JSONObject(miniApps.snapshot()))
             .put("peopleContext", JSONObject(people.exportJson()))
             .put("capsuleArc", JSONObject(settings.arcQuickConfig().encode()))
+            .put("capsuleAppearance", JSONObject(settings.capsuleAppearance().encode()))
             .put("maxSteps", settings.cloudMaxSteps())
             .put("blocked", JSONArray(settings.blockedPackages().sorted()))
             // R27.9.8 本机系统助手 MCP：纳入 R25.1 加密配置备份。
@@ -62,6 +63,9 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
         val apps = if (data.has("miniApps")) data.getJSONObject("miniApps").toString().also { MiniAppStore.validateSnapshot(it) } else null
         val peopleBackup = if (data.has("peopleContext")) data.getJSONObject("peopleContext").toString().also { people.validateBackupJson(it) } else null
         val arc = if (data.has("capsuleArc")) ArcQuickConfig.decode(data.getJSONObject("capsuleArc").toString()) else null
+        val capsuleAppearance = if (data.has("capsuleAppearance")) {
+            com.dshpocket.agent.core.FloatingCapsuleAppearance.decode(data.getJSONObject("capsuleAppearance").toString())
+        } else null
         val maxSteps = data.optInt("maxSteps", settings.cloudMaxSteps()).coerceIn(10, 200)
         // R27.9.8：可选字段 —— 旧版本备份没有这一块时保持本机现值不变。
         val assistant = data.optJSONObject("systemAssistant")
@@ -106,6 +110,7 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
         apps?.let(miniApps::restore)
         peopleBackup?.let(people::restoreBackupJson)
         arc?.let { check(settings.saveArcQuickConfig(it)) { "快捷盘设置保存失败" } }
+        capsuleAppearance?.let { check(settings.saveCapsuleAppearance(it)) { "悬浮胶囊外观设置保存失败" } }
         // R27.9.8：恢复系统助手设置。缺字段时保持本机现值，不做隐式重置。
         assistant?.let { saved ->
             check(settings.setSystemAssistantEnabled(saved.optBoolean("enabled", settings.systemAssistantEnabled()))) {

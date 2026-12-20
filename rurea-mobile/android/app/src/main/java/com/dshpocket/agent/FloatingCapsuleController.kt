@@ -26,10 +26,15 @@ import android.widget.TextView
 import com.dshpocket.agent.core.ArcAction
 import com.dshpocket.agent.core.ArcQuickConfig
 import com.dshpocket.agent.core.CapsuleEdge
+import com.dshpocket.agent.core.CapsuleGeometry
+import com.dshpocket.agent.core.CapsuleIdleFadePolicy
+import com.dshpocket.agent.core.CapsuleMetrics
 import com.dshpocket.agent.core.CapsuleOptics
 import com.dshpocket.agent.core.CapsuleSignal
+import com.dshpocket.agent.core.CapsuleStyle
 import com.dshpocket.agent.core.CapsuleTransition
 import com.dshpocket.agent.core.CapsuleTap
+import com.dshpocket.agent.core.FloatingCapsuleAppearance
 import com.dshpocket.agent.core.FloatingCapsulePolicy
 import com.dshpocket.agent.core.FloatingCapsuleState
 import java.util.concurrent.Executors
@@ -94,11 +99,12 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private var panelLayout: WindowManager.LayoutParams? = null
     private var notice: View? = null
     private var pillView: FrameLayout? = null
-    private var pillGlyphView: TextView? = null
+    private var pillRenderView: FloatingCapsulePillView? = null
     private var pillBadgeView: TextView? = null
     private var panelView: View? = null
     private var progress = 0f
     private var animator: ValueAnimator? = null
+    private var idleFadeAnimator: ValueAnimator? = null
     private var dock = CapsuleEdge.RIGHT
     private var offsetY = ui.dp(180)
     private var lastTap: Long? = null
@@ -116,7 +122,17 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private var pillPositionSignature: List<Any?> = emptyList()
     private var pillVisualSignature: List<Any?> = emptyList()
     private var panelSignature: List<Any?> = emptyList()
-    private val size = ui.dp(48)
+    private var currentAppearance = FloatingCapsuleAppearance()
+    private var currentGeometry: CapsuleGeometry = CapsuleMetrics.compute(currentAppearance.style, currentAppearance.size)
+    private var currentSignal = CapsuleSignal.IDLE
+    private var lastActivityAtMs = SystemClock.uptimeMillis()
+    private var idleDimmed = false
+    private var idleAlpha = CapsuleIdleFadePolicy.ACTIVE_ALPHA
+    private var lastTrayCount = 0
+    private val avatarCache = FloatingCapsuleAvatarCache(service, worker)
+    private val windowWidthPx get() = ui.dp(currentGeometry.windowWidthDp)
+    private val windowHeightPx get() = ui.dp(currentGeometry.windowHeightDp)
+    private val edgeMarginPx get() = ui.dp(currentGeometry.edgeMarginDp)
     private val slop = ViewConfiguration.get(service).scaledTouchSlop
     private val tray = CaptureTray(service.cacheDir.resolve("capsule-tray"))
     private val gesture = CapsuleGesture(slop)
@@ -136,6 +152,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
 
     private val singleTap = Runnable { expand() }
     private val dismissNotice = Runnable { removeNotice() }
+    private val idleFadeCheck = Runnable { evaluateIdleFade() }
     private var contentCheckScheduled = false
     private val inspectCardContent = Runnable {
         contentCheckScheduled = false
@@ -160,6 +177,9 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         // Staging completions must still release private copies after teardown.
         main.removeCallbacks(poll)
         main.removeCallbacks(inspectCardContent)
+        main.removeCallbacks(idleFadeCheck)
+        stopIdleFadeAnimator()
+        avatarCache.clear()
         replyOverlay.close()
         replyService.close()
         quickCardOverlay.close()
@@ -263,14 +283,25 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         val approval = !runtime.isNull("pendingApproval")
         val takeover = !runtime.isNull("pendingHandoff")
         val signal = FloatingCapsulePolicy.signal(state.copy(running = running, approvalPending = approval, takeoverPending = takeover))
+        val appearance = settings.capsuleAppearance()
+        val geometry = CapsuleMetrics.compute(appearance.style, appearance.size)
+        val appearanceChanged = appearance != currentAppearance
+        val trayCountChanged = tray.items.size != lastTrayCount
+        currentAppearance = appearance
+        currentGeometry = geometry
+        currentSignal = signal
+        lastTrayCount = tray.items.size
+        if (appearanceChanged || trayCountChanged) wakeIdleFade()
+
         val step = runtime.optInt("step")
         val side = if (dock == CapsuleEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
-        val pillTop = offsetY.coerceIn(0, (screenHeight - ui.dp(100)).coerceAtLeast(0))
+        val pillTop = geometry.clampY(offsetY, screenHeight, windowHeightPx, ui.dp(100))
 
         // Decoupled dual-window architecture:
-        // 1) pillWindow stays fixed at size x size and y = pillTop; expand/collapse never resizes,
+        // 1) pillWindow stays fixed at geometry window size and y = pillTop; expand/collapse never resizes,
         //    repositions, or rebuilds pillWindow, guaranteeing 0px jump on every transition.
-        if (!syncPillWindow(side, pillTop, signal)) return
+        if (!syncPillWindow(side, pillTop, signal, appearance, geometry)) return
+        syncIdleFade(appearance, signal)
 
         // 2) panelWindow is added and removed independently while expanded or animating.
         val hasPanel = expanded || progress > 0f
@@ -283,20 +314,60 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         drawFrame()
     }
 
-    private fun syncPillWindow(side: Int, pillTop: Int, signal: CapsuleSignal): Boolean {
-        val nextVisual = listOf(signal, tray.items.size, ui.paper, ui.accent, ui.amber, ui.line)
-        val nextPosition = listOf(dock, pillTop, screenWidth, screenHeight)
+    private fun syncPillWindow(
+        side: Int,
+        pillTop: Int,
+        signal: CapsuleSignal,
+        appearance: FloatingCapsuleAppearance,
+        geometry: CapsuleGeometry,
+    ): Boolean {
+        val avatarSpec = if (appearance.style == CapsuleStyle.AVATAR) avatarCache.resolveSpec() else null
+        val avatarTargetPx = ui.dp(geometry.visualWidthDp)
+        val avatarBitmap = avatarSpec?.let { spec ->
+            avatarCache.getOrLoad(spec, avatarTargetPx) {
+                main.post {
+                    if (!closed && pillWindow != null) {
+                        pillVisualSignature = emptyList()
+                        update()
+                    }
+                }
+            }
+        }
+        val motion = animationsEnabled(service)
+        val nextVisual = listOf(
+            signal,
+            tray.items.size,
+            appearance.style,
+            appearance.size,
+            dock,
+            dragging,
+            avatarSpec?.cacheKey,
+            avatarBitmap?.generationId,
+            motion,
+            ui.dark,
+            ui.paper,
+            ui.cardSurface,
+            ui.accent,
+            ui.amber,
+            ui.line,
+        )
+        val winW = windowWidthPx
+        val winH = windowHeightPx
+        val marginX = edgeMarginPx
+        val nextPosition = listOf(dock, pillTop, winW, winH, marginX, screenWidth, screenHeight)
         if (pillWindow == null) {
+            lastActivityAtMs = SystemClock.uptimeMillis()
+            idleDimmed = false
+            idleAlpha = CapsuleIdleFadePolicy.ACTIVE_ALPHA
             val host = FrameLayout(service)
             val createdPill = createPillView()
-            // The capsule owns a single circular touch target. Quick actions remain available from the expanded panel.
-            host.addView(createdPill, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.LEFT))
+            host.addView(createdPill, FrameLayout.LayoutParams(winW, winH, Gravity.TOP or Gravity.LEFT))
             pillView = createdPill
-            updatePillAppearance(signal)
+            updatePillAppearance(signal, appearance, geometry, avatarBitmap, avatarSpec?.fallbackMonogram ?: "R", motion)
             applyPillFrame()
-            val params = ui.params(size, Gravity.TOP or side).apply {
-                height = size
-                x = 0
+            val params = ui.params(winW, Gravity.TOP or side).apply {
+                height = winH
+                x = marginX
                 y = pillTop
                 if (expanded) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             }
@@ -312,21 +383,25 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             }
             return true
         }
-        if (pillVisualSignature != nextVisual) {
-            updatePillAppearance(signal)
-            pillVisualSignature = nextVisual
-        }
         val host = pillWindow ?: return false
         val lp = pillLayout ?: return false
         val positionChanged = pillPositionSignature != nextPosition
+        if (positionChanged) {
+            pillView?.layoutParams = FrameLayout.LayoutParams(winW, winH, Gravity.TOP or Gravity.LEFT)
+            updateGestureExclusion(pillView, winW, winH)
+        }
+        if (pillVisualSignature != nextVisual) {
+            updatePillAppearance(signal, appearance, geometry, avatarBitmap, avatarSpec?.fallbackMonogram ?: "R", motion)
+            pillVisualSignature = nextVisual
+        }
         val shouldIgnoreTouch = expanded
         val currentlyIgnoring = (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
         if (positionChanged || shouldIgnoreTouch != currentlyIgnoring) {
             if (positionChanged) {
-                lp.width = size
-                lp.height = size
+                lp.width = winW
+                lp.height = winH
                 lp.gravity = Gravity.TOP or side
-                lp.x = 0
+                lp.x = marginX
                 lp.y = pillTop
             }
             lp.flags = if (shouldIgnoreTouch) {
@@ -343,6 +418,113 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             }
         }
         return true
+    }
+
+    private fun updateGestureExclusion(view: View?, widthPx: Int, heightPx: Int) {
+        if (Build.VERSION.SDK_INT >= 29 && view != null) {
+            view.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, widthPx, heightPx))
+        }
+    }
+
+    private fun isInteracting(): Boolean =
+        dragging || usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE
+
+    private fun wakeIdleFade() {
+        lastActivityAtMs = SystemClock.uptimeMillis()
+        main.removeCallbacks(idleFadeCheck)
+        if (idleDimmed || idleAlpha < CapsuleIdleFadePolicy.ACTIVE_ALPHA - 0.01f) {
+            idleDimmed = false
+            animateIdleAlpha(CapsuleIdleFadePolicy.ACTIVE_ALPHA, toDimmed = false)
+        }
+        scheduleIdleFade()
+    }
+
+    private fun syncIdleFade(appearance: FloatingCapsuleAppearance, signal: CapsuleSignal) {
+        val stayAwake = CapsuleIdleFadePolicy.shouldStayAwake(
+            autoFade = appearance.autoFade,
+            signal = signal,
+            expanded = expanded,
+            interacting = isInteracting(),
+            arcOpen = arc != null || arcTouch,
+        )
+        if (stayAwake) {
+            main.removeCallbacks(idleFadeCheck)
+            if (idleDimmed || idleAlpha < CapsuleIdleFadePolicy.ACTIVE_ALPHA - 0.01f) {
+                idleDimmed = false
+                animateIdleAlpha(CapsuleIdleFadePolicy.ACTIVE_ALPHA, toDimmed = false)
+            }
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val shouldDim = CapsuleIdleFadePolicy.shouldDimAt(
+            autoFade = appearance.autoFade,
+            signal = signal,
+            expanded = expanded,
+            interacting = isInteracting(),
+            arcOpen = arc != null || arcTouch,
+            lastActivityMs = lastActivityAtMs,
+            nowMs = now,
+        )
+        if (shouldDim) {
+            if (!idleDimmed) {
+                idleDimmed = true
+                animateIdleAlpha(CapsuleIdleFadePolicy.IDLE_ALPHA, toDimmed = true)
+            }
+        } else {
+            scheduleIdleFade()
+        }
+    }
+
+    private fun scheduleIdleFade() {
+        main.removeCallbacks(idleFadeCheck)
+        if (closed || pillWindow == null) return
+        if (CapsuleIdleFadePolicy.shouldStayAwake(
+                autoFade = currentAppearance.autoFade,
+                signal = currentSignal,
+                expanded = expanded,
+                interacting = isInteracting(),
+                arcOpen = arc != null || arcTouch,
+            )
+        ) return
+        val delay = CapsuleIdleFadePolicy.remainingDelayMs(lastActivityAtMs, SystemClock.uptimeMillis())
+        main.postDelayed(idleFadeCheck, delay)
+    }
+
+    private fun evaluateIdleFade() {
+        if (closed || pillWindow == null) return
+        syncIdleFade(currentAppearance, currentSignal)
+    }
+
+    private fun animateIdleAlpha(target: Float, toDimmed: Boolean) {
+        stopIdleFadeAnimator()
+        val durationMs = CapsuleIdleFadePolicy.transitionDurationMs(toDimmed, animationsEnabled(service))
+        if (durationMs == 0L || kotlin.math.abs(idleAlpha - target) < 0.005f) {
+            idleAlpha = target
+            applyPillFrame()
+            return
+        }
+        idleFadeAnimator = ValueAnimator.ofFloat(idleAlpha, target).apply {
+            duration = durationMs
+            interpolator = continuityCurve
+            addUpdateListener {
+                idleAlpha = it.animatedValue as Float
+                applyPillFrame()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    idleFadeAnimator = null
+                    idleAlpha = target
+                    applyPillFrame()
+                }
+            })
+            start()
+        }
+    }
+
+    private fun stopIdleFadeAnimator() {
+        idleFadeAnimator?.removeAllListeners()
+        idleFadeAnimator?.cancel()
+        idleFadeAnimator = null
     }
 
     private fun syncPillTouchability() {
@@ -406,7 +588,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         )
         val top = minOf(pillTop, (screenHeight - panel.measuredHeight - ui.dp(48)).coerceAtLeast(0))
         panel.pivotX = CapsuleTransition.pivotX(width, dock)
-        panel.pivotY = CapsuleTransition.pivotY(pillTop, top, size)
+        panel.pivotY = CapsuleTransition.pivotY(pillTop, top, windowHeightPx)
         host.removeAllViews()
         panelView = panel
         host.addView(panel, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT))
@@ -443,7 +625,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private fun applyPillFrame() {
         val remaining = 1f - progress
         pillView?.apply {
-            alpha = .91f * remaining
+            alpha = idleAlpha * remaining
             visibility = if (expanded && remaining <= 0f) View.INVISIBLE else View.VISIBLE
             isClickable = !expanded
             importantForAccessibility = if (expanded) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -458,6 +640,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private fun setExpanded(open: Boolean) {
         if (open == expanded) return
         clearTap()
+        wakeIdleFade()
         animator?.removeAllListeners()
         animator?.cancel()
         animator = null
@@ -527,27 +710,48 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         }.onFailure { dismissArc() }
     }
 
-    private fun updatePillAppearance(signal: CapsuleSignal) {
+    private fun updatePillAppearance(
+        signal: CapsuleSignal,
+        appearance: FloatingCapsuleAppearance,
+        geometry: CapsuleGeometry,
+        avatarBitmap: android.graphics.Bitmap?,
+        fallbackMonogram: String,
+        motionEnabled: Boolean,
+    ) {
         val pill = pillView ?: return
-        val color = if (signal == CapsuleSignal.ATTENTION) ui.amber else ui.accent
-        val pillOptics = CapsuleOptics.compute(
-            heightDp = 48,
-            kind = CapsuleOptics.LayoutKind.LEADING_CIRCLE,
-            leadingSizeDp = 18,
+        pill.background = null
+        pillRenderView?.bind(
+            style = appearance.style,
+            size = appearance.size,
+            edge = dock,
+            signal = signal,
+            dragging = dragging,
+            avatarBitmap = avatarBitmap,
+            fallbackMonogram = fallbackMonogram,
+            motionEnabled = motionEnabled,
         )
-        val badgeRadius = (pillOptics.leadingInnerRadiusDp ?: 9f).toInt().coerceAtLeast(1)
-        pill.background = ui.rounded(radius = 24, border = if (signal == CapsuleSignal.ATTENTION) ui.amber else ui.line)
-        pillGlyphView?.apply {
-            text = if (signal == CapsuleSignal.IDLE) "◉" else "●"
-            setTextColor(color)
-        }
+        val pillOptics = CapsuleOptics.compute(
+            heightDp = geometry.visualHeightDp,
+            kind = CapsuleOptics.LayoutKind.LEADING_CIRCLE,
+            leadingSizeDp = geometry.badgeSizeDp,
+        )
+        val badgeRadius = (pillOptics.leadingInnerRadiusDp ?: (geometry.badgeSizeDp / 2f)).toInt().coerceAtLeast(1)
         val count = tray.items.size
         pill.contentDescription = if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项"
         pillBadgeView?.apply {
+            val badgePx = ui.dp(geometry.badgeSizeDp)
+            val badgeGravity = if (appearance.style == CapsuleStyle.EDGE_TAB) {
+                Gravity.TOP or (if (dock == CapsuleEdge.RIGHT) Gravity.START else Gravity.END)
+            } else {
+                Gravity.TOP or Gravity.END
+            }
+            layoutParams = FrameLayout.LayoutParams(badgePx, badgePx, badgeGravity)
+            textSize = geometry.badgeTextSp
+            includeFontPadding = false
             if (count > 0) {
                 text = count.toString()
-                background = ui.rounded(ui.accent, badgeRadius, ui.accent)
-                setTextColor(ui.paper)
+                background = ui.rounded(ui.accent, badgeRadius, ui.paper)
+                setTextColor(ui.onAccent)
                 visibility = View.VISIBLE
             } else {
                 visibility = View.GONE
@@ -556,22 +760,20 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     }
 
     private fun createPillView(): FrameLayout = FrameLayout(service).apply {
-        val glyph = ui.label("◉", 21f).apply {
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-        }
-        addView(glyph, FrameLayout.LayoutParams(-1, -1))
-        val badge = ui.label("", 11f).apply {
+        val render = FloatingCapsulePillView(service, ui)
+        addView(render, FrameLayout.LayoutParams(-1, -1))
+        val badge = ui.label("", currentGeometry.badgeTextSp).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
             visibility = View.GONE
         }
-        addView(badge, FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.TOP or Gravity.END))
-        pillGlyphView = glyph
+        val badgePx = ui.dp(currentGeometry.badgeSizeDp)
+        addView(badge, FrameLayout.LayoutParams(badgePx, badgePx, Gravity.TOP or Gravity.END))
+        pillRenderView = render
         pillBadgeView = badge
         isFocusable = true
         // A drag that begins on the docked pill must remain with this touch target at the screen edge.
-        if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, size, size))
+        updateGestureExclusion(this, windowWidthPx, windowHeightPx)
         setOnClickListener { expand() }
         setOnTouchListener(object : View.OnTouchListener {
             var top = 0
@@ -585,6 +787,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                 val lp = this@FloatingCapsuleController.pillLayout ?: return false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        wakeIdleFade()
                         if (usingVoice) return true
                         main.removeCallbacks(singleTap)
                         startY = event.rawY
@@ -596,12 +799,25 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         gesture.move(event.rawX, event.rawY)
                         when (gesture.phase) {
                             CapsuleGesture.Phase.DRAG -> {
+                                val wasDragging = dragging
                                 dragging = true
+                                if (!wasDragging && currentAppearance.style == CapsuleStyle.EDGE_TAB) {
+                                    pillRenderView?.bind(
+                                        style = currentAppearance.style,
+                                        size = currentAppearance.size,
+                                        edge = dock,
+                                        signal = currentSignal,
+                                        dragging = true,
+                                        avatarBitmap = null,
+                                        fallbackMonogram = "R",
+                                        motionEnabled = animationsEnabled(service),
+                                    )
+                                }
                                 clearTap()
                                 main.removeCallbacks(hold)
                                 lp.gravity = Gravity.TOP or Gravity.LEFT
-                                lp.x = (event.rawX.toInt() - size / 2).coerceIn(0, (screenWidth - size).coerceAtLeast(0))
-                                lp.y = (top + event.rawY.toInt() - startY.toInt()).coerceIn(0, (screenHeight - ui.dp(100)).coerceAtLeast(0))
+                                lp.x = currentGeometry.clampDragX(event.rawX.toInt(), screenWidth, windowWidthPx)
+                                lp.y = currentGeometry.clampY(top + event.rawY.toInt() - startY.toInt(), screenHeight, windowHeightPx, ui.dp(100))
                                 pillWindow?.let { host -> runCatching { ui.windows.updateViewLayout(host, lp) } }
                             }
                             CapsuleGesture.Phase.VOICE -> moveVoice(view, event.rawY)
@@ -614,14 +830,22 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         when (gesture.release()) {
                             CapsuleGesture.Phase.DRAG -> {
                                 dragging = false
-                                dock = FloatingCapsulePolicy.dock(lp.x + size / 2f, screenWidth)
+                                dock = FloatingCapsulePolicy.dock(lp.x + windowWidthPx / 2f, screenWidth)
                                 offsetY = lp.y
                                 pillPositionSignature = emptyList()
+                                pillVisualSignature = emptyList()
+                                wakeIdleFade()
                                 update()
                             }
-                            CapsuleGesture.Phase.VOICE -> finishVoice(view, event.rawY, cancel)
-                            CapsuleGesture.Phase.PRESSED -> if (cancel) clearTap() else tap(event.eventTime)
-                            else -> Unit
+                            CapsuleGesture.Phase.VOICE -> {
+                                finishVoice(view, event.rawY, cancel)
+                                wakeIdleFade()
+                            }
+                            CapsuleGesture.Phase.PRESSED -> {
+                                wakeIdleFade()
+                                if (cancel) clearTap() else tap(event.eventTime)
+                            }
+                            else -> wakeIdleFade()
                         }
                     }
                 }
@@ -1110,13 +1334,17 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     }
     private fun removeWindows() {
         dismissArc()
+        main.removeCallbacks(idleFadeCheck)
+        stopIdleFadeAnimator()
+        idleDimmed = false
+        idleAlpha = CapsuleIdleFadePolicy.ACTIVE_ALPHA
         animator?.removeAllListeners()
         animator?.cancel()
         animator = null
         progress = 0f
         removePanelWindow()
         pillView = null
-        pillGlyphView = null
+        pillRenderView = null
         pillBadgeView = null
         pillWindow?.let { runCatching { ui.windows.removeViewImmediate(it) } }
         pillWindow = null

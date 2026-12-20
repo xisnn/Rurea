@@ -235,6 +235,15 @@ internal class BrandLauncher(private val react: ReactApplicationContext, private
             return if (prefs.getString("selectedBrand", null) == "hotaru") "hotaru" else "rurea"
         }
 
+        internal fun builtinAvatarAssetPath(id: String?): String? = when (id?.trim()?.lowercase()) {
+            "rurea" -> "avatars/rurea-avatar.jpg"
+            "hotaru" -> "avatars/hotaru-avatar.jpg"
+            else -> null
+        }
+
+        internal fun brandMonogram(id: String?): String =
+            if (id?.trim()?.lowercase() == "hotaru") "H" else "R"
+
         internal fun overlayPalette(
             context: Context,
             dark: Boolean,
