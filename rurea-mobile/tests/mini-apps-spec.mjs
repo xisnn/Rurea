@@ -22,35 +22,72 @@ const {
   formatMiniAppBadge,
   formatMissingShortcutNotice,
 } = loadPureTs('src/core/miniAppWorkbench.ts');
+
 const android = 'android/app/src/main/java/com/dshpocket/agent/';
 const view = read(android + 'MiniAppView.kt');
 
-test('sandbox rejects requests and navigation, hides idle status bar, and exposes data + haptic API', () => {
+test('sandbox rejects external requests/navigation, serves same-origin private media, and exposes data + haptic + photo API', async () => {
   for (const setting of ['allowFileAccess','allowContentAccess','allowFileAccessFromFileURLs','allowUniversalAccessFromFileURLs','javaScriptCanOpenWindowsAutomatically','domStorageEnabled']) assert.ok(view.includes(setting + ' = false'));
-  for (const guard of ['blockNetworkLoads = true', 'shouldInterceptRequest', 'shouldOverrideUrlLoading', "connect-src 'none'", "form-action 'none'", "frame-src 'none'", 'withPage(id, lease)']) assert.ok(view.includes(guard));
+  for (const guard of ['blockNetworkLoads = true', 'shouldInterceptRequest', 'shouldOverrideUrlLoading', "connect-src 'none'", "form-action 'none'", "frame-src 'none'", 'withPage(id, lease)', 'MiniAppStore.parseMediaPath']) assert.ok(view.includes(guard));
   assert.ok(view.includes('request?.isForMainFrame == true && request.method == "GET" && request.url.toString() == pageUrl && firstLoad.compareAndSet(true, false)'));
+  assert.ok(view.includes("img-src 'self' https://$pageHost data:"));
   assert.ok(view.includes('ByteArrayInputStream(document)'));
   assert.ok(view.includes('view.loadUrl(pageUrl)'));
   // Clean canvas by default: no permanent local-storage banner, only shown on block or error.
   assert.ok(view.includes('visibility = View.GONE'));
   assert.ok(!view.includes('status.text = "数据仅保存在本机"'));
-  assert.ok(view.includes('status.text = "离线保护已拦截" + kind'));
+  assert.ok(view.includes('showStatusBanner("离线保护已拦截" + kind)'));
   assert.ok(view.includes('performHapticFeedback'));
   assert.ok(view.includes('if (reduced || !alive.get())'));
 
-  const raw = view.match(/<script>([\s\S]+?)<\/script>/)[1];
+  const raw = view.match(/<script>([\s\S]+?)<\/script>/)[1].replace('$callbackToken', '__testCb');
   const calls = [];
+  const pickRequests = [];
   const window = {};
-  const host = {call: json => {calls.push(JSON.parse(json)); return '{"value":true}';}};
+  const host = {
+    call: json => {calls.push(JSON.parse(json)); return '{"value":true}';},
+    pickPhoto: (reqId, optsJson) => {pickRequests.push([reqId, JSON.parse(optsJson)]);},
+  };
   vm.runInNewContext(raw, {window, MiniAppHost: host, addEventListener() {}});
   const api = window.RureaMiniApp;
-  assert.deepEqual(Object.keys(api), ['getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic']);
+  assert.deepEqual(Object.keys(api), [
+    'getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic','deletePhoto','listPhotos','pickPhoto',
+  ]);
   assert.equal(api.setData('volume',250), true);
   assert.equal(api.haptic('success'), true);
   assert.equal(api.haptic(), true);
-  assert.deepEqual(calls, [['setData','volume',250], ['haptic','success'], ['haptic']]);
-  assert.throws(() => api.appendRecord('x'.repeat(32768)));
-  assert.equal(calls.length, 3);
+  assert.equal(api.deletePhoto('img_1'), true);
+  assert.equal(api.listPhotos(), true);
+  // Large payloads (> 32KB) are now supported smoothly, while extreme OOM payloads (> 8MiB) still fail closed.
+  const largeEntry = 'x'.repeat(100_000);
+  assert.equal(api.appendRecord(largeEntry), true);
+  assert.throws(() => api.appendRecord('x'.repeat(8_400_000)));
+  assert.equal(calls.length, 6);
+
+  // Async pickPhoto Promise resolves with saved photo metadata or null on cancel.
+  const p1 = api.pickPhoto({maxEdge: 1200});
+  assert.deepEqual(pickRequests[0], [1, {maxEdge: 1200}]);
+  window.__testCb(1, true, {id: 'img_demo', url: '/media/img_demo.jpg', width: 1200, height: 900});
+  assert.deepEqual(await p1, {id: 'img_demo', url: '/media/img_demo.jpg', width: 1200, height: 900});
+
+  const p2 = api.pickPhoto();
+  window.__testCb(2, true, null);
+  assert.equal(await p2, null);
+});
+
+test('MiniAppPhotoPicker uses system Photo Picker with safe fallback, EXIF handling, and externalDocument guard', () => {
+  const picker = read(android + 'MiniAppPhotoPicker.kt');
+  for (const part of [
+    'MediaStore.ACTION_PICK_IMAGES',
+    'Intent.ACTION_GET_CONTENT',
+    'react.externalDocument(',
+    'ExifInterface',
+    'inJustDecodeBounds = true',
+    'savePhoto(appId, encoded.bytes)',
+    '"/media/$mediaId.jpg"',
+  ]) {
+    assert.ok(picker.includes(part), `MiniAppPhotoPicker.kt missing: ${part}`);
+  }
 });
 
 test('MiniAppView injects complete Rurea warm/dark design tokens and editorial base styles', () => {

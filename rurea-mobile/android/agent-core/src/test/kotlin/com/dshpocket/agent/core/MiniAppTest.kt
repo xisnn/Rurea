@@ -5,12 +5,18 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.nio.file.Files
 import java.util.concurrent.Executors
 
 class MiniAppTest {
     @get:Rule val tmp = TemporaryFolder()
-    private fun def(id: String) = buildJsonObject {
-        put("id", id); put("name", "饮水"); put("icon", "杯"); put("description", "本地记录"); put("html", "<button>喝水</button>")
+    private val sampleJpeg = byteArrayOf(
+        0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
+        0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01,
+        0xFF.toByte(), 0xD9.toByte(),
+    )
+    private fun def(id: String, html: String = "<button>喝水</button>") = buildJsonObject {
+        put("id", id); put("name", "饮水"); put("icon", "杯"); put("description", "本地记录"); put("html", html)
     }
     @Test fun damagedLibraryIsQuarantinedAndIndependentAppsCanStart() {
         val dir = tmp.newFolder()
@@ -44,17 +50,30 @@ class MiniAppTest {
         val t = miniAppTools(s).single { it.spec.name == "miniapp_read_data" }
         assertThrows(IllegalArgumentException::class.java) { t.execute(ToolCall("x", t.spec.name, mapOf("miniappId" to "water", "path" to "secret"))) }
     }
-    @Test fun quotasRejectWithoutPartialWrites() {
-        val s = MiniAppStore(tmp.newFolder().toPath()); s.define(def("water"), false)
-        assertThrows(IllegalArgumentException::class.java) { s.append("water", JsonPrimitive("字".repeat(3000))) }
-        assertThrows(IllegalArgumentException::class.java) { MiniAppStore.parse("[".repeat(200) + "]".repeat(200), 1024) }
-        repeat(16) { s.set("water", "k$it", JsonPrimitive("x".repeat(8080)), false) }
+    @Test fun liftsSmallQuotasAndStillRejectsMalformedOrOomPayloadsAtomically() {
+        val s = MiniAppStore(tmp.newFolder().toPath())
+        // Large rich HTML (> 96KB) and > 32 apps are allowed without small artificial caps.
+        val richHtml = "<div>" + "星".repeat(45_000) + "</div>"
+        s.define(def("diary", richHtml), false)
+        for (i in 1..35) s.define(def("app_$i"), false)
+        assertEquals(36, s.list().size)
+
+        // Large values (> 8KB), > 128 KV entries, and > 512 records are allowed.
+        val longEntry = "一念拾光".repeat(4_000) // ~48KB UTF-8
+        s.append("diary", JsonPrimitive(longEntry))
+        for (i in 1..140) s.set("diary", "k_$i", JsonPrimitive("v_$i"), false)
+        for (i in 1..540) s.append("diary", JsonPrimitive(i))
+        assertEquals(140, s.data("diary").getValue("kv").jsonObject.size)
+        assertEquals(541, s.data("diary").getValue("records").jsonArray.size)
+
+        // Malformed JSON, deep nesting, and OOM-ceiling overflows still fail atomically.
         val before = s.snapshot()
+        assertThrows(IllegalArgumentException::class.java) { MiniAppStore.parse("[".repeat(120) + "]".repeat(120), 4096) }
         for (invalid in listOf("NaN", "Infinity", "1e500", "09", "unquoted")) {
-            assertThrows(IllegalArgumentException::class.java) { s.append("water", MiniAppStore.parse(invalid, 8192)) }
+            assertThrows(IllegalArgumentException::class.java) { s.append("diary", MiniAppStore.parse(invalid, 8192)) }
         }
-        assertThrows(IllegalArgumentException::class.java) { s.set("water", "overflow", JsonPrimitive("x".repeat(8080)), false) }
-        assertThrows(IllegalArgumentException::class.java) { s.define(JsonObject(def("big") + ("html" to JsonPrimitive("x".repeat(150000)))), false) }
+        assertThrows(IllegalArgumentException::class.java) { s.append("diary", JsonPrimitive("x".repeat(MiniAppStore.VALUE_BYTES + 16))) }
+        assertThrows(IllegalArgumentException::class.java) { s.define(def("huge", "x".repeat(MiniAppStore.PACKAGE_BYTES + 16)), false) }
         assertEquals(before, s.snapshot())
     }
     @Test fun concurrentRecordsAreDurableAndIndependent() {
@@ -90,7 +109,7 @@ class MiniAppTest {
         val pkg = s.export("water").toString(); assertFalse(pkg.contains("private-record"))
         val imported = MiniAppStore(tmp.newFolder().toPath()); imported.importNew(pkg)
         assertTrue(imported.data("water").getValue("records").jsonArray.isEmpty())
-        for (bad in listOf(pkg, "{}", "{" + "x".repeat(MiniAppStore.PACKAGE_BYTES), JsonObject(s.export("water") + ("version" to JsonPrimitive("bad"))).toString())) {
+        for (bad in listOf(pkg, "{}", JsonObject(s.export("water") + ("version" to JsonPrimitive("bad"))).toString())) {
             assertThrows(IllegalArgumentException::class.java) { imported.importNew(bad) }
         }
         val pw = CharArray(12) { ('a'.code + it).toChar() }
@@ -134,7 +153,7 @@ class MiniAppTest {
             assertThrows(IllegalArgumentException::class.java) { MiniAppShortcutContract.normalizeHapticStyle(invalid) }
         }
     }
-    @Test fun listSummaryTracksCountsAndToolGuidanceExposesDesignSystemAndHaptic() {
+    @Test fun listSummaryTracksCountsAndToolGuidanceExposesDesignSystemHapticAndPhotoPicker() {
         val s = MiniAppStore(tmp.newFolder().toPath())
         s.define(def("water"), false)
         assertEquals(0, s.list().single().jsonObject.getValue("kvCount").jsonPrimitive.int)
@@ -152,12 +171,56 @@ class MiniAppTest {
         for (toolName in listOf("miniapp_create", "miniapp_update")) {
             val desc = tools.getValue(toolName).spec.description
             for (token in listOf(
-                "haptic", "--bg", "--surface", "--surface-2", "--border", "--text",
-                "--text-muted", "--accent", "--accent-soft", "--danger",
+                "haptic", "pickPhoto", "deletePhoto", "--bg", "--surface", "--surface-2",
+                "--border", "--text", "--text-muted", "--accent", "--accent-soft", "--danger",
                 "--radius-card", "--radius-btn", "--shadow-card",
             )) {
                 assertTrue("$toolName missing $token", desc.contains(token))
             }
         }
+    }
+    @Test fun privateMediaStoreEnforcesPathSafetyAndCleansUpOnClearAndDelete() {
+        val root = tmp.newFolder().toPath()
+        val s = MiniAppStore(root)
+        s.define(def("diary"), false)
+        s.define(def("other"), false)
+
+        // Strict media path parsing blocks traversal and non-jpeg paths.
+        assertEquals("img_abc123", MiniAppStore.parseMediaPath("/media/img_abc123.jpg"))
+        for (bad in listOf(
+            null, "", "/media/../secret.jpg", "/media/a/b.jpg", "/media/img.png",
+            "/other/img_1.jpg", "/media/img_1.jpg?x=1", "/media/%2e%2e.jpg",
+        )) {
+            assertNull("Expected null for $bad", MiniAppStore.parseMediaPath(bad))
+        }
+        assertThrows(IllegalArgumentException::class.java) { s.savePhoto("diary", byteArrayOf(1, 2, 3)) }
+        for (badId in listOf("../escape", "a/b", "foo.jpg", "")) {
+            assertThrows(IllegalArgumentException::class.java) { s.savePhoto("diary", sampleJpeg, badId) }
+            assertThrows(IllegalArgumentException::class.java) { s.deletePhoto("diary", badId) }
+        }
+
+        // Save, resolve, list, isolate across apps, and delete single photo.
+        val m1 = s.savePhoto("diary", sampleJpeg, "sunset_01")
+        val m2 = s.savePhoto("diary", sampleJpeg, "sunset_02")
+        val o1 = s.savePhoto("other", sampleJpeg, "other_01")
+        val resolved = s.resolvePhoto("diary", m1)
+        assertNotNull(resolved)
+        assertTrue(resolved!!.startsWith(root.resolve(MiniAppStore.MEDIA_DIR_NAME).resolve("diary")))
+        assertNull(s.resolvePhoto("other", m1))
+        assertEquals(2, s.listPhotos("diary").size)
+        assertTrue(s.deletePhoto("diary", m1))
+        assertFalse(s.deletePhoto("diary", m1))
+        assertEquals(1, s.listPhotos("diary").size)
+
+        // clear(appId) cleans only that app's private media directory.
+        s.clear("diary")
+        assertTrue(s.listPhotos("diary").isEmpty())
+        assertFalse(Files.exists(root.resolve(MiniAppStore.MEDIA_DIR_NAME).resolve("diary")))
+        assertNotNull(s.resolvePhoto("other", o1))
+
+        // delete(appId) cleans that app's private media directory completely.
+        s.delete("other")
+        assertFalse(Files.exists(root.resolve(MiniAppStore.MEDIA_DIR_NAME).resolve("other")))
+        assertNull(s.resolvePhoto("other", o1))
     }
 }

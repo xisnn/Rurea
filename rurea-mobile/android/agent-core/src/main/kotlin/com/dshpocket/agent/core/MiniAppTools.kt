@@ -5,8 +5,9 @@ import kotlinx.serialization.json.*
 fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
     val usage = "Use one self-contained offline HTML document with inline styles and scripts (zero external CDN or network requests). " +
-        "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) where style is 'light' | 'medium' | 'success'. " +
-        "Records have id, at (epoch ms), value. " +
+        "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(). " +
+        "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
+        "Records have id, at (epoch ms), value. No small artificial record/entry/HTML caps: feel free to build rich photo diaries, photo walls, memory calendars, sealed time-capsule envelopes, CSS 3D flips, and SVG/Canvas animations. " +
         "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
         "Craft a calm editorial native-feeling UI with generous whitespace, clear card hierarchy, tabular numerals, >=44px touch targets, and subtle RureaMiniApp.haptic() feedback on key actions."
     fun tool(name: String, description: String, required: List<String>, optional: List<String> = emptyList(),
@@ -16,7 +17,7 @@ fun miniAppTools(store: MiniAppStore, onDefined: (JsonObject) -> Unit = {}): Lis
             "properties" to (required + optional).associateWith { field -> when (field) {
                 "miniappId" -> mapOf("type" to "string", "pattern" to "^[a-z][a-z0-9_-]{0,47}$")
                 "op" -> mapOf("type" to "string", "enum" to listOf("append", "insert", "replace"))
-                "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value, maximum 8192 UTF-8 bytes")
+                "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value")
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {

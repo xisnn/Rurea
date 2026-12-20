@@ -8,16 +8,33 @@ import java.util.UUID
 /** No user-supplied string is ever resolved as a filesystem path. */
 class MiniAppStore(private val directory: Path, private val clock: () -> Long = System::currentTimeMillis) {
     companion object {
-        const val PACKAGE_BYTES = 128 * 1024
-        const val VALUE_BYTES = 8 * 1024
-        const val DATA_BYTES = 128 * 1024
-        const val TOTAL_BYTES = 1536 * 1024
+        // Generous OOM-safety ceilings only; no small artificial quotas or item-count caps.
+        const val PACKAGE_BYTES = 16 * 1024 * 1024
+        const val HTML_MAX_CHARS = 16 * 1024 * 1024
+        const val VALUE_BYTES = 4 * 1024 * 1024
+        const val DATA_BYTES = 64 * 1024 * 1024
+        const val TOTAL_BYTES = 256 * 1024 * 1024
+        const val BRIDGE_CALL_BYTES = 8 * 1024 * 1024
+        const val MAX_MEDIA_BYTES = 16 * 1024 * 1024
+        const val MEDIA_DIR_NAME = "miniapps-media"
+        private const val MAX_JSON_DEPTH = 64
+
         private val identifier = Regex("[a-z][a-z0-9_-]{0,47}")
         private val keyPattern = Regex("[A-Za-z0-9_-]{1,64}")
+        private val mediaIdPattern = Regex("[A-Za-z0-9_-]{1,64}")
+        private val mediaPathPattern = Regex("^/media/([A-Za-z0-9_-]{1,64})\\.jpg$")
+
         fun id(value: String) = value.also { require(identifier.matches(it)) { "无效的小工具 ID" } }
         fun key(value: String) = value.also { require(keyPattern.matches(it)) { "无效的数据键" } }
+        fun mediaId(value: String) = value.also { require(mediaIdPattern.matches(it)) { "无效的媒体 ID" } }
+        fun parseMediaPath(path: String?): String? {
+            if (path.isNullOrEmpty()) return null
+            val match = mediaPathPattern.matchEntire(path) ?: return null
+            return runCatching { mediaId(match.groupValues[1]) }.getOrNull()
+        }
+
         fun parse(raw: String, cap: Int): JsonElement {
-            require(raw.length <= cap && raw.toByteArray().size <= cap) { "内容超出容量上限" }
+            require(raw.length <= cap && raw.toByteArray().size <= cap) { "内容超出安全解析上限" }
             var depth = 0
             var quoted = false
             var escaped = false
@@ -25,7 +42,7 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
                 if (escaped) escaped = false
                 else if (quoted && ch == '\\') escaped = true
                 else if (ch == '"') quoted = !quoted
-                else if (!quoted && (ch == '{' || ch == '[')) require(++depth <= 20) { "结构嵌套过深" }
+                else if (!quoted && (ch == '{' || ch == '[')) require(++depth <= MAX_JSON_DEPTH) { "结构嵌套过深" }
                 else if (!quoted && (ch == '}' || ch == ']')) depth--
             }
             return Json.parseToJsonElement(raw)
@@ -45,15 +62,15 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         private fun definition(row: JsonObject): JsonObject {
             require(row.keys == editable + setOf("createdAt", "updatedAt", "version")) { "定义包字段不匹配" }
             id(string(row, "id", 48)); string(row, "name", 64); string(row, "icon", 16)
-            string(row, "description", 240, 0); string(row, "html", 96 * 1024)
+            string(row, "description", 240, 0); string(row, "html", HTML_MAX_CHARS)
             require(positive(row, "updatedAt") >= positive(row, "createdAt"))
             require(positive(row, "version") < Int.MAX_VALUE)
-            require(row.toString().toByteArray().size <= PACKAGE_BYTES) { "定义包过大" }
+            require(row.toString().toByteArray().size <= PACKAGE_BYTES) { "定义包超出安全上限" }
             return row
         }
         private fun boundedValue(v: JsonElement) = parse(v.toString(), VALUE_BYTES).also { value ->
             fun depth(e: JsonElement, n: Int) {
-                require(n <= 10) { "数据嵌套过深" }
+                require(n <= MAX_JSON_DEPTH) { "数据嵌套过深" }
                 when (e) {
                     is JsonObject -> e.values.forEach { depth(it, n + 1) }
                     is JsonArray -> e.forEach { depth(it, n + 1) }
@@ -64,12 +81,11 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             depth(value, 1)
         }
         private fun validateData(data: JsonObject) {
-            require(data.keys == setOf("kv", "records") && data.toString().toByteArray().size <= DATA_BYTES) { "数据已达容量上限" }
+            require(data.keys == setOf("kv", "records") && data.toString().toByteArray().size <= DATA_BYTES) { "数据超出安全容量上限" }
             val kv = data.getValue("kv").jsonObject
-            require(kv.size <= 128)
             kv.forEach { (k, v) -> key(k); boundedValue(v) }
             val records = data.getValue("records").jsonArray
-            require(records.size <= 512 && records.distinctBy { it.jsonObject["id"] }.size == records.size)
+            require(records.distinctBy { it.jsonObject["id"] }.size == records.size)
             records.forEach { element ->
                 val record = element.jsonObject
                 require(record.keys == setOf("id", "at", "value"))
@@ -77,7 +93,6 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             }
         }
         fun validateSnapshot(raw: String): JsonObject = parse(raw, TOTAL_BYTES).jsonObject.also { apps ->
-            require(apps.size <= 32)
             apps.forEach { (k, value) ->
                 val row = value.jsonObject
                 require(row.keys == setOf("definition", "data"))
@@ -96,6 +111,7 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     }
 
     private val file = directory.resolve("mini-apps.json")
+    private val mediaRoot: Path = directory.resolve(MEDIA_DIR_NAME).normalize()
     private var apps = if (Files.exists(file)) {
         val bytes = if (Files.size(file) <= TOTAL_BYTES) Files.readAllBytes(file) else null
         try {
@@ -107,16 +123,56 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
     } else JsonObject(emptyMap())
     private val leases = mutableMapOf<String, Any>()
+
     private fun persist(next: JsonObject) {
         val bytes = next.toString().toByteArray()
-        require(next.size <= 32 && bytes.size <= TOTAL_BYTES) { "小工具总容量已满" }
+        require(bytes.size <= TOTAL_BYTES) { "小工具总数据超出安全上限" }
         Files.createDirectories(directory)
         StorageMigrator.atomicWriteBytes(file, bytes, ".mini-", requireAtomicMove = true)
         apps = next
     }
     private fun row(appId: String) = apps[id(appId)]?.jsonObject ?: error("找不到小工具")
+
+    private fun resolvedAppMediaDir(appId: String): Path {
+        val safeId = id(appId)
+        val dir = mediaRoot.resolve(safeId).normalize()
+        check(dir.parent == mediaRoot) { "非法媒体目录" }
+        return dir
+    }
+
+    private fun resolvedMediaFile(appId: String, mediaId: String): Path {
+        val dir = resolvedAppMediaDir(appId)
+        val safeMedia = mediaId(mediaId)
+        val target = dir.resolve("$safeMedia.jpg").normalize()
+        check(target.parent == dir) { "非法媒体路径" }
+        return target
+    }
+
+    private fun deleteDirectoryRecursively(dir: Path) {
+        if (!Files.exists(dir)) return
+        Files.walk(dir).use { stream ->
+            stream.sorted(Comparator.reverseOrder()).forEach { path ->
+                runCatching { Files.deleteIfExists(path) }
+            }
+        }
+    }
+
     @Synchronized fun snapshot() = apps.toString()
-    @Synchronized fun restore(raw: String) { persist(validateSnapshot(raw)); leases.clear() }
+    @Synchronized fun restore(raw: String) {
+        val validated = validateSnapshot(raw)
+        persist(validated)
+        leases.clear()
+        if (Files.isDirectory(mediaRoot)) {
+            Files.list(mediaRoot).use { entries ->
+                entries.forEach { child ->
+                    val name = child.fileName?.toString()
+                    if (name == null || !validated.containsKey(name)) {
+                        deleteDirectoryRecursively(child)
+                    }
+                }
+            }
+        }
+    }
     @Synchronized fun list() = JsonArray(apps.values.map {
         val entry = it.jsonObject
         summary(entry.getValue("definition").jsonObject, entry.getValue("data").jsonObject)
@@ -143,12 +199,23 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         persist(JsonObject(apps + (appId to row))); leases.remove(appId)
         return summary(def)
     }
-    @Synchronized fun delete(appId: String) { row(appId); persist(JsonObject(apps - appId)); leases.remove(appId) }
+    @Synchronized fun delete(appId: String) {
+        val safeId = id(appId)
+        row(safeId)
+        persist(JsonObject(apps - safeId))
+        leases.remove(safeId)
+        deleteDirectoryRecursively(resolvedAppMediaDir(safeId))
+    }
     private fun setData(appId: String, data: JsonObject) {
         validateData(data)
         persist(JsonObject(apps + (appId to JsonObject(row(appId) + ("data" to data)))))
     }
-    @Synchronized fun clear(appId: String) { setData(appId, emptyData()); leases.remove(appId) }
+    @Synchronized fun clear(appId: String) {
+        val safeId = id(appId)
+        setData(safeId, emptyData())
+        leases.remove(safeId)
+        deleteDirectoryRecursively(resolvedAppMediaDir(safeId))
+    }
     @Synchronized fun set(appId: String, k: String, value: JsonElement, replace: Boolean) {
         val data = data(appId)
         val kv = data.getValue("kv").jsonObject
@@ -168,6 +235,58 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         require(remaining.size != records.size) { "找不到记录" }
         setData(appId, JsonObject(data + ("records" to JsonArray(remaining))))
     }
+
+    @Synchronized fun savePhoto(appId: String, jpegBytes: ByteArray, customMediaId: String? = null): String {
+        val safeId = id(appId)
+        row(safeId)
+        require(jpegBytes.size in 3..MAX_MEDIA_BYTES) { "图片大小超出安全范围" }
+        require(jpegBytes[0] == 0xFF.toByte() && jpegBytes[1] == 0xD8.toByte()) { "仅支持 JPEG 图片保存" }
+        val mid = customMediaId?.let(::mediaId) ?: ("img_" + UUID.randomUUID().toString().replace("-", "").take(20))
+        val target = resolvedMediaFile(safeId, mid)
+        Files.createDirectories(target.parent)
+        StorageMigrator.atomicWriteBytes(target, jpegBytes, ".img-", requireAtomicMove = true)
+        return mid
+    }
+
+    @Synchronized fun resolvePhoto(appId: String, mediaId: String): Path? {
+        val safeId = id(appId)
+        if (!apps.containsKey(safeId)) return null
+        val target = resolvedMediaFile(safeId, mediaId)
+        return if (Files.isRegularFile(target)) target else null
+    }
+
+    @Synchronized fun listPhotos(appId: String): JsonArray {
+        val safeId = id(appId)
+        row(safeId)
+        val dir = resolvedAppMediaDir(safeId)
+        if (!Files.isDirectory(dir)) return JsonArray(emptyList())
+        val items = mutableListOf<Pair<Long, JsonObject>>()
+        Files.list(dir).use { stream ->
+            stream.forEach { path ->
+                if (!Files.isRegularFile(path)) return@forEach
+                val fileName = path.fileName?.toString() ?: return@forEach
+                if (!fileName.endsWith(".jpg")) return@forEach
+                val mid = fileName.removeSuffix(".jpg")
+                if (!mediaIdPattern.matches(mid)) return@forEach
+                val mtime = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
+                val size = runCatching { Files.size(path) }.getOrDefault(0L)
+                items += mtime to buildJsonObject {
+                    put("id", mid)
+                    put("url", "/media/$mid.jpg")
+                    put("size", size)
+                }
+            }
+        }
+        return JsonArray(items.sortedBy { it.first }.map { it.second })
+    }
+
+    @Synchronized fun deletePhoto(appId: String, mediaId: String): Boolean {
+        val safeId = id(appId)
+        row(safeId)
+        val target = resolvedMediaFile(safeId, mediaId)
+        return Files.deleteIfExists(target)
+    }
+
     /** A replacement, removal or restore revokes handles held by already-open pages. */
     @Synchronized fun open(appId: String): Pair<JsonObject, Any> = export(appId) to leases.getOrPut(appId) { Any() }
     @Synchronized fun <T> withPage(appId: String, lease: Any, action: MiniAppStore.() -> T): T {
