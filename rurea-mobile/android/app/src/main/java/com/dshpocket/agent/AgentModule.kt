@@ -2912,5 +2912,5 @@ class AgentPackage : ReactPackage {
         listOf(AgentModule(reactContext), HapticFeedbackModule(reactContext), MotionPreferenceModule(reactContext), VoiceInputModule(reactContext), VoiceCallModule(reactContext), SpeechSettingsModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager())
+        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager(), FloatingCapsulePreviewViewManager())
 }

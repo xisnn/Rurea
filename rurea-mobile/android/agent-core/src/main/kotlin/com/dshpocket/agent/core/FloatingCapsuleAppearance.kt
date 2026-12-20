@@ -9,32 +9,38 @@ import kotlinx.serialization.json.put
 import kotlin.math.max
 
 /**
- * Curated visual styles for the global floating capsule.
+ * Curated v2 sculptural visual styles for the global floating capsule.
+ * Legacy v1 wire keys (`orb`, `edge_tab`, `glass_cloud`) transparently map to their v2 successors.
  */
 enum class CapsuleStyle(val wire: String) {
-    ORB("orb"),
-    EDGE_TAB("edge_tab"),
+    STAR_CORE("star_core"),
+    LIQUID_DROP("liquid_drop"),
+    ORIGAMI_FEATHER("origami_feather"),
     AVATAR("avatar"),
-    GLASS_CLOUD("glass_cloud"),
     ;
 
-    val isEdgeTab: Boolean get() = this == EDGE_TAB
+    val isEdgeDocked: Boolean get() = this == LIQUID_DROP
 
     companion object {
-        fun fromWire(raw: String?): CapsuleStyle {
-            val key = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.wire == key } ?: ORB
-        }
+        private val LEGACY_ALIASES = mapOf(
+            "orb" to STAR_CORE,
+            "edge_tab" to LIQUID_DROP,
+            "glass_cloud" to ORIGAMI_FEATHER,
+        )
+
+        fun fromWire(raw: String?): CapsuleStyle =
+            fromWireStrict(raw) ?: STAR_CORE
 
         fun fromWireStrict(raw: String?): CapsuleStyle? {
             val key = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.wire == key }
+            if (key.isEmpty()) return null
+            return entries.firstOrNull { it.wire == key } ?: LEGACY_ALIASES[key]
         }
     }
 }
 
 /**
- * Three-tier floating capsule size scale.
+ * Three-tier floating capsule size scale (40 / 48 / 56dp visual body).
  */
 enum class CapsuleSize(val wire: String, val diameterDp: Int) {
     SMALL("small", 40),
@@ -43,10 +49,8 @@ enum class CapsuleSize(val wire: String, val diameterDp: Int) {
     ;
 
     companion object {
-        fun fromWire(raw: String?): CapsuleSize {
-            val key = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.wire == key } ?: MEDIUM
-        }
+        fun fromWire(raw: String?): CapsuleSize =
+            fromWireStrict(raw) ?: MEDIUM
 
         fun fromWireStrict(raw: String?): CapsuleSize? {
             val key = raw?.trim()?.lowercase().orEmpty()
@@ -59,7 +63,7 @@ enum class CapsuleSize(val wire: String, val diameterDp: Int) {
  * Persisted floating capsule appearance settings with backward-compatible defaults.
  */
 data class FloatingCapsuleAppearance(
-    val style: CapsuleStyle = CapsuleStyle.ORB,
+    val style: CapsuleStyle = CapsuleStyle.STAR_CORE,
     val size: CapsuleSize = CapsuleSize.MEDIUM,
     val autoFade: Boolean = true,
 ) {
@@ -86,7 +90,7 @@ data class FloatingCapsuleAppearance(
             val styleRaw = obj["style"]?.jsonPrimitive?.content
             val sizeRaw = obj["size"]?.jsonPrimitive?.content
             val style = if (styleRaw == null) {
-                CapsuleStyle.ORB
+                CapsuleStyle.STAR_CORE
             } else {
                 requireNotNull(CapsuleStyle.fromWireStrict(styleRaw)) { "unsupported capsule style: $styleRaw" }
             }
@@ -110,6 +114,8 @@ data class FloatingCapsuleAppearance(
 
 /**
  * Pure dp geometry derived from [CapsuleStyle] and [CapsuleSize].
+ * Floating sculptural styles include a 6dp shadow/glow breathing margin on each side
+ * so ambient shadows and attention halos never clip at the overlay window edge.
  */
 data class CapsuleGeometry(
     val visualWidthDp: Int,
@@ -131,7 +137,8 @@ data class CapsuleGeometry(
 }
 
 object CapsuleMetrics {
-    const val MIN_CIRCULAR_TOUCH_DP = 44
+    const val MIN_FLOATING_TOUCH_DP = 44
+    const val SHADOW_BLEED_MARGIN_DP = 6
     const val MAX_EDGE_EXCLUSION_HEIGHT_DP = 200
 
     fun compute(style: CapsuleStyle, size: CapsuleSize): CapsuleGeometry {
@@ -145,34 +152,34 @@ object CapsuleMetrics {
             CapsuleSize.MEDIUM -> 11f
             CapsuleSize.LARGE -> 12f
         }
-        if (style == CapsuleStyle.EDGE_TAB) {
+        if (style == CapsuleStyle.LIQUID_DROP) {
             return when (size) {
                 CapsuleSize.SMALL -> CapsuleGeometry(
-                    visualWidthDp = 14,
-                    visualHeightDp = 52,
-                    windowWidthDp = 30,
-                    windowHeightDp = 64,
-                    cornerRadiusDp = 10f,
+                    visualWidthDp = 22,
+                    visualHeightDp = 64,
+                    windowWidthDp = 36,
+                    windowHeightDp = 78,
+                    cornerRadiusDp = 16f,
                     badgeSizeDp = badgeSize,
                     badgeTextSp = badgeTextSp,
                     edgeMarginDp = 0,
                 )
                 CapsuleSize.MEDIUM -> CapsuleGeometry(
-                    visualWidthDp = 16,
-                    visualHeightDp = 64,
-                    windowWidthDp = 32,
-                    windowHeightDp = 76,
-                    cornerRadiusDp = 11f,
+                    visualWidthDp = 26,
+                    visualHeightDp = 76,
+                    windowWidthDp = 40,
+                    windowHeightDp = 90,
+                    cornerRadiusDp = 19f,
                     badgeSizeDp = badgeSize,
                     badgeTextSp = badgeTextSp,
                     edgeMarginDp = 0,
                 )
                 CapsuleSize.LARGE -> CapsuleGeometry(
-                    visualWidthDp = 18,
-                    visualHeightDp = 76,
-                    windowWidthDp = 36,
-                    windowHeightDp = 88,
-                    cornerRadiusDp = 12f,
+                    visualWidthDp = 30,
+                    visualHeightDp = 88,
+                    windowWidthDp = 44,
+                    windowHeightDp = 102,
+                    cornerRadiusDp = 22f,
                     badgeSizeDp = badgeSize,
                     badgeTextSp = badgeTextSp,
                     edgeMarginDp = 0,
@@ -180,16 +187,16 @@ object CapsuleMetrics {
             }
         }
         val d = size.diameterDp
-        val touch = max(MIN_CIRCULAR_TOUCH_DP, d)
+        val padded = max(MIN_FLOATING_TOUCH_DP, d + SHADOW_BLEED_MARGIN_DP * 2)
         return CapsuleGeometry(
             visualWidthDp = d,
             visualHeightDp = d,
-            windowWidthDp = touch,
-            windowHeightDp = touch,
+            windowWidthDp = padded,
+            windowHeightDp = padded,
             cornerRadiusDp = d / 2f,
             badgeSizeDp = badgeSize,
             badgeTextSp = badgeTextSp,
-            edgeMarginDp = 4,
+            edgeMarginDp = 0,
         )
     }
 }
@@ -199,7 +206,7 @@ object CapsuleMetrics {
  */
 object CapsuleIdleFadePolicy {
     const val IDLE_DELAY_MS = 3_800L
-    const val ACTIVE_ALPHA = 0.94f
+    const val ACTIVE_ALPHA = 0.96f
     const val IDLE_ALPHA = 0.40f
     const val FADE_OUT_MS = 420L
     const val FADE_IN_MS = 160L

@@ -1,5 +1,13 @@
 import React, { useMemo } from 'react';
-import { Image, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  Image,
+  Platform,
+  requireNativeComponent,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import {
   CAPSULE_SIZE_OPTIONS,
@@ -10,10 +18,24 @@ import {
   type CapsuleStyleId,
   type FloatingCapsuleAppearance,
 } from '../core/floatingCapsuleAppearance';
-import { useBrandAvatar } from '../core/useBrand';
+import { useBrandAvatar, useBrandIdentity } from '../core/useBrand';
 import { switchColors } from '../design/switchColors';
 import { useTheme } from '../design/theme';
 import { SETTINGS_DIVIDER_INSET_PLAIN, SETTINGS_ROW_PADDING_H } from '../core/settingsLayout';
+
+interface NativeCapsulePreviewProps {
+  capsuleStyle: CapsuleStyleId;
+  capsuleSize: CapsuleSizeId;
+  dark: boolean;
+  brand: string;
+  edge: 'left' | 'right';
+  style?: object;
+}
+
+const NativeCapsulePreview =
+  Platform?.OS === 'android' && typeof requireNativeComponent === 'function'
+    ? requireNativeComponent<NativeCapsulePreviewProps>('RureaCapsulePreview')
+    : null;
 
 interface FloatingCapsuleAppearanceSectionProps {
   appearance: FloatingCapsuleAppearance;
@@ -23,17 +45,21 @@ interface FloatingCapsuleAppearanceSectionProps {
 
 function StyleThumbnail({
   styleId,
+  sizeId,
   selected,
 }: {
   styleId: CapsuleStyleId;
+  sizeId: CapsuleSizeId;
   selected: boolean;
 }) {
   const tv = useTheme();
   const { colors: C, isDark } = tv;
+  const identity = useBrandIdentity();
   const avatar = useBrandAvatar();
   const hairline = StyleSheet.hairlineWidth || 1;
-  const stageBg = isDark ? '#171520' : '#F4F0EC';
-  const idleRing = isDark ? '#777086' : '#C7BFB5';
+  // Subtle contrasting backdrop stage so moon-white origami & luminous crystal read with crisp depth
+  const stageBg = isDark ? '#181523' : '#EFEBE7';
+  const idleRing = isDark ? '#8A819E' : '#C7BEB5';
 
   return (
     <View
@@ -48,90 +74,58 @@ function StyleThumbnail({
         },
       ]}
     >
-      {/* Subtle decorative content lines mimicking an underlying app page */}
+      {/* Subtle decorative lines suggesting an underlying app page */}
       <View style={styles.stageMockLines}>
         <View style={[styles.stageLineShort, { backgroundColor: C.borderStrong }]} />
         <View style={[styles.stageLineLong, { backgroundColor: C.border }]} />
       </View>
 
-      {styleId === 'orb' ? (
-        <View
-          style={[
-            styles.orbOuter,
-            {
-              backgroundColor: C.surfaceElevated,
-              borderColor: selected ? C.brand : C.borderStrong,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.orbRing,
-              {
-                borderColor: C.brand,
-                backgroundColor: C.brandWash,
-              },
-            ]}
-          >
-            <View style={[styles.orbCore, { backgroundColor: C.brand }]} />
-          </View>
-        </View>
-      ) : null}
-
-      {styleId === 'edge_tab' ? (
-        <View
-          style={[
-            styles.edgeTabHandle,
-            {
-              backgroundColor: isDark ? 'rgba(35,31,48,0.92)' : 'rgba(252,249,248,0.92)',
-              borderColor: selected ? C.brand : C.borderStrong,
-            },
-          ]}
-        >
-          <View style={[styles.edgeTabGrip, { backgroundColor: C.brand }]} />
-        </View>
-      ) : null}
-
-      {styleId === 'avatar' ? (
-        <View
-          style={[
-            styles.avatarHalo,
-            {
-              backgroundColor: C.surfaceElevated,
-              borderColor: selected ? C.brand : idleRing,
-            },
-          ]}
-        >
-          <Image source={avatar.source} resizeMode="cover" style={styles.avatarImage} />
-        </View>
-      ) : null}
-
-      {styleId === 'glass_cloud' ? (
-        <View
-          style={[
-            styles.glassBead,
-            {
-              backgroundColor: isDark ? 'rgba(42,37,58,0.82)' : 'rgba(255,253,252,0.86)',
-              borderColor: selected ? C.brand : C.borderStrong,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.glassSheen,
-              { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.72)' },
-            ]}
-          />
-          <View style={styles.cloudMark}>
-            <View style={[styles.cloudSparkle, { backgroundColor: C.brand }]} />
-            <View style={styles.cloudBodyRow}>
-              <View style={[styles.cloudPuffLeft, { borderColor: C.brand }]} />
-              <View style={[styles.cloudPuffRight, { borderColor: C.brand }]} />
+      {NativeCapsulePreview ? (
+        <NativeCapsulePreview
+          capsuleStyle={styleId}
+          capsuleSize={sizeId}
+          dark={Boolean(isDark)}
+          brand={identity.brand}
+          edge="right"
+          style={styleId === 'liquid_drop' ? styles.nativeLiquidPreview : styles.nativeSculpturePreview}
+        />
+      ) : (
+        /* Graceful fallback for non-Android environments and JS unit test harnesses */
+        <>
+          {styleId === 'star_core' ? (
+            <View style={[styles.fallbackDiamond, { backgroundColor: C.brand, borderColor: C.surfaceElevated }]} />
+          ) : null}
+          {styleId === 'liquid_drop' ? (
+            <View
+              style={[
+                styles.fallbackLiquid,
+                { backgroundColor: C.brandWash, borderColor: C.brand },
+              ]}
+            />
+          ) : null}
+          {styleId === 'origami_feather' ? (
+            <View
+              style={[
+                styles.fallbackFeather,
+                { backgroundColor: C.surfaceElevated, borderColor: '#D4A84E' },
+              ]}
+            />
+          ) : null}
+          {styleId === 'avatar' ? (
+            <View
+              style={[
+                styles.fallbackAvatarHalo,
+                {
+                  backgroundColor: C.surfaceElevated,
+                  borderColor: selected ? C.brand : idleRing,
+                },
+              ]}
+            >
+              <Image source={avatar.source} resizeMode="cover" style={styles.fallbackAvatarImg} />
             </View>
-            <View style={[styles.cloudBase, { backgroundColor: C.brand }]} />
-          </View>
-        </View>
-      ) : null}
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -201,7 +195,11 @@ export function FloatingCapsuleAppearanceSection({
                   },
                 ]}
               >
-                <StyleThumbnail styleId={option.id} selected={selected} />
+                <StyleThumbnail
+                  styleId={option.id}
+                  sizeId={appearance.size}
+                  selected={selected}
+                />
                 <View style={styles.tileText}>
                   <Text
                     numberOfLines={1}
@@ -345,7 +343,7 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   stage: {
-    height: 54,
+    height: 60,
     borderRadius: 9,
     overflow: 'hidden',
     alignItems: 'center',
@@ -355,7 +353,7 @@ const styles = StyleSheet.create({
   stageMockLines: {
     position: 'absolute',
     left: 10,
-    top: 12,
+    top: 13,
     gap: 5,
     opacity: 0.42,
   },
@@ -369,117 +367,57 @@ const styles = StyleSheet.create({
     height: 3.5,
     borderRadius: 2,
   },
-  orbOuter: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  nativeSculpturePreview: {
+    width: 56,
+    height: 56,
   },
-  orbRing: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbCore: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  edgeTabHandle: {
+  nativeLiquidPreview: {
     position: 'absolute',
     right: 0,
-    top: 8,
-    width: 13,
-    height: 38,
-    borderTopLeftRadius: 8,
-    borderBottomLeftRadius: 8,
-    borderLeftWidth: 1,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    top: 0,
+    bottom: 0,
+    width: 44,
   },
-  edgeTabGrip: {
-    width: 3,
-    height: 17,
-    borderRadius: 1.5,
-    opacity: 0.85,
+  fallbackDiamond: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    borderWidth: 1.2,
+    transform: [{ rotate: '45deg' }],
   },
-  avatarHalo: {
+  fallbackLiquid: {
+    position: 'absolute',
+    right: 0,
+    top: 7,
+    width: 18,
+    height: 46,
+    borderTopLeftRadius: 14,
+    borderBottomLeftRadius: 14,
+    borderLeftWidth: 1.2,
+    borderTopWidth: 1.2,
+    borderBottomWidth: 1.2,
+  },
+  fallbackFeather: {
     width: 34,
-    height: 34,
-    borderRadius: 17,
+    height: 18,
+    borderTopLeftRadius: 14,
+    borderBottomRightRadius: 14,
+    borderWidth: 1.2,
+    transform: [{ rotate: '-32deg' }],
+  },
+  fallbackAvatarHalo: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 2,
     padding: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarImage: {
-    width: 27,
-    height: 27,
-    borderRadius: 13.5,
-  },
-  glassBead: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1.1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  glassSheen: {
-    position: 'absolute',
-    top: -4,
-    left: -4,
-    width: 22,
-    height: 18,
-    borderRadius: 11,
-  },
-  cloudMark: {
-    width: 20,
-    height: 16,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-  cloudSparkle: {
-    position: 'absolute',
-    top: 0,
-    right: 1,
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 1,
-    transform: [{ rotate: '45deg' }],
-  },
-  cloudBodyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    marginBottom: -2,
-  },
-  cloudPuffLeft: {
-    width: 10,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: 1.7,
-    borderBottomWidth: 0,
-  },
-  cloudPuffRight: {
-    width: 8,
-    height: 7,
-    borderRadius: 4,
-    borderWidth: 1.7,
-    borderBottomWidth: 0,
-    marginLeft: -3,
-  },
-  cloudBase: {
-    width: 15,
-    height: 1.8,
-    borderRadius: 1,
+  fallbackAvatarImg: {
+    width: 29,
+    height: 29,
+    borderRadius: 14.5,
   },
   tileText: {
     gap: 1,

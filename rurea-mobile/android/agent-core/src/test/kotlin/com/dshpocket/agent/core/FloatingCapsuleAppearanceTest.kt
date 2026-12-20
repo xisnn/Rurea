@@ -8,7 +8,7 @@ class FloatingCapsuleAppearanceTest {
     @Test
     fun defaultsAndRoundTripSerializationPreserveAllFields() {
         val defaults = FloatingCapsuleAppearance()
-        assertEquals(CapsuleStyle.ORB, defaults.style)
+        assertEquals(CapsuleStyle.STAR_CORE, defaults.style)
         assertEquals(CapsuleSize.MEDIUM, defaults.size)
         assertTrue(defaults.autoFade)
 
@@ -26,6 +26,26 @@ class FloatingCapsuleAppearanceTest {
     }
 
     @Test
+    fun legacyStyleKeysMapSmoothlyToV2StylesInDecodeAndStrictDecode() {
+        assertEquals(
+            FloatingCapsuleAppearance(CapsuleStyle.STAR_CORE, CapsuleSize.MEDIUM, true),
+            FloatingCapsuleAppearance.decode("""{"style":"orb","size":"medium","autoFade":true}"""),
+        )
+        assertEquals(
+            FloatingCapsuleAppearance(CapsuleStyle.LIQUID_DROP, CapsuleSize.SMALL, false),
+            FloatingCapsuleAppearance.decodeStrict("""{"style":"edge_tab","size":"small","autoFade":false}"""),
+        )
+        assertEquals(
+            FloatingCapsuleAppearance(CapsuleStyle.ORIGAMI_FEATHER, CapsuleSize.LARGE, true),
+            FloatingCapsuleAppearance.decodeStrict("""{"style":"GLASS_CLOUD","size":" large ","autoFade":true}"""),
+        )
+        assertEquals(
+            FloatingCapsuleAppearance(CapsuleStyle.AVATAR, CapsuleSize.MEDIUM, true),
+            FloatingCapsuleAppearance.decodeStrict("""{"style":"avatar"}"""),
+        )
+    }
+
+    @Test
     fun decodeFallsBackGracefullyOnLegacyEmptyOrMalformedInput() {
         val expectedDefault = FloatingCapsuleAppearance()
         assertEquals(expectedDefault, FloatingCapsuleAppearance.decode(null))
@@ -33,12 +53,12 @@ class FloatingCapsuleAppearanceTest {
         assertEquals(expectedDefault, FloatingCapsuleAppearance.decode("not-json"))
         assertEquals(expectedDefault, FloatingCapsuleAppearance.decode("{}"))
         assertEquals(
-            FloatingCapsuleAppearance(CapsuleStyle.ORB, CapsuleSize.MEDIUM, true),
+            FloatingCapsuleAppearance(CapsuleStyle.STAR_CORE, CapsuleSize.MEDIUM, true),
             FloatingCapsuleAppearance.decode("""{"style":"unknown_future","size":"xl","autoFade":"yes"}"""),
         )
         assertEquals(
-            FloatingCapsuleAppearance(CapsuleStyle.GLASS_CLOUD, CapsuleSize.LARGE, false),
-            FloatingCapsuleAppearance.decode("""{"style":"GLASS_CLOUD","size":" large ","autoFade":false}"""),
+            FloatingCapsuleAppearance(CapsuleStyle.ORIGAMI_FEATHER, CapsuleSize.LARGE, false),
+            FloatingCapsuleAppearance.decode("""{"style":"ORIGAMI_FEATHER","size":" large ","autoFade":false}"""),
         )
     }
 
@@ -48,20 +68,16 @@ class FloatingCapsuleAppearanceTest {
             FloatingCapsuleAppearance.decodeStrict("""{"style":"hologram","size":"medium","autoFade":true}""")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            FloatingCapsuleAppearance.decodeStrict("""{"style":"orb","size":"giant","autoFade":true}""")
+            FloatingCapsuleAppearance.decodeStrict("""{"style":"star_core","size":"giant","autoFade":true}""")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            FloatingCapsuleAppearance.decodeStrict("""{"style":"orb","size":"medium","autoFade":"true"}""")
+            FloatingCapsuleAppearance.decodeStrict("""{"style":"star_core","size":"medium","autoFade":"true"}""")
         }
-        assertEquals(
-            FloatingCapsuleAppearance(CapsuleStyle.AVATAR, CapsuleSize.MEDIUM, true),
-            FloatingCapsuleAppearance.decodeStrict("""{"style":"avatar"}"""),
-        )
     }
 
     @Test
-    fun circularStylesScaleMonotonicallyAndRespectMinimumTouchTarget() {
-        for (style in listOf(CapsuleStyle.ORB, CapsuleStyle.AVATAR, CapsuleStyle.GLASS_CLOUD)) {
+    fun sculpturalStylesScaleMonotonicallyWithShadowBreathingRoom() {
+        for (style in listOf(CapsuleStyle.STAR_CORE, CapsuleStyle.ORIGAMI_FEATHER, CapsuleStyle.AVATAR)) {
             val small = CapsuleMetrics.compute(style, CapsuleSize.SMALL)
             val medium = CapsuleMetrics.compute(style, CapsuleSize.MEDIUM)
             val large = CapsuleMetrics.compute(style, CapsuleSize.LARGE)
@@ -73,26 +89,26 @@ class FloatingCapsuleAppearanceTest {
             assertEquals(medium.visualWidthDp, medium.visualHeightDp)
             assertEquals(large.visualWidthDp, large.visualHeightDp)
 
-            // Small visual (40dp) still preserves >= 44dp touch window
-            assertTrue(small.windowWidthDp >= CapsuleMetrics.MIN_CIRCULAR_TOUCH_DP)
-            assertTrue(small.windowHeightDp >= CapsuleMetrics.MIN_CIRCULAR_TOUCH_DP)
+            // Every floating sculptural window includes shadow bleed margin and >= 44dp touch target
+            assertTrue(small.windowWidthDp >= small.visualWidthDp + CapsuleMetrics.SHADOW_BLEED_MARGIN_DP * 2)
+            assertTrue(small.windowWidthDp >= CapsuleMetrics.MIN_FLOATING_TOUCH_DP)
+            assertTrue(medium.windowWidthDp > small.windowWidthDp && large.windowWidthDp > medium.windowWidthDp)
             assertTrue(small.badgeSizeDp < medium.badgeSizeDp && medium.badgeSizeDp < large.badgeSizeDp)
-            assertTrue(small.edgeMarginDp > 0)
         }
     }
 
     @Test
-    fun edgeTabStaysSlimFlushToEdgeAndWithinGestureExclusionLimit() {
-        val small = CapsuleMetrics.compute(CapsuleStyle.EDGE_TAB, CapsuleSize.SMALL)
-        val medium = CapsuleMetrics.compute(CapsuleStyle.EDGE_TAB, CapsuleSize.MEDIUM)
-        val large = CapsuleMetrics.compute(CapsuleStyle.EDGE_TAB, CapsuleSize.LARGE)
+    fun liquidDropStaysSlimFlushToEdgeAndWithinGestureExclusionLimit() {
+        val small = CapsuleMetrics.compute(CapsuleStyle.LIQUID_DROP, CapsuleSize.SMALL)
+        val medium = CapsuleMetrics.compute(CapsuleStyle.LIQUID_DROP, CapsuleSize.MEDIUM)
+        val large = CapsuleMetrics.compute(CapsuleStyle.LIQUID_DROP, CapsuleSize.LARGE)
 
         for (g in listOf(small, medium, large)) {
             assertEquals(0, g.edgeMarginDp)
-            assertTrue("edge tab visual width should stay slim", g.visualWidthDp in 12..20)
-            assertTrue("edge tab visual should be taller than wide", g.visualHeightDp > g.visualWidthDp * 2)
-            assertTrue("touch target must be wider than visual tab for reliable grabs", g.windowWidthDp > g.visualWidthDp)
-            assertTrue("height must stay well under Android 200dp edge gesture exclusion cap", g.windowHeightDp <= CapsuleMetrics.MAX_EDGE_EXCLUSION_HEIGHT_DP)
+            assertTrue("liquid drop visual width stays unobtrusive", g.visualWidthDp in 20..32)
+            assertTrue("liquid drop visual is gracefully elongated along screen edge", g.visualHeightDp > g.visualWidthDp * 2)
+            assertTrue("touch target exceeds visual width for easy grabs", g.windowWidthDp > g.visualWidthDp)
+            assertTrue("height stays well under Android 200dp edge gesture exclusion cap", g.windowHeightDp <= CapsuleMetrics.MAX_EDGE_EXCLUSION_HEIGHT_DP)
         }
         assertTrue(small.visualHeightDp < medium.visualHeightDp && medium.visualHeightDp < large.visualHeightDp)
         assertTrue(small.visualWidthDp < medium.visualWidthDp && medium.visualWidthDp < large.visualWidthDp)
@@ -100,14 +116,14 @@ class FloatingCapsuleAppearanceTest {
 
     @Test
     fun dragAndDockCoordinatesClampSafelyInsideScreenBounds() {
-        val geom = CapsuleMetrics.compute(CapsuleStyle.EDGE_TAB, CapsuleSize.LARGE)
-        assertEquals(0, geom.clampDragX(-100, screenWidthPx = 1080, windowWidthPx = 96))
-        assertEquals(1080 - 96, geom.clampDragX(2000, screenWidthPx = 1080, windowWidthPx = 96))
-        assertEquals(500 - 48, geom.clampDragX(500, screenWidthPx = 1080, windowWidthPx = 96))
+        val geom = CapsuleMetrics.compute(CapsuleStyle.LIQUID_DROP, CapsuleSize.LARGE)
+        assertEquals(0, geom.clampDragX(-100, screenWidthPx = 1080, windowWidthPx = 116))
+        assertEquals(1080 - 116, geom.clampDragX(2000, screenWidthPx = 1080, windowWidthPx = 116))
+        assertEquals(500 - 58, geom.clampDragX(500, screenWidthPx = 1080, windowWidthPx = 116))
 
-        assertEquals(0, geom.clampY(-20, screenHeightPx = 2400, windowHeightPx = 220, bottomReservePx = 260))
-        assertEquals(2400 - 260, geom.clampY(2350, screenHeightPx = 2400, windowHeightPx = 220, bottomReservePx = 260))
-        assertEquals(900, geom.clampY(900, screenHeightPx = 2400, windowHeightPx = 220, bottomReservePx = 260))
+        assertEquals(0, geom.clampY(-20, screenHeightPx = 2400, windowHeightPx = 268, bottomReservePx = 260))
+        assertEquals(2400 - 268, geom.clampY(2350, screenHeightPx = 2400, windowHeightPx = 268, bottomReservePx = 260))
+        assertEquals(900, geom.clampY(900, screenHeightPx = 2400, windowHeightPx = 268, bottomReservePx = 260))
     }
 
     @Test
@@ -139,13 +155,11 @@ class FloatingCapsuleAppearanceTest {
         assertEquals(1_000L, CapsuleIdleFadePolicy.remainingDelayMs(t0, t0 + 2_800L))
         assertEquals(0L, CapsuleIdleFadePolicy.remainingDelayMs(t0, t0 + 9_000L))
 
-        // Disabled autoFade never dims
         assertEquals(
             CapsuleIdleFadePolicy.ACTIVE_ALPHA,
             CapsuleIdleFadePolicy.targetAlpha(false, true, CapsuleSignal.IDLE, false, false, false),
             0.001f,
         )
-        // Attention (pending approval / takeover), expanded panel, active touch, or open arc always stay clear
         assertEquals(
             CapsuleIdleFadePolicy.ACTIVE_ALPHA,
             CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.ATTENTION, false, false, false),
@@ -166,7 +180,6 @@ class FloatingCapsuleAppearanceTest {
             CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, true),
             0.001f,
         )
-        // Normal idle / running dimmed state fades to ~40%
         assertEquals(
             CapsuleIdleFadePolicy.IDLE_ALPHA,
             CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, false),

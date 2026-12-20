@@ -721,6 +721,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         val pill = pillView ?: return
         pill.background = null
         pillRenderView?.bind(
+            theme = CapsuleThemeColors.fromOverlay(ui),
             style = appearance.style,
             size = appearance.size,
             edge = dock,
@@ -740,12 +741,19 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         pill.contentDescription = if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项"
         pillBadgeView?.apply {
             val badgePx = ui.dp(geometry.badgeSizeDp)
-            val badgeGravity = if (appearance.style == CapsuleStyle.EDGE_TAB) {
+            val badgeGravity = if (appearance.style.isEdgeDocked) {
                 Gravity.TOP or (if (dock == CapsuleEdge.RIGHT) Gravity.START else Gravity.END)
             } else {
                 Gravity.TOP or Gravity.END
             }
-            layoutParams = FrameLayout.LayoutParams(badgePx, badgePx, badgeGravity)
+            layoutParams = FrameLayout.LayoutParams(badgePx, badgePx, badgeGravity).apply {
+                topMargin = ui.dp(1)
+                if (appearance.style.isEdgeDocked) {
+                    if (dock == CapsuleEdge.RIGHT) marginStart = ui.dp(2) else marginEnd = ui.dp(2)
+                } else {
+                    marginEnd = ui.dp(1)
+                }
+            }
             textSize = geometry.badgeTextSp
             includeFontPadding = false
             if (count > 0) {
@@ -760,7 +768,9 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     }
 
     private fun createPillView(): FrameLayout = FrameLayout(service).apply {
-        val render = FloatingCapsulePillView(service, ui)
+        clipChildren = false
+        clipToPadding = false
+        val render = FloatingCapsulePillView(service, CapsuleThemeColors.fromOverlay(ui))
         addView(render, FrameLayout.LayoutParams(-1, -1))
         val badge = ui.label("", currentGeometry.badgeTextSp).apply {
             gravity = Gravity.CENTER
@@ -801,8 +811,9 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                             CapsuleGesture.Phase.DRAG -> {
                                 val wasDragging = dragging
                                 dragging = true
-                                if (!wasDragging && currentAppearance.style == CapsuleStyle.EDGE_TAB) {
+                                if (!wasDragging && currentAppearance.style.isEdgeDocked) {
                                     pillRenderView?.bind(
+                                        theme = CapsuleThemeColors.fromOverlay(ui),
                                         style = currentAppearance.style,
                                         size = currentAppearance.size,
                                         edge = dock,
