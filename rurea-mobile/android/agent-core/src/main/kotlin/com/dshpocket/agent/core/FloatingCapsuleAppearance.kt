@@ -98,12 +98,13 @@ enum class CapsuleMorphMode(val wire: String) {
 }
 
 /**
- * Three sprite poses for edge-peeking character styles (`peek_rurea`, `peek_hotaru`, `peek_cat`).
+ * Four sprite poses for edge-peeking character styles (`peek_rurea`, `peek_hotaru`, `peek_cat`).
  */
 enum class CapsulePeekPose(val wire: String) {
     IDLE("idle"),
     ACTIVE("active"),
     ALERT("alert"),
+    DRAG("drag"),
     ;
 
     companion object {
@@ -112,7 +113,9 @@ enum class CapsulePeekPose(val wire: String) {
             idleDimmed: Boolean,
             interacting: Boolean,
             expanded: Boolean,
+            dragging: Boolean = false,
         ): CapsulePeekPose = when {
+            dragging -> DRAG
             signal == CapsuleSignal.ATTENTION || signal == CapsuleSignal.RUNNING -> ALERT
             idleDimmed && !interacting && !expanded -> IDLE
             else -> ACTIVE
@@ -206,6 +209,8 @@ object CapsuleMetrics {
     const val MIN_FLOATING_TOUCH_DP = 44
     const val SHADOW_BLEED_MARGIN_DP = 6
     const val MAX_EDGE_EXCLUSION_HEIGHT_DP = 200
+    const val PEEK_DRAG_TILT_PAD_X_DP = 20
+    const val PEEK_DRAG_TILT_PAD_Y_DP = 14
 
     fun compute(
         style: CapsuleStyle,
@@ -262,6 +267,25 @@ object CapsuleMetrics {
         }
 
         if (style.isPeekCharacter) {
+            if (peekPose == CapsulePeekPose.DRAG) {
+                val (vw, vh) = when (size) {
+                    CapsuleSize.SMALL -> 48 to 60
+                    CapsuleSize.MEDIUM -> 56 to 70
+                    CapsuleSize.LARGE -> 64 to 80
+                }
+                val winW = max(MIN_FLOATING_TOUCH_DP, vw + PEEK_DRAG_TILT_PAD_X_DP * 2)
+                val winH = max(MIN_FLOATING_TOUCH_DP, vh + PEEK_DRAG_TILT_PAD_Y_DP * 2)
+                return CapsuleGeometry(
+                    visualWidthDp = vw,
+                    visualHeightDp = vh,
+                    windowWidthDp = winW,
+                    windowHeightDp = winH,
+                    cornerRadiusDp = vh / 2f,
+                    badgeSizeDp = badgeSize,
+                    badgeTextSp = badgeTextSp,
+                    edgeMarginDp = 0,
+                )
+            }
             val (vw, vh) = if (peekPose == CapsulePeekPose.IDLE) {
                 when (size) {
                     CapsuleSize.SMALL -> 20 to 40

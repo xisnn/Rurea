@@ -112,6 +112,12 @@ class FloatingCapsuleAppearanceTest {
             CapsulePeekPose.ALERT,
             CapsulePeekPose.resolve(CapsuleSignal.ATTENTION, idleDimmed = true, interacting = false, expanded = false),
         )
+        assertEquals(
+            CapsulePeekPose.DRAG,
+            CapsulePeekPose.resolve(CapsuleSignal.ATTENTION, idleDimmed = true, interacting = true, expanded = false, dragging = true),
+        )
+        assertEquals(CapsulePeekPose.DRAG, CapsulePeekPose.fromWire("drag"))
+        assertEquals(CapsulePeekPose.DRAG, CapsulePeekPose.fromWire("DRAG"))
     }
 
     @Test

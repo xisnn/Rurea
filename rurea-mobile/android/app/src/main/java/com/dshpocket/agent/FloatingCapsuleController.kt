@@ -20,11 +20,15 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.dshpocket.agent.core.ArcAction
 import com.dshpocket.agent.core.ArcQuickConfig
+import com.dshpocket.agent.core.CapsuleDragPhysics
 import com.dshpocket.agent.core.CapsuleEdge
 import com.dshpocket.agent.core.CapsuleGeometry
 import com.dshpocket.agent.core.CapsuleIdleFadePolicy
@@ -107,12 +111,23 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private var progress = 0f
     private var animator: ValueAnimator? = null
     private var idleFadeAnimator: ValueAnimator? = null
+    private var snapAnimator: ValueAnimator? = null
+    private var pendulumAnimator: ValueAnimator? = null
+    private var bounceAnimator: ValueAnimator? = null
     private var dock = CapsuleEdge.RIGHT
     private var offsetY = ui.dp(180)
     private var lastTap: Long? = null
     private var tapPackage: String? = null
     private var expanded = false
     private var dragging = false
+    private var snappingToEdge = false
+    private var pendulumState = CapsuleDragPhysics.PendulumState()
+    private var targetTiltDeg = 0f
+    private var dragFacingLeft = true
+    private var lastDragRawX = 0f
+    private var lastDragTimeMs = 0L
+    private var smoothedVxDpPerSec = 0f
+    private var lastPendulumTickMs = 0L
     private var arc: ArcQuickDial? = null
     private var arcTouch = false
     private var arcSource: String? = null
@@ -282,7 +297,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             if (arcSource == state.foregroundPackage && arcConfig == config && config.enabled) return
             dismissArc()
         }
-        if (usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE || dragging || SystemClock.uptimeMillis() < launchUntil) return
+        if (usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE || dragging || snappingToEdge || SystemClock.uptimeMillis() < launchUntil) return
         val runtime = AgentRuntime.get(service).overlaySnapshot()
         val running = runtime.optBoolean("active")
         val learning = runtime.optBoolean("learning")
@@ -298,7 +313,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         if (appearanceChanged || trayCountChanged) wakeIdleFade()
 
         val morphMode = CapsuleMorphMode.resolve(signal, tray.items.size, usingVoice)
-        val peekPose = CapsulePeekPose.resolve(signal, idleDimmed, isInteracting(), expanded)
+        val peekPose = CapsulePeekPose.resolve(signal, idleDimmed, isInteracting(), expanded, dragging = dragging || snappingToEdge)
         val geometry = CapsuleMetrics.compute(appearance.style, appearance.size, morphMode, peekPose)
         currentMorphMode = morphMode
         currentPeekPose = peekPose
@@ -347,11 +362,15 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             }
         }
         val peekBitmap = if (appearance.style.isPeekCharacter) {
+            if (peekPose != CapsulePeekPose.DRAG) {
+                // Warm the lifted full-body sprite in advance so first drag swap has zero flicker.
+                peekSpriteCache.getOrLoad(appearance.style, CapsulePeekPose.DRAG) {}
+            }
             peekSpriteCache.getOrLoad(appearance.style, peekPose) {
                 main.post {
                     if (!closed && pillWindow != null) {
                         pillVisualSignature = emptyList()
-                        update()
+                        if (dragging || snappingToEdge) syncLivePillMode() else update()
                     }
                 }
             }
@@ -422,15 +441,18 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             updatePillAppearance(signal, appearance, geometry, morphMode, peekPose, avatarBitmap, peekBitmap, avatarSpec?.fallbackMonogram ?: "R", motion)
             pillVisualSignature = nextVisual
         }
+        val preserveDragCoords = dragging || snappingToEdge
         val shouldIgnoreTouch = expanded
         val currentlyIgnoring = (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
         if (positionChanged || shouldIgnoreTouch != currentlyIgnoring) {
             if (positionChanged) {
                 lp.width = winW
                 lp.height = winH
-                lp.gravity = Gravity.TOP or side
-                lp.x = marginX
-                lp.y = pillTop
+                if (!preserveDragCoords) {
+                    lp.gravity = Gravity.TOP or side
+                    lp.x = marginX
+                    lp.y = pillTop
+                }
             }
             lp.flags = if (shouldIgnoreTouch) {
                 lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -455,7 +477,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     }
 
     private fun isInteracting(): Boolean =
-        dragging || usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE
+        dragging || snappingToEdge || usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE
 
     private fun wakeIdleFade() {
         lastActivityAtMs = SystemClock.uptimeMillis()
@@ -522,7 +544,13 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private fun syncLivePillMode() {
         if (closed || pillWindow == null) return
         val morphMode = CapsuleMorphMode.resolve(currentSignal, tray.items.size, usingVoice)
-        val peekPose = CapsulePeekPose.resolve(currentSignal, idleDimmed, isInteracting(), expanded)
+        val peekPose = CapsulePeekPose.resolve(
+            currentSignal,
+            idleDimmed,
+            isInteracting(),
+            expanded,
+            dragging = dragging || snappingToEdge,
+        )
         val geometry = CapsuleMetrics.compute(currentAppearance.style, currentAppearance.size, morphMode, peekPose)
         currentMorphMode = morphMode
         currentPeekPose = peekPose
@@ -530,6 +558,252 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         val side = if (dock == CapsuleEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
         val pillTop = geometry.clampY(offsetY, screenHeight, windowHeightPx, ui.dp(100))
         syncPillWindow(side, pillTop, currentSignal, currentAppearance, geometry, morphMode, peekPose)
+    }
+
+    private fun preloadDragSpriteIfNeeded() {
+        if (currentAppearance.style.isPeekCharacter) {
+            peekSpriteCache.getOrLoad(currentAppearance.style, CapsulePeekPose.DRAG) {}
+        }
+    }
+
+    private fun applyEdgeBouncePivot(view: View) {
+        val w = view.width.toFloat().takeIf { it > 1f } ?: windowWidthPx.toFloat()
+        val h = view.height.toFloat().takeIf { it > 1f } ?: windowHeightPx.toFloat()
+        view.pivotX = when {
+            dragging || snappingToEdge || !currentAppearance.style.isEdgeDocked -> w / 2f
+            dock == CapsuleEdge.RIGHT -> w
+            else -> 0f
+        }
+        view.pivotY = h / 2f
+    }
+
+    private fun stopBounceAnimator() {
+        bounceAnimator?.removeAllListeners()
+        bounceAnimator?.cancel()
+        bounceAnimator = null
+    }
+
+    private fun resetPillBounceImmediate() {
+        stopBounceAnimator()
+        pillRenderView?.apply {
+            scaleX = 1f
+            scaleY = 1f
+        }
+    }
+
+    private fun animatePillScale(
+        target: CapsuleDragPhysics.Scale2D,
+        durationMs: Long,
+        interpolator: android.animation.TimeInterpolator,
+    ) {
+        val view = pillRenderView ?: return
+        stopBounceAnimator()
+        applyEdgeBouncePivot(view)
+        if (durationMs <= 0L) {
+            view.scaleX = target.scaleX
+            view.scaleY = target.scaleY
+            return
+        }
+        val startX = view.scaleX
+        val startY = view.scaleY
+        bounceAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            this.interpolator = interpolator
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                view.scaleX = startX + (target.scaleX - startX) * t
+                view.scaleY = startY + (target.scaleY - startY) * t
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    bounceAnimator = null
+                    view.scaleX = target.scaleX
+                    view.scaleY = target.scaleY
+                }
+            })
+            start()
+        }
+    }
+
+    private fun playPokePressBounce() {
+        val motion = animationsEnabled(service)
+        val target = CapsuleDragPhysics.pokePressScale(currentAppearance.style, motion)
+        animatePillScale(target, CapsuleDragPhysics.pokePressDurationMs(motion), DecelerateInterpolator(1.6f))
+    }
+
+    private fun playPokeReleaseBounce() {
+        val motion = animationsEnabled(service)
+        animatePillScale(
+            CapsuleDragPhysics.Scale2D(1f, 1f),
+            CapsuleDragPhysics.pokeReleaseDurationMs(motion),
+            OvershootInterpolator(2.2f),
+        )
+    }
+
+    private fun playLandingSquishBounce() {
+        val view = pillRenderView ?: return
+        val motion = animationsEnabled(service)
+        val durationMs = CapsuleDragPhysics.landingBounceDurationMs(motion)
+        stopBounceAnimator()
+        if (durationMs <= 0L) {
+            view.scaleX = 1f
+            view.scaleY = 1f
+            return
+        }
+        applyEdgeBouncePivot(view)
+        bounceAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                val scale = CapsuleDragPhysics.landingSquishScale(t, motion)
+                view.scaleX = scale.scaleX
+                view.scaleY = scale.scaleY
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    bounceAnimator = null
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                }
+            })
+            start()
+        }
+    }
+
+    private fun startPendulumAnimator() {
+        if (!currentAppearance.style.isPeekCharacter || !animationsEnabled(service)) {
+            stopPendulumAnimator()
+            pendulumState = CapsuleDragPhysics.PendulumState()
+            targetTiltDeg = 0f
+            pillRenderView?.setDragMotion(0f, dragFacingLeft)
+            return
+        }
+        if (pendulumAnimator?.isRunning == true) return
+        lastPendulumTickMs = SystemClock.uptimeMillis()
+        pendulumAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                if (closed || (!dragging && !snappingToEdge)) {
+                    stopPendulumAnimator()
+                    return@addUpdateListener
+                }
+                val now = SystemClock.uptimeMillis()
+                val dtSec = ((now - lastPendulumTickMs).coerceIn(1L, 50L)) / 1000f
+                lastPendulumTickMs = now
+                // When the user holds their finger still mid-air, gently relax target tilt back to 0.
+                if (!snappingToEdge && now - lastDragTimeMs > 40L) {
+                    targetTiltDeg *= 0.80f
+                    if (kotlin.math.abs(targetTiltDeg) < 0.25f) targetTiltDeg = 0f
+                }
+                pendulumState = CapsuleDragPhysics.stepPendulum(
+                    state = pendulumState,
+                    targetDeg = targetTiltDeg,
+                    dtSec = dtSec,
+                    animationsEnabled = animationsEnabled(service),
+                )
+                pillRenderView?.setDragMotion(pendulumState.angleDeg, dragFacingLeft)
+            }
+            start()
+        }
+    }
+
+    private fun stopPendulumAnimator() {
+        pendulumAnimator?.removeAllListeners()
+        pendulumAnimator?.cancel()
+        pendulumAnimator = null
+    }
+
+    private fun stopSnapAnimator() {
+        snapAnimator?.removeAllListeners()
+        snapAnimator?.cancel()
+        snapAnimator = null
+    }
+
+    private fun startDragSnapToEdge(lp: WindowManager.LayoutParams, cancel: Boolean) {
+        stopSnapAnimator()
+        val currentWinW = windowWidthPx
+        val currentWinH = windowHeightPx
+        val targetDock = FloatingCapsulePolicy.dock(lp.x + currentWinW / 2f, screenWidth)
+        val dockedMorph = CapsuleMorphMode.resolve(currentSignal, tray.items.size, usingVoice)
+        val dockedPose = CapsulePeekPose.resolve(currentSignal, false, false, false, dragging = false)
+        val dockedGeo = CapsuleMetrics.compute(currentAppearance.style, currentAppearance.size, dockedMorph, dockedPose)
+        val dockedWinH = ui.dp(dockedGeo.windowHeightDp)
+        val targetOffsetY = dockedGeo.clampY(
+            lp.y + (currentWinH - dockedWinH) / 2,
+            screenHeight,
+            dockedWinH,
+            ui.dp(100),
+        )
+        val startX = lp.x
+        val targetGlideX = if (targetDock == CapsuleEdge.LEFT) 0 else (screenWidth - currentWinW).coerceAtLeast(0)
+        val density = service.resources.displayMetrics.density.coerceAtLeast(1f)
+        val distanceDp = kotlin.math.abs(targetGlideX - startX) / density
+        val screenWidthDp = screenWidth / density
+        val motion = animationsEnabled(service)
+        val glideDurationMs = if (cancel || distanceDp < 2f) {
+            0L
+        } else {
+            CapsuleDragPhysics.snapGlideDurationMs(distanceDp, screenWidthDp, motion)
+        }
+        if (glideDurationMs <= 0L) {
+            finishDragSnap(targetDock, targetOffsetY, playLandingBounce = !cancel && motion)
+            return
+        }
+        snappingToEdge = true
+        dragging = true
+        val glideVxDpPerSec = ((targetGlideX - startX) / density) / (glideDurationMs / 1000f)
+        targetTiltDeg = CapsuleDragPhysics.targetTiltDeg(glideVxDpPerSec * 0.55f, motion)
+        dragFacingLeft = CapsuleDragPhysics.resolveFacingLeft(dragFacingLeft, glideVxDpPerSec)
+        startPendulumAnimator()
+        snapAnimator = ValueAnimator.ofInt(startX, targetGlideX).apply {
+            duration = glideDurationMs
+            interpolator = DecelerateInterpolator(2.0f)
+            addUpdateListener { anim ->
+                val host = pillWindow ?: return@addUpdateListener
+                val params = pillLayout ?: return@addUpdateListener
+                params.gravity = Gravity.TOP or Gravity.LEFT
+                params.x = anim.animatedValue as Int
+                runCatching { ui.windows.updateViewLayout(host, params) }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+                override fun onAnimationEnd(animation: Animator) {
+                    snapAnimator = null
+                    if (!cancelled && !closed) {
+                        finishDragSnap(targetDock, targetOffsetY, playLandingBounce = true)
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finishDragSnap(targetDock: CapsuleEdge, targetOffsetY: Int, playLandingBounce: Boolean) {
+        stopSnapAnimator()
+        stopPendulumAnimator()
+        snappingToEdge = false
+        dragging = false
+        pendulumState = CapsuleDragPhysics.PendulumState()
+        targetTiltDeg = 0f
+        dragFacingLeft = targetDock == CapsuleEdge.RIGHT
+        pillRenderView?.setDragMotion(0f, dragFacingLeft)
+        dock = targetDock
+        offsetY = targetOffsetY
+        pillPositionSignature = emptyList()
+        pillVisualSignature = emptyList()
+        wakeIdleFade()
+        update()
+        if (playLandingBounce) {
+            playLandingSquishBounce()
+        } else {
+            resetPillBounceImmediate()
+        }
     }
 
     private fun scheduleIdleFade() {
@@ -697,6 +971,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private fun setExpanded(open: Boolean) {
         if (open == expanded) return
         clearTap()
+        if (open) resetPillBounceImmediate()
         wakeIdleFade()
         animator?.removeAllListeners()
         animator?.cancel()
@@ -862,12 +1137,20 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                 val lp = this@FloatingCapsuleController.pillLayout ?: return false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        if (snappingToEdge) {
+                            stopSnapAnimator()
+                            stopPendulumAnimator()
+                            snappingToEdge = false
+                            dragging = false
+                        }
                         wakeIdleFade()
+                        preloadDragSpriteIfNeeded()
                         if (usingVoice) return true
                         main.removeCallbacks(singleTap)
                         startY = event.rawY
                         top = lp.y
                         gesture.down(event.eventTime, event.rawX, startY)
+                        playPokePressBounce()
                         main.postAtTime(hold, event.eventTime + CapsuleGesture.HOLD_MS)
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -875,9 +1158,35 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         when (gesture.phase) {
                             CapsuleGesture.Phase.DRAG -> {
                                 val wasDragging = dragging
+                                val prevWinH = windowHeightPx
                                 dragging = true
-                                if (!wasDragging && currentAppearance.style.isEdgeDocked) {
-                                    syncLivePillMode()
+                                if (!wasDragging) {
+                                    resetPillBounceImmediate()
+                                    dragFacingLeft = dock == CapsuleEdge.RIGHT
+                                    lastDragRawX = event.rawX
+                                    lastDragTimeMs = event.eventTime
+                                    smoothedVxDpPerSec = 0f
+                                    pendulumState = CapsuleDragPhysics.PendulumState()
+                                    targetTiltDeg = 0f
+                                    if (currentAppearance.style.isEdgeDocked) {
+                                        syncLivePillMode()
+                                    }
+                                    val deltaH = windowHeightPx - prevWinH
+                                    if (deltaH != 0) {
+                                        top -= deltaH / 2
+                                    }
+                                    startPendulumAnimator()
+                                } else if (currentAppearance.style.isPeekCharacter) {
+                                    val dtMs = (event.eventTime - lastDragTimeMs).coerceAtLeast(1L)
+                                    val density = service.resources.displayMetrics.density.coerceAtLeast(1f)
+                                    val instVxDpPerSec = ((event.rawX - lastDragRawX) / density) / (dtMs / 1000f)
+                                    smoothedVxDpPerSec = smoothedVxDpPerSec * 0.55f + instVxDpPerSec * 0.45f
+                                    lastDragRawX = event.rawX
+                                    lastDragTimeMs = event.eventTime
+                                    val motion = animationsEnabled(service)
+                                    targetTiltDeg = CapsuleDragPhysics.targetTiltDeg(smoothedVxDpPerSec, motion)
+                                    dragFacingLeft = CapsuleDragPhysics.resolveFacingLeft(dragFacingLeft, smoothedVxDpPerSec)
+                                    pillRenderView?.setDragMotion(pendulumState.angleDeg, dragFacingLeft)
                                 }
                                 clearTap()
                                 main.removeCallbacks(hold)
@@ -895,23 +1204,22 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         val cancel = event.actionMasked == MotionEvent.ACTION_CANCEL
                         when (gesture.release()) {
                             CapsuleGesture.Phase.DRAG -> {
-                                dragging = false
-                                dock = FloatingCapsulePolicy.dock(lp.x + windowWidthPx / 2f, screenWidth)
-                                offsetY = lp.y
-                                pillPositionSignature = emptyList()
-                                pillVisualSignature = emptyList()
-                                wakeIdleFade()
-                                update()
+                                startDragSnapToEdge(lp, cancel)
                             }
                             CapsuleGesture.Phase.VOICE -> {
+                                playPokeReleaseBounce()
                                 finishVoice(view, event.rawY, cancel)
                                 wakeIdleFade()
                             }
                             CapsuleGesture.Phase.PRESSED -> {
+                                playPokeReleaseBounce()
                                 wakeIdleFade()
                                 if (cancel) clearTap() else tap(event.eventTime)
                             }
-                            else -> wakeIdleFade()
+                            else -> {
+                                playPokeReleaseBounce()
+                                wakeIdleFade()
+                            }
                         }
                     }
                 }
@@ -1389,6 +1697,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         clearTap()
         expanded = false
         dragging = false
+        snappingToEdge = false
         usingVoice = false
         voice.cancel()
         replyOverlay.dismiss(notify = false)
@@ -1407,6 +1716,12 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         dismissArc()
         main.removeCallbacks(idleFadeCheck)
         stopIdleFadeAnimator()
+        stopSnapAnimator()
+        stopPendulumAnimator()
+        stopBounceAnimator()
+        snappingToEdge = false
+        pendulumState = CapsuleDragPhysics.PendulumState()
+        targetTiltDeg = 0f
         idleDimmed = false
         idleAlpha = CapsuleIdleFadePolicy.ACTIVE_ALPHA
         animator?.removeAllListeners()

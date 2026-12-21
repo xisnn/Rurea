@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
 import {
   CAPSULE_SIZE_OPTIONS,
@@ -108,4 +109,37 @@ test('FloatingCapsuleAppearanceSection renders 5-style picker and emits updates 
   });
   h.button('悬浮球样式 Rurea 扒边').props.onPress();
   assert.equal(events.length, countBeforeBusy);
+});
+
+test('R27.27 peek characters ship full-body DRAG sprites with physics swing, snap bounce, and zero-flicker preload', () => {
+  for (const slug of ['rurea', 'hotaru', 'cat']) {
+    const assetUrl = new URL(`../android/app/src/main/assets/capsule/peek_${slug}_drag.png`, import.meta.url);
+    assert.ok(existsSync(assetUrl), `missing peek_${slug}_drag.png`);
+    const bytes = readFileSync(assetUrl);
+    assert.ok(statSync(assetUrl).size > 20_000, `peek_${slug}_drag.png unexpectedly small`);
+    // Valid PNG magic header
+    assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  }
+
+  const readRel = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  const brand = readRel('android/app/src/main/java/com/dshpocket/agent/BrandLauncher.kt');
+  const pill = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsulePillView.kt');
+  const controller = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsuleController.kt');
+  const preview = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsulePreviewViewManager.kt');
+
+  assert.match(brand, /CapsulePeekPose\.DRAG\s*->\s*"drag"/);
+  assert.match(pill, /fun setDragMotion\(tiltDeg: Float, facingLeft: Boolean\)/);
+  assert.match(pill, /CapsuleDragPhysics\.PENDULUM_PIVOT_Y_FRACTION/);
+  assert.match(pill, /canvas\.rotate\(dragTiltDeg,\s*pivotX,\s*pivotY\)/);
+  assert.match(controller, /peekSpriteCache\.getOrLoad\(appearance\.style,\s*CapsulePeekPose\.DRAG\)/);
+  assert.match(controller, /preloadDragSpriteIfNeeded\(\)/);
+  assert.match(controller, /playPokePressBounce\(\)/);
+  assert.match(controller, /playPokeReleaseBounce\(\)/);
+  assert.match(controller, /startDragSnapToEdge\(lp,\s*cancel\)/);
+  assert.match(controller, /playLandingSquishBounce\(\)/);
+  assert.match(controller, /resetPillBounceImmediate\(\)/);
+  assert.match(controller, /stopSnapAnimator\(\)/);
+  assert.match(controller, /stopPendulumAnimator\(\)/);
+  assert.match(controller, /stopBounceAnimator\(\)/);
+  assert.match(preview, /dragging = style\.isPeekCharacter && peekPose == CapsulePeekPose\.DRAG/);
 });
