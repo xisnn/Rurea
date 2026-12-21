@@ -254,7 +254,13 @@ internal class BrandLauncher(private val react: ReactApplicationContext, private
                 com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT -> "cat"
                 else -> return null
             }
-            return "capsule/peek_${slug}_${pose.wire}.png"
+            val poseSlug = when (pose) {
+                com.dshpocket.agent.core.CapsulePeekPose.IDLE -> "idle"
+                com.dshpocket.agent.core.CapsulePeekPose.ACTIVE -> "active"
+                com.dshpocket.agent.core.CapsulePeekPose.ALERT -> "alert"
+                com.dshpocket.agent.core.CapsulePeekPose.DRAG -> "drag"
+            }
+            return "capsule/peek_${slug}_${poseSlug}.png"
         }
 
         internal data class CapsuleJewelPalette(

@@ -85,6 +85,8 @@ import {
   searchSettings,
 } from '../core/settingsSearch';
 import { settingsText } from '../core/settingsStrings';
+import { checkForUpdate } from '../core/updater';
+import { useLatestRelease } from '../core/updateStore';
 import { useDisplayName } from '../core/useBrand';
 import { APP_VERSION as APP_VERSION_FROM_CORE } from '../core/version';
 import { useTheme } from '../design/theme';
@@ -107,6 +109,7 @@ import {
 } from './AgentSettingsSubpages';
 
 const APP_VERSION: string = APP_VERSION_FROM_CORE;
+let silentUpdateCheckedOnce = false;
 
 export function AgentSettingsScreen({
   page,
@@ -156,7 +159,14 @@ export function AgentSettingsScreen({
   const [backgroundIssue, setBackgroundIssue] = useState<BackgroundIssue | null | undefined>(undefined);
   const [defaultAssistant, setDefaultAssistant] = useState<boolean | null>(null);
   const [sandboxSummary, setSandboxSummary] = useState<string>('内置');
+  const latestRelease = useLatestRelease();
   const phoneStatusRevision = useRef(0);
+
+  useEffect(() => {
+    if (!active || silentUpdateCheckedOnce || Platform.OS !== 'android') return;
+    silentUpdateCheckedOnce = true;
+    void checkForUpdate(APP_VERSION).catch(() => undefined);
+  }, [active]);
 
   useEffect(() => {
     if (!active) return;
@@ -472,9 +482,11 @@ export function AgentSettingsScreen({
           tone: approvalMode === 'full_access' ? 'warn' : 'neutral',
         },
       },
-      about: { value: APP_VERSION },
+      about: latestRelease
+        ? { value: settingsText('about.updateAvailable'), tone: 'warn' }
+        : { value: APP_VERSION },
     }),
-    [approvalBadgeLabel, approvalMode, defaultAssistant, modelReady, modelSummary.model],
+    [approvalBadgeLabel, approvalMode, defaultAssistant, latestRelease, modelReady, modelSummary.model],
   );
 
   const searchItems = useMemo(

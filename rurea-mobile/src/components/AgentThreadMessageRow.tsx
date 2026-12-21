@@ -196,7 +196,11 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
         {message.miniApps?.map(app => <View key={app.id} style={styles.miniAppCard}>
           <View style={styles.miniAppHead}>
             <View style={styles.miniAppIconBox}>
-              <Text style={styles.miniAppIcon}>{app.icon}</Text>
+              {app.iconUri ? (
+                <Image source={{ uri: app.iconUri }} style={styles.miniAppIconImage} resizeMode="cover" />
+              ) : (
+                <Text style={styles.miniAppIcon}>{app.icon}</Text>
+              )}
             </View>
             <View style={styles.miniAppMeta}>
               <Text style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>

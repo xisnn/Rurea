@@ -578,4 +578,193 @@ class CloudModelClientTest {
         assertEquals("tool_result", messages[2].jsonObject["content"]!!.jsonArray[0].jsonObject["type"]!!.jsonPrimitive.content)
         assertEquals("toolu_1", messages[2].jsonObject["content"]!!.jsonArray[0].jsonObject["tool_use_id"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `modern long-output models default to 16384 max_tokens and auto-downgrade on 400 limit errors`() {
+        val okSse = HttpResponse(
+            200,
+            sse(
+                """data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""",
+                "data: [DONE]",
+            ),
+        )
+        // Non-official OpenAI-compat proxies omit max_tokens by default so models use full native output quota.
+        val proxyTransport = FakeTransport(okSse)
+        val proxyReply = CloudModelClient(
+            ModelConfig(
+                protocol = ModelProtocol.OPENAI_COMPAT,
+                baseUrl = "https://api.example/v1",
+                model = "deepseek-v4.1-flash",
+                apiKey = "test-key",
+                maxOutputTokens = 4096,
+            ),
+            proxyTransport,
+        ).complete(request())
+        assertEquals("ok", (proxyReply as ModelReply.Text).text)
+        assertFalse(bodyOf(proxyTransport).containsKey("max_tokens"))
+
+        // Explicit small caps (< 1024) such as connectivity probes remain respected.
+        val probeTransport = FakeTransport(okSse)
+        CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.example/v1", "deepseek-v4.1-flash", "test-key", maxOutputTokens = 64),
+            probeTransport,
+        ).complete(request())
+        assertEquals(64, bodyOf(probeTransport)["max_tokens"]!!.jsonPrimitive.content.toInt())
+
+        // Direct official api.deepseek.com sends 65536 for reasoner (with 400 downgrade ladder) and 8192 for non-reasoner.
+        val directChatTransport = FakeTransport(okSse)
+        CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.deepseek.com/v1", "deepseek-chat", "test-key"),
+            directChatTransport,
+        ).complete(request())
+        assertEquals(8192, bodyOf(directChatTransport)["max_tokens"]!!.jsonPrimitive.content.toInt())
+
+        val directReasonerTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"message":"Invalid max_tokens: exceeds maximum allowed range [1, 16384]"}}"""),
+                HttpResponse(400, """{"error":{"message":"max_tokens exceeds model limit 16384"}}"""),
+                okSse,
+                okSse,
+            ),
+        )
+        val directReasoner = CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.deepseek.com/v1", "deepseek-reasoner", "test-key"),
+            directReasonerTransport,
+        )
+        assertEquals("ok", (directReasoner.complete(request()) as ModelReply.Text).text)
+        assertEquals("ok", (directReasoner.complete(request()) as ModelReply.Text).text)
+        assertEquals(
+            listOf(65536, 32768, 16384, 16384),
+            directReasonerTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+    }
+
+    @Test
+    fun `max_tokens 400 auto-downgrade works across responses, anthropic, and gemini protocols`() {
+        // OpenAI Responses omits max_output_tokens by default.
+        val responsesTransport = FakeTransport(
+            HttpResponse(200, """{"output":[{"type":"message","content":[{"type":"output_text","text":"resp-ok"}]}]}"""),
+        )
+        val responsesReply = CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_RESPONSES, "https://api.example/v1", "gpt-5", "test-key"),
+            responsesTransport,
+        ).complete(request())
+        assertEquals("resp-ok", (responsesReply as ModelReply.Text).text)
+        assertFalse(bodyOf(responsesTransport).containsKey("max_output_tokens"))
+
+        // Gemini omits maxOutputTokens by default.
+        val geminiTransport = FakeTransport(
+            HttpResponse(200, """{"candidates":[{"content":{"parts":[{"text":"gem-ok"}]}}]}"""),
+        )
+        val geminiReply = CloudModelClient(
+            ModelConfig(ModelProtocol.GEMINI, "https://generativelanguage.googleapis.com", "gemini-2.5-pro", "test-key"),
+            geminiTransport,
+        ).complete(request())
+        assertEquals("gem-ok", (geminiReply as ModelReply.Text).text)
+        assertFalse(bodyOf(geminiTransport)["generationConfig"]!!.jsonObject.containsKey("maxOutputTokens"))
+
+        // Anthropic requires max_tokens: defaults to 64000 and auto-downgrades 64000 -> 32768 -> 16384 -> 8192 -> 4096.
+        val anthOk = HttpResponse(
+            200,
+            "event: content_block_delta\n" +
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"anth-ok\"}}\n\n" +
+                "event: message_delta\n" +
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
+        )
+        val anthropicTransport = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"type":"invalid_request_error","message":"max_tokens: 64000 > 8192 limit"}}"""),
+                HttpResponse(400, """{"error":{"type":"invalid_request_error","message":"max_tokens: 32768 > 8192 limit"}}"""),
+                HttpResponse(400, """{"error":{"type":"invalid_request_error","message":"max_tokens: 16384 > 8192 limit"}}"""),
+                anthOk,
+                anthOk,
+            ),
+        )
+        val anthClient = CloudModelClient(
+            ModelConfig(ModelProtocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4", "test-key"),
+            anthropicTransport,
+        )
+        assertEquals("anth-ok", (anthClient.complete(request()) as ModelReply.Text).text)
+        assertEquals("anth-ok", (anthClient.complete(request()) as ModelReply.Text).text)
+        assertEquals(
+            listOf(64000, 32768, 16384, 8192, 8192),
+            anthropicTransport.requests.map {
+                Json.parseToJsonElement(it.body).jsonObject["max_tokens"]!!.jsonPrimitive.content.toInt()
+            },
+        )
+    }
+
+    @Test
+    fun `thinkingEffortOverride adjusts wire effort per request and strips unsupported reasoning_effort on 400`() {
+        val okSse = HttpResponse(
+            200,
+            sse(
+                """data: {"choices":[{"delta":{"content":"recovered"},"finish_reason":"stop"}]}""",
+                "data: [DONE]",
+            ),
+        )
+        val tLow = FakeTransport(okSse)
+        CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.example/v1", "deepseek-v4.1-flash", "test-key", thinkingEffort = ThinkingEffort.HIGH),
+            tLow,
+        ).complete(request().copy(thinkingEffortOverride = ThinkingEffort.LOW))
+        assertEquals("low", bodyOf(tLow)["reasoning_effort"]!!.jsonPrimitive.content)
+
+        // OFF override emits "none" and gracefully strips reasoning_effort if a gateway rejects it with 400.
+        val tOff = SequenceTransport(
+            listOf(
+                HttpResponse(400, """{"error":{"code":"invalid_value","param":"reasoning_effort","message":"reasoning_effort value 'none' is not supported"}}"""),
+                okSse,
+            ),
+        )
+        val offReply = CloudModelClient(
+            ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.example/v1", "deepseek-v4.1-flash", "test-key"),
+            tOff,
+        ).complete(request().copy(thinkingEffortOverride = ThinkingEffort.OFF))
+        assertEquals("recovered", (offReply as ModelReply.Text).text)
+        assertEquals("none", Json.parseToJsonElement(tOff.requests[0].body).jsonObject["reasoning_effort"]!!.jsonPrimitive.content)
+        assertFalse(Json.parseToJsonElement(tOff.requests[1].body).jsonObject.containsKey("reasoning_effort"))
+
+        // Anthropic OFF override sends thinking.type = "disabled".
+        val tAnthOff = FakeTransport(
+            HttpResponse(
+                200,
+                "event: content_block_delta\n" +
+                    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n" +
+                    "event: message_delta\n" +
+                    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
+            ),
+        )
+        CloudModelClient(
+            ModelConfig(ModelProtocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4", "test-key", thinkingEffort = ThinkingEffort.HIGH),
+            tAnthOff,
+        ).complete(request().copy(thinkingEffortOverride = ThinkingEffort.OFF))
+        assertEquals("disabled", bodyOf(tAnthOff)["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `anthropic truncated tool_use at max_tokens reports empty-reply truncation failure`() {
+        val transport = FakeTransport(
+            HttpResponse(
+                200,
+                "event: content_block_start\n" +
+                    "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_trunc\",\"name\":\"miniapp_write_data\"}}\n\n" +
+                    "event: content_block_delta\n" +
+                    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"miniappId\\\":\\\"cet4\\\",\\\"valueJson\\\":\\\"[{\"}}\n\n" +
+                    "event: message_delta\n" +
+                    "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}",
+            ),
+        )
+        val reply = CloudModelClient(
+            ModelConfig(ModelProtocol.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4", "test-key"),
+            transport,
+        ).complete(request())
+        assertTrue(reply is ModelReply.Failure)
+        val failure = reply as ModelReply.Failure
+        assertEquals("empty-reply", failure.code)
+        assertTrue(failure.message.contains("max_tokens"))
+        assertTrue(ToolRecoveryPolicy.isMaxTokensTruncatedFailure(failure.code, failure.message))
+    }
 }

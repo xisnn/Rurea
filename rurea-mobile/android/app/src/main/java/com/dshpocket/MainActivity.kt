@@ -10,6 +10,7 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.dshpocket.agent.AgentReminderReceiver
 import com.dshpocket.agent.AgentRuntime
 import com.dshpocket.agent.AgentScheduledTasks
+import com.dshpocket.agent.MiniAppLaunchInbox
 import com.dshpocket.agent.PhoneBridge
 import com.dshpocket.agent.background.BackgroundPairingNotification
 import com.dshpocket.agent.background.BackgroundPairingSettings
@@ -23,6 +24,7 @@ class MainActivity : ReactActivity() {
     if (savedInstanceState == null) {
       ShareInbox.capture(this, intent)
       captureSkillLaunch(intent)
+      captureMiniAppLaunch(intent)
     }
     capturePairingSettings(intent)
   }
@@ -61,10 +63,17 @@ class MainActivity : ReactActivity() {
     // even when MainActivity's original launch intent was an ordinary launcher intent.
     ShareInbox.capture(this, intent)
     captureSkillLaunch(intent)
+    captureMiniAppLaunch(intent)
     capturePairingSettings(intent)
     if (intent.hasExtra(com.dshpocket.agent.RureaOverlayInbox.EXTRA_OVERLAY_ROUTE)) {
       intent.removeExtra(com.dshpocket.agent.RureaOverlayInbox.EXTRA_OVERLAY_ROUTE)
       PhoneBridge.notifyCapabilitiesChanged("r21_overlay_open")
+    }
+  }
+
+  private fun captureMiniAppLaunch(incoming: Intent?) {
+    if (MiniAppLaunchInbox.capture(incoming) != null) {
+      PhoneBridge.notifyCapabilitiesChanged("miniapp_shortcut_open")
     }
   }
 

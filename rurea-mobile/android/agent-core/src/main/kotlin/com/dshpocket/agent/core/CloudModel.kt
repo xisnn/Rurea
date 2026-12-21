@@ -114,27 +114,78 @@ class CloudModelClient(
     private fun redact(value: String): String =
         if (config.apiKey.isBlank()) value else value.replace(config.apiKey, "[redacted]")
 
-    private fun effectiveMaxOutputTokens(config: ModelConfig): Int {
+    @Volatile private var downgradedMaxTokens: Int? = null
+
+    private fun effectiveThinkingEffort(request: ModelRequest): ThinkingEffort =
+        request.thinkingEffortOverride ?: config.thinkingEffort
+
+    /**
+     * Optional output token cap for protocols where omitting the field lets the
+     * provider use its own native maximum (OpenAI-compat, Responses, Gemini).
+     *
+     * Rules:
+     * - Explicit small caps (< 1024, e.g. 32-token connectivity probes) are always respected.
+     * - Direct official `api.deepseek.com` defaults to only 4K when omitted, so send
+     *   65536 for reasoner/r1 models and 8192 for non-reasoner models (with 400 downgrade).
+     * - All other OpenAI-compat / Responses / Gemini endpoints omit the field by default.
+     */
+    private fun optionalMaxOutputTokens(config: ModelConfig): Int? {
         if (config.maxOutputTokens < 1024) return config.maxOutputTokens
-        val cap = maxOf(config.maxOutputTokens, 8_192)
-        val lower = config.model.lowercase()
-        val boosted = when (config.thinkingEffort) {
-            ThinkingEffort.LOW -> maxOf(config.maxOutputTokens, 4_096)
-            ThinkingEffort.MEDIUM -> maxOf(config.maxOutputTokens, 6_144)
-            ThinkingEffort.HIGH -> maxOf(config.maxOutputTokens, 8_192)
-            ThinkingEffort.AUTO -> if (
-                "reasoner" in lower ||
-                "r1" in lower ||
-                "thinking" in lower ||
-                "deepseek" in lower
-            ) {
-                maxOf(config.maxOutputTokens, 6_144)
-            } else {
-                config.maxOutputTokens
-            }
-            ThinkingEffort.OFF -> config.maxOutputTokens
+        if (config.protocol == ModelProtocol.OPENAI_COMPAT && isDirectDeepSeekHost(config.baseUrl)) {
+            val lower = config.model.lowercase()
+            val directDefault = if ("reasoner" in lower || "r1" in lower) 65_536 else 8_192
+            val resolved = maxOf(config.maxOutputTokens, directDefault)
+            return downgradedMaxTokens?.let { minOf(resolved, it) } ?: resolved
         }
-        return minOf(boosted, cap)
+        return null
+    }
+
+    /**
+     * Anthropic Messages API requires `max_tokens`. Default to a generous 64000 ceiling
+     * and rely on the HTTP 400/422 auto-downgrade ladder (64000 -> 32768 -> 16384 -> 8192 -> 4096).
+     */
+    private fun anthropicMaxOutputTokens(config: ModelConfig): Int {
+        if (config.maxOutputTokens < 1024) return config.maxOutputTokens
+        val resolved = maxOf(config.maxOutputTokens, 64_000)
+        return downgradedMaxTokens?.let { minOf(resolved, it) } ?: resolved
+    }
+
+    private fun openAiWireEffort(request: ModelRequest): String? {
+        val requested = effectiveThinkingEffort(request)
+        val effective = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, requested)
+        val wired = effective?.let { ThinkingEffortPolicy.openAiEffortWireValue(config.model, it) }
+        if (wired != null) return wired
+        if (request.thinkingEffortOverride == ThinkingEffort.OFF) {
+            val m = config.model.trim().lowercase().substringAfterLast('/')
+            return if (m.startsWith("gpt-5") || m.startsWith("codex")) "minimal" else "none"
+        }
+        return null
+    }
+
+    private fun isMaxTokensLimitError(response: HttpResponse): Boolean {
+        if (response.status !in setOf(400, 422)) return false
+        val error = parseObject(response.body)?.get("error") as? JsonObject
+        val combined = listOfNotNull(
+            error?.string("message"),
+            error?.string("param"),
+            error?.string("code"),
+            response.body,
+        ).joinToString(" ").lowercase()
+        val mentionsTokenParam = listOf(
+            "max_tokens", "max_output_tokens", "maxoutputtokens", "max_completion_tokens",
+            "output token", "output_tokens",
+        ).any(combined::contains)
+        if (!mentionsTokenParam) return false
+        return listOf(
+            "range", "limit", "exceed", "too large", "too high", "maximum", "at most",
+            "less than", "must be <=", "must be less", "invalid", "supported", "between",
+            "out of", "greater than", "larger than", "cannot be more", "超过", "上限", "范围",
+        ).any(combined::contains)
+    }
+
+    private fun nextLowerMaxTokens(current: Int, floor: Int = 4_096): Int? {
+        val ladder = intArrayOf(32_768, 16_384, 8_192, 4_096)
+        return ladder.firstOrNull { it < current && it >= floor }
     }
 
     private fun WireCall.openAiCompatible(
@@ -152,12 +203,8 @@ class CloudModelClient(
                 promptCacheKey(request.sessionId ?: sessionId)?.let { put("prompt_cache_key", it) }
             }
             put("stream_options", buildJsonObject { put("include_usage", true) })
-            put("max_tokens", effectiveMaxOutputTokens(config))
-            val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, config.thinkingEffort)
-            val effortWire = effectiveEffort?.let { ThinkingEffortPolicy.openAiEffortWireValue(config.model, it) }
-            if (effortWire != null) {
-                put("reasoning_effort", effortWire)
-            }
+            optionalMaxOutputTokens(config)?.let { put("max_tokens", it) }
+            openAiWireEffort(request)?.let { put("reasoning_effort", it) }
             if (request.tools.isNotEmpty()) {
                 put("tools", openAiTools(request.tools))
                 put("tool_choice", "auto")
@@ -197,13 +244,11 @@ class CloudModelClient(
             .takeIf { it.isNotBlank() }
         val body = buildJsonObject {
             put("model", config.model)
-            put("max_output_tokens", effectiveMaxOutputTokens(config))
+            optionalMaxOutputTokens(config)?.let { put("max_output_tokens", it) }
             put("stream", true)
             promptCacheKey(request.sessionId ?: sessionId)?.let { put("prompt_cache_key", it) }
             if (system != null) put("instructions", system)
-            val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, config.thinkingEffort)
-            val effortWire = effectiveEffort?.let { ThinkingEffortPolicy.openAiEffortWireValue(config.model, it) }
-            if (effortWire != null) {
+            openAiWireEffort(request)?.let { effortWire ->
                 put("reasoning", buildJsonObject { put("effort", effortWire) })
             }
             if (request.tools.isNotEmpty()) put("tools", responsesTools(request.tools))
@@ -225,61 +270,71 @@ class CloudModelClient(
         val system = request.messages.filterIsInstance<AgentMessage.System>()
             .joinToString("\n\n") { it.text }
             .takeIf { it.isNotBlank() }
-        val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, config.thinkingEffort)
+        val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, effectiveThinkingEffort(request))
         val thinkingBudget = when (effectiveEffort) {
             ThinkingEffort.LOW -> 1024
             ThinkingEffort.MEDIUM -> 2048
             ThinkingEffort.HIGH -> 4096
             ThinkingEffort.AUTO, ThinkingEffort.OFF, null -> null
         }
-        val baseMaxTokens = effectiveMaxOutputTokens(config)
-        val effectiveMaxTokens = if (thinkingBudget != null) {
+        val baseMaxTokens = anthropicMaxOutputTokens(config)
+        val minRequiredTokens = if (thinkingBudget != null) thinkingBudget + 1024 else 4_096
+        var currentMaxTokens = if (thinkingBudget != null) {
             maxOf(baseMaxTokens, thinkingBudget + 1024)
         } else {
             baseMaxTokens
         }
-        val body = buildJsonObject {
-            put("model", config.model)
-            put("max_tokens", effectiveMaxTokens)
-            put("stream", true)
-            if (system != null) put("system", buildJsonArray {
-                add(buildJsonObject { put("type", "text"); put("text", system) }.cacheBreakpoint())
-            })
-            when (effectiveEffort) {
-                ThinkingEffort.LOW, ThinkingEffort.MEDIUM, ThinkingEffort.HIGH -> put(
-                    "thinking",
-                    buildJsonObject {
-                        put("type", "enabled")
-                        put("budget_tokens", thinkingBudget!!)
-                    },
-                )
-                ThinkingEffort.OFF -> put(
-                    "thinking",
-                    buildJsonObject { put("type", "disabled") },
-                )
-                ThinkingEffort.AUTO, null -> Unit
-            }
-            if (request.tools.isNotEmpty()) put("tools", anthropicTools(request.tools).markLastBlock(JsonObject::cacheBreakpoint))
-            put("messages", cachedHistory(request.messages, ::anthropicMessages))
-        }.toString()
-        val response = stream(
-            HttpRequest(
-                url = anthropicEndpoint(config.baseUrl),
-                headers = mergeCustomHeaders(
-                    mapOf(
-                        "Content-Type" to "application/json",
-                        "x-api-key" to config.apiKey,
-                        "anthropic-version" to "2023-06-01",
-                    ),
-                ),
-                body = body,
+        val headers = mergeCustomHeaders(
+            mapOf(
+                "Content-Type" to "application/json",
+                "x-api-key" to config.apiKey,
+                "anthropic-version" to "2023-06-01",
             ),
-        ) { event ->
-            anthropicTextDelta(event)?.let(onText)
-            anthropicThinkingDelta(event)?.let(onThinking)
+        )
+        val endpointUrl = anthropicEndpoint(config.baseUrl)
+        while (true) {
+            val body = buildJsonObject {
+                put("model", config.model)
+                put("max_tokens", currentMaxTokens)
+                put("stream", true)
+                if (system != null) put("system", buildJsonArray {
+                    add(buildJsonObject { put("type", "text"); put("text", system) }.cacheBreakpoint())
+                })
+                when (effectiveEffort) {
+                    ThinkingEffort.LOW, ThinkingEffort.MEDIUM, ThinkingEffort.HIGH -> put(
+                        "thinking",
+                        buildJsonObject {
+                            put("type", "enabled")
+                            put("budget_tokens", thinkingBudget!!)
+                        },
+                    )
+                    ThinkingEffort.OFF -> put(
+                        "thinking",
+                        buildJsonObject { put("type", "disabled") },
+                    )
+                    ThinkingEffort.AUTO, null -> Unit
+                }
+                if (request.tools.isNotEmpty()) put("tools", anthropicTools(request.tools).markLastBlock(JsonObject::cacheBreakpoint))
+                put("messages", cachedHistory(request.messages, ::anthropicMessages))
+            }.toString()
+            var started = false
+            val response = stream(HttpRequest(url = endpointUrl, headers = headers, body = body)) { event ->
+                started = true
+                anthropicTextDelta(event)?.let(onText)
+                anthropicThinkingDelta(event)?.let(onThinking)
+            }
+            if (!started && isMaxTokensLimitError(response)) {
+                val lowered = nextLowerMaxTokens(currentMaxTokens, minRequiredTokens)
+                if (lowered != null) {
+                    finish(errorUsage(response))
+                    downgradedMaxTokens = lowered
+                    currentMaxTokens = lowered
+                    continue
+                }
+            }
+            httpFailure(response)?.let { return it }
+            return parseAnthropicResponse(response.body)
         }
-        httpFailure(response)?.let { return it }
-        return parseAnthropicResponse(response.body)
     }
 
     private fun WireCall.gemini(
@@ -294,67 +349,77 @@ class CloudModelClient(
         val system = request.messages.filterIsInstance<AgentMessage.System>()
             .joinToString("\n\n") { it.text }
             .takeIf { it.isNotBlank() }
-        val body = buildJsonObject {
-            if (system != null) {
-                put(
-                    "systemInstruction",
-                    buildJsonObject {
-                        put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
-                    },
-                )
-            }
-            if (request.tools.isNotEmpty()) {
-                put(
-                    "tools",
-                    buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put("functionDeclarations", geminiTools(request.tools))
-                            },
-                        )
-                    },
-                )
-            }
-            put(
-                "generationConfig",
-                buildJsonObject {
-                    put("maxOutputTokens", effectiveMaxOutputTokens(config))
-                    val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, model, config.thinkingEffort)
-                    if (effectiveEffort != null) {
-                        if (ThinkingEffortPolicy.usesGeminiThinkingLevel(model) && effectiveEffort != ThinkingEffort.OFF) {
-                            put("thinkingConfig", buildJsonObject { put("thinkingLevel", effectiveEffort.name) })
-                        } else {
-                            val budget = when (effectiveEffort) {
-                                ThinkingEffort.OFF -> 0
-                                ThinkingEffort.LOW -> 1024
-                                ThinkingEffort.MEDIUM -> 2048
-                                ThinkingEffort.HIGH -> 4096
-                                ThinkingEffort.AUTO -> 0
-                            }
-                            put("thinkingConfig", buildJsonObject { put("thinkingBudget", budget) })
-                        }
-                    }
-                },
-            )
-            put("contents", geminiContents(request.messages))
-        }.toString()
-        val response = stream(
-            HttpRequest(
-                url = geminiEndpoint(config.baseUrl, model),
-                headers = mergeCustomHeaders(
-                    mapOf(
-                        "Content-Type" to "application/json",
-                        "x-goog-api-key" to config.apiKey,
-                    ),
-                ),
-                body = body,
+        var currentMaxTokens: Int? = optionalMaxOutputTokens(config)
+        val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, model, effectiveThinkingEffort(request))
+        val headers = mergeCustomHeaders(
+            mapOf(
+                "Content-Type" to "application/json",
+                "x-goog-api-key" to config.apiKey,
             ),
-        ) { event ->
-            geminiTextDelta(event)?.let(onText)
-            geminiThinkingDelta(event)?.let(onThinking)
+        )
+        val endpointUrl = geminiEndpoint(config.baseUrl, model)
+        while (true) {
+            val body = buildJsonObject {
+                if (system != null) {
+                    put(
+                        "systemInstruction",
+                        buildJsonObject {
+                            put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
+                        },
+                    )
+                }
+                if (request.tools.isNotEmpty()) {
+                    put(
+                        "tools",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("functionDeclarations", geminiTools(request.tools))
+                                },
+                            )
+                        },
+                    )
+                }
+                put(
+                    "generationConfig",
+                    buildJsonObject {
+                        currentMaxTokens?.let { put("maxOutputTokens", it) }
+                        if (effectiveEffort != null) {
+                            if (ThinkingEffortPolicy.usesGeminiThinkingLevel(model) && effectiveEffort != ThinkingEffort.OFF) {
+                                put("thinkingConfig", buildJsonObject { put("thinkingLevel", effectiveEffort.name) })
+                            } else {
+                                val budget = when (effectiveEffort) {
+                                    ThinkingEffort.OFF -> 0
+                                    ThinkingEffort.LOW -> 1024
+                                    ThinkingEffort.MEDIUM -> 2048
+                                    ThinkingEffort.HIGH -> 4096
+                                    ThinkingEffort.AUTO -> 0
+                                }
+                                put("thinkingConfig", buildJsonObject { put("thinkingBudget", budget) })
+                            }
+                        }
+                    },
+                )
+                put("contents", geminiContents(request.messages))
+            }.toString()
+            var started = false
+            val response = stream(HttpRequest(url = endpointUrl, headers = headers, body = body)) { event ->
+                started = true
+                geminiTextDelta(event)?.let(onText)
+                geminiThinkingDelta(event)?.let(onThinking)
+            }
+            if (!started && currentMaxTokens != null && isMaxTokensLimitError(response)) {
+                val lowered = nextLowerMaxTokens(currentMaxTokens)
+                if (lowered != null) {
+                    finish(errorUsage(response))
+                    downgradedMaxTokens = lowered
+                    currentMaxTokens = lowered
+                    continue
+                }
+            }
+            httpFailure(response)?.let { return it }
+            return parseGeminiResponse(response.body)
         }
-        httpFailure(response)?.let { return it }
-        return parseGeminiResponse(response.body)
     }
 
     // Some compatible endpoints reject optional accounting fields during validation.
@@ -370,16 +435,29 @@ class CloudModelClient(
                 onEvent(event)
             }
             if (started || response.status !in setOf(400, 422)) return response
+            if (isMaxTokensLimitError(response)) {
+                val tokenField = listOf("max_tokens", "max_output_tokens").firstOrNull { it in fields }
+                val currentVal = tokenField?.let { (fields[it] as? JsonPrimitive)?.intOrNull }
+                val lowered = currentVal?.let { nextLowerMaxTokens(it) }
+                if (tokenField != null && lowered != null) {
+                    finish(errorUsage(response))
+                    downgradedMaxTokens = lowered
+                    fields = fields + (tokenField to JsonPrimitive(lowered))
+                    continue
+                }
+            }
             val error = parseObject(response.body)?.get("error") as? JsonObject
             val detail = (error?.string("message") ?: response.body).lowercase()
             val code = error?.string("code")
-            if (code !in setOf("unsupported_parameter", "unknown_parameter", "unrecognized_parameter") &&
-                listOf("unsupported", "not supported", "does not support", "unknown", "unrecognized", "unrecognised", "not permitted", "extra_forbidden", "unexpected").none(detail::contains)) return response
+            if (code !in setOf("unsupported_parameter", "unknown_parameter", "unrecognized_parameter", "invalid_value") &&
+                listOf("unsupported", "not supported", "does not support", "unknown", "unrecognized", "unrecognised", "not permitted", "extra_forbidden", "unexpected", "invalid").none(detail::contains)) return response
             val param = error?.string("param") ?: detail
-            val field = listOf("prompt_cache_key", "stream_options").firstOrNull { it in fields && it in param }
+            val field = listOf("prompt_cache_key", "stream_options", "reasoning_effort", "reasoning").firstOrNull { it in fields && it in param }
                 ?: return response
             finish(errorUsage(response))
-            unsupportedFields.add(field)
+            if (field in setOf("prompt_cache_key", "stream_options")) {
+                unsupportedFields.add(field)
+            }
             fields = fields - field
         }
     }
@@ -1277,6 +1355,13 @@ private fun parseAnthropicResponse(body: String): ModelReply {
         ToolCall(call.id ?: syntheticCallId("call"), name, arguments)
     }
     if (calls.isNotEmpty() && resolved.size != calls.size) {
+        if (stopReason == "max_tokens") {
+            return ModelReply.Failure(
+                "empty-reply",
+                "model output truncated at max_tokens while streaming tool-call arguments",
+                usage,
+            )
+        }
         return ModelReply.Failure("tool-arguments", "model returned invalid tool-call arguments", usage)
     }
     val finalThinking = thinking.toString().ifBlank { null }

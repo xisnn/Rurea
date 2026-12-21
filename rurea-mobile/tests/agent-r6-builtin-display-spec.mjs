@@ -743,3 +743,29 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
   assert.match(wifiOffConnect.hint, /无线调试.*移动数据/);
   assert.ok(wifiOffConnect.actions.some((a) => a.id === 'disable_auto_start'));
 });
+
+test('R27.26 background display boots to safe Home instead of Contacts without touching main display', () => {
+  const controller = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt');
+  const service = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayUserService.kt');
+  const aidl = read('android/app/src/main/aidl/com/dshpocket/agent/background/IBackgroundDisplayService.aidl');
+  const standby = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayHomeActivity.kt');
+  const manifest = read('android/app/src/main/AndroidManifest.xml');
+
+  assert.doesNotMatch(controller, /launchInternal\(remote,\s*id,\s*"com\.android\.contacts"\)/);
+  assert.match(controller, /launchDefaultHome\(remote,\s*id\)/);
+  assert.match(controller, /CATEGORY_SECONDARY_HOME/);
+  assert.match(controller, /BackgroundDisplayHomePolicy\.selectDefaultHome/);
+  assert.match(controller, /BackgroundDisplayHomePolicy\.isHomeForegroundPackage/);
+
+  assert.match(aidl, /void launchSecondaryHome\(int displayId, String component\) = 23;/);
+  assert.match(service, /override fun launchSecondaryHome\(displayId: Int, component: String\)/);
+  assert.match(service, /if \(displayId <= 0\) throw RemoteException\("refusing default display"\)/);
+  assert.match(service, /Intent\.CATEGORY_SECONDARY_HOME/);
+  assert.match(service, /--activity-multiple-task/);
+
+  assert.match(standby, /BackgroundDisplayHomePolicy\.shouldFinishStandbyHome\(currentDisplayId\(\)\)/);
+  assert.match(manifest, /android\.intent\.category\.SECONDARY_HOME/);
+  assert.match(manifest, /com\.dshpocket\.agent\.background\.BackgroundDisplayHomeActivity/);
+  assert.match(manifest, /android:taskAffinity="\$\{applicationId\}\.background_home"/);
+  assert.match(manifest, /android:excludeFromRecents="true"/);
+});

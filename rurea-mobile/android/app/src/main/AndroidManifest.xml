@@ -83,6 +83,10 @@
             <category android:name="android.intent.category.HOME" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.SECONDARY_HOME" />
+        </intent>
+        <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
         <intent>
@@ -206,6 +210,15 @@
         android:launchMode="singleTop" android:noHistory="true"
         android:windowSoftInputMode="stateVisible|adjustResize"
         android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
+      <activity
+        android:name="com.dshpocket.agent.background.BackgroundDisplayHomeActivity"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
+        android:taskAffinity="${applicationId}.background_home"
+        android:launchMode="singleTop"
+        android:configChanges="orientation|keyboardHidden|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
       <receiver
         android:name="com.dshpocket.agent.background.BackgroundPairingReceiver"
         android:exported="false" />

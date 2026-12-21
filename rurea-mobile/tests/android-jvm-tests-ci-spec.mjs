@@ -68,8 +68,8 @@ const EXPECTED = {
   'ActionSafetyPolicyTest.kt': 15,
   // C1 流式 UX：AgentLoopTest 新增 2 条流式 observer 契约（14 -> 16），
   // CloudModelClientTest 新增 5 条 Responses/Anthropic/Gemini 流式增量与失败闭环契约（13 -> 18）。
-  'AgentLoopTest.kt': 20,
-  'CloudModelClientTest.kt': 20,
+  'AgentLoopTest.kt': 23,
+  'CloudModelClientTest.kt': 24,
   // R27.12：补齐第 4 个尾部移动断点 / 网关 prompt_cache_key / 新一代 1M 窗口推断（11 -> 14）。
   'PromptCacheTest.kt': 14,
   // R27.12：跨步 & 跨轮 Prompt Cache 前缀命中率量化基准（三类高频场景，优化前 vs 优化后）。
@@ -140,7 +140,7 @@ const EXPECTED = {
   'DisplayDialogGuardTest.kt': 8,
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
-  'MiniAppTest.kt': 7,
+  'MiniAppTest.kt': 16,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'AgentRuntimeQueueTest.kt': 1,
@@ -204,6 +204,13 @@ const EXPECTED = {
   'R2714SystemSettingsWriteTest.kt': 12,
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
+  // R27.26：后台副屏默认桌面策略（优先安全 SECONDARY_HOME，拒绝主屏桌面/singleTask/singleInstance，HyperOS 回退隔离待机桌面）。
+  'BackgroundDisplayHomePolicyTest.kt': 7,
+  // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
+  'CapsuleDragPhysicsTest.kt': 6,
+  // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
+  // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
+  'MiniAppCapabilitiesTest.kt': 11,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

@@ -360,7 +360,13 @@ export function AgentButlerScreen({
   }, []);
 
   const openMiniApp = useCallback(
-    (app: { id: string; name: string }) => nav.push('MiniAppRunner', { id: app.id, title: app.name }),
+    (app: { id: string; name: string; sourceSessionId?: string | null; sourceBuddyId?: string | null }) =>
+      nav.push('MiniAppRunner', {
+        id: app.id,
+        title: app.name,
+        ...(app.sourceSessionId ? { sourceSessionId: app.sourceSessionId } : {}),
+        ...(app.sourceBuddyId ? { sourceBuddyId: app.sourceBuddyId } : {}),
+      }),
     [nav],
   );
 
@@ -860,6 +866,7 @@ export function AgentButlerScreen({
     setFollowing: scrollCtrl.setFollowing,
     persistCurrentDraft,
     acceptStaged,
+    showSession,
     handleDraftChange: actions.handleDraftChange,
     voiceResult: actions.voiceResult,
     openVoiceCall: actions.openVoiceCall,

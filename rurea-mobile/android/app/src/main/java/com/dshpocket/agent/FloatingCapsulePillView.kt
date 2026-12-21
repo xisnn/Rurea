@@ -19,6 +19,7 @@ import android.os.Build
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import com.dshpocket.agent.core.CapsuleDragPhysics
 import com.dshpocket.agent.core.CapsuleEdge
 import com.dshpocket.agent.core.CapsuleMetrics
 import com.dshpocket.agent.core.CapsuleMorphMode
@@ -143,6 +144,8 @@ internal class FloatingCapsulePillView(
     private var peekPose: CapsulePeekPose = CapsulePeekPose.ACTIVE
     private var trayCount: Int = 0
     private var dragging: Boolean = false
+    private var dragTiltDeg: Float = 0f
+    private var dragFacingLeft: Boolean = true
     private var avatarBitmap: Bitmap? = null
     private var peekBitmap: Bitmap? = null
     private var fallbackMonogram: String = "R"
@@ -192,6 +195,10 @@ internal class FloatingCapsulePillView(
         this.peekPose = peekPose
         this.trayCount = trayCount
         this.dragging = dragging
+        if (!dragging && peekPose != CapsulePeekPose.DRAG) {
+            this.dragTiltDeg = 0f
+            this.dragFacingLeft = edge == CapsuleEdge.RIGHT
+        }
         this.avatarBitmap = avatarBitmap
         this.peekBitmap = peekBitmap
         this.fallbackMonogram = fallbackMonogram.ifBlank { "R" }
@@ -232,6 +239,22 @@ internal class FloatingCapsulePillView(
         stopPhaseAnimator()
         stopMorphAnimator()
         super.onDetachedFromWindow()
+    }
+
+    /**
+     * Live high-frequency pendulum tilt & facing update while a peek character is lifted/dragged.
+     */
+    fun setDragMotion(tiltDeg: Float, facingLeft: Boolean) {
+        val nextTilt = if (motionEnabled) {
+            tiltDeg.coerceIn(-CapsuleDragPhysics.MAX_TILT_DEG, CapsuleDragPhysics.MAX_TILT_DEG)
+        } else {
+            0f
+        }
+        if (abs(nextTilt - dragTiltDeg) > 0.05f || facingLeft != dragFacingLeft) {
+            dragTiltDeg = nextTilt
+            dragFacingLeft = facingLeft
+            invalidate()
+        }
     }
 
     private fun animateDotMatrixMorph(targetW: Float, targetH: Float, targetR: Float) {
@@ -672,18 +695,45 @@ internal class FloatingCapsulePillView(
         val scale = min(availW / bmp.width.toFloat(), availH / bmp.height.toFloat())
         val drawW = bmp.width * scale
         val drawH = bmp.height * scale
-        val top = (h - drawH) / 2f
+        val isDraggedSprite = dragging || peekPose == CapsulePeekPose.DRAG
+        val top = if (isDraggedSprite && !previewFit) {
+            ((h - drawH) / 2f - dp(2f)).coerceAtLeast(dp(4f))
+        } else {
+            (h - drawH) / 2f
+        }
 
         srcRect.set(0, 0, bmp.width, bmp.height)
         bitmapPaint.alpha = 255
         bitmapPaint.isFilterBitmap = true
         bitmapPaint.isAntiAlias = true
 
-        if (dragging) {
+        if (isDraggedSprite) {
             val left = (w - drawW) / 2f
             workRect.set(left, top, left + drawW, top + drawH)
+            // Soft floating shadow beneath the lifted character's dangling feet
+            val shadowCx = w / 2f - dp(dragTiltDeg * 0.24f)
+            val shadowCy = (top + drawH + dp(2.2f)).coerceAtMost(h - dp(4f))
+            val shadowRx = drawW * 0.26f
+            val shadowRy = dp(2.6f)
+            val shadowPaint = resetFill(if (theme.dark) 62 else 30).apply {
+                color = Color.rgb(46, 42, 54)
+                applyBlur(this, dp(4.2f))
+            }
+            canvas.drawOval(
+                shadowCx - shadowRx,
+                shadowCy - shadowRy,
+                shadowCx + shadowRx,
+                shadowCy + shadowRy,
+                shadowPaint,
+            )
+
             canvas.save()
-            if (edge == CapsuleEdge.LEFT) {
+            val pivotX = w / 2f
+            val pivotY = top + drawH * CapsuleDragPhysics.PENDULUM_PIVOT_Y_FRACTION
+            if (motionEnabled && abs(dragTiltDeg) > 0.05f) {
+                canvas.rotate(dragTiltDeg, pivotX, pivotY)
+            }
+            if (!dragFacingLeft) {
                 canvas.scale(-1f, 1f, w / 2f, h / 2f)
             }
             canvas.drawBitmap(bmp, srcRect, workRect, bitmapPaint)
@@ -707,7 +757,11 @@ internal class FloatingCapsulePillView(
 
     private fun drawFallbackPeekSilhouette(canvas: Canvas, w: Float, h: Float) {
         val r = min(w, h) * 0.34f
-        val cx = if (edge == CapsuleEdge.RIGHT) w - r * 0.55f else r * 0.55f
+        val cx = when {
+            dragging || peekPose == CapsulePeekPose.DRAG -> w / 2f
+            edge == CapsuleEdge.RIGHT -> w - r * 0.55f
+            else -> r * 0.55f
+        }
         val cy = h / 2f
         val p = resetFill(225).apply { color = Color.parseColor("#F5F2EC") }
         canvas.drawCircle(cx, cy, r, p)

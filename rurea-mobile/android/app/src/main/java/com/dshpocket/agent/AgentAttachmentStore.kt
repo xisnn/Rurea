@@ -710,7 +710,7 @@ class AgentAttachmentStore(
         return canon
     }
 
-    private fun verifyAccessibleStoredFile(path: String): File {
+    internal fun verifyAccessibleStoredFile(path: String): File {
         val canon = File(path).canonicalFile
         require(canon.isFile) { "ATTACHMENT_NOT_FOUND" }
         val allowedRoots = listOf(attachmentsRoot.canonicalPath, workspaceRoot.canonicalPath)

@@ -45,6 +45,17 @@ function ThemeHydrator({ onReady }: { onReady: () => void }) {
       .catch(() => {})
       .finally(() => {
         if (!cancelled) onReady();
+        if (!cancelled) {
+          setTimeout(() => {
+            try {
+              const { APP_VERSION } = require('../core/version') as typeof import('../core/version');
+              const { checkForUpdate } = require('../core/updater') as typeof import('../core/updater');
+              void checkForUpdate(APP_VERSION).catch(() => undefined);
+            } catch {
+              // 静默检查失败不打扰启动
+            }
+          }, 1800);
+        }
       });
     return () => {
       cancelled = true;
@@ -102,8 +113,19 @@ function renderScreen(screen: Screen, active: boolean) {
     case 'MiniApps':
     case 'MiniAppRunner': {
       const {MiniAppsScreen, MiniAppRunner} = require('../screens/MiniAppsScreen') as typeof import('../screens/MiniAppsScreen');
-      return screen.name === 'MiniApps' ? <MiniAppsScreen active={active} /> :
-        <MiniAppRunner id={String(screen.params?.id)} title={String(screen.params?.title ?? '小工具')} />;
+      return screen.name === 'MiniApps' ? (
+        <MiniAppsScreen
+          active={active}
+          missingShortcutId={typeof screen.params?.missingShortcutId === 'string' ? screen.params.missingShortcutId : undefined}
+        />
+      ) : (
+        <MiniAppRunner
+          id={String(screen.params?.id)}
+          title={String(screen.params?.title ?? '小工具')}
+          sourceSessionId={typeof screen.params?.sourceSessionId === 'string' ? screen.params.sourceSessionId : undefined}
+          sourceBuddyId={typeof screen.params?.sourceBuddyId === 'string' ? screen.params.sourceBuddyId : undefined}
+        />
+      );
     }
     case 'AgentWorkspace': {
       const {AgentWorkspaceScreen} = require('../screens/AgentWorkspaceScreen') as typeof import('../screens/AgentWorkspaceScreen');

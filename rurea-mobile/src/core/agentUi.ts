@@ -242,6 +242,7 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   web_fetch: { title: '读取网页正文', icon: '◪', category: 'other' },
   miniapp_create: { title: '创建离线小工具', icon: '◫', category: 'other' },
   miniapp_update: { title: '更新离线小工具', icon: '◫', category: 'other' },
+  miniapp_set_icon_from_attachment: { title: '设置小工具图标', icon: '◫', category: 'other' },
   miniapp_list: { title: '查看离线小工具', icon: '◫', category: 'other' },
   miniapp_read_data: { title: '读取小工具数据', icon: '◫', category: 'other' },
   miniapp_write_data: { title: '写入小工具数据', icon: '◫', category: 'other' },

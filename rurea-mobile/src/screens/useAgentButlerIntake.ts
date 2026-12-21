@@ -6,6 +6,7 @@ import {
   agentClient,
   type AgentAttachment,
   type AgentModelSettings,
+  type AgentSessionsState,
   type AgentSnapshot,
   type BackgroundDisplayStatus,
   type PhoneCapabilities,
@@ -19,7 +20,11 @@ import {
   setPhoneCapabilitiesLocal,
 } from '../core/agentStore';
 import { applyStreamEvent, isTerminalAgentPhase } from '../core/agentStream';
-import { consumePendingSkillDraft } from '../core/agentSkills';
+import {
+  consumePendingComposerIntent,
+  subscribePendingComposerIntent,
+} from '../core/agentSkills';
+import { miniApps, resolveMiniAppEditSessionRoute } from '../core/miniApps';
 import { mergeCapsuleAttachments } from '../core/capsuleDraft';
 import { getThreadDraft, saveThreadDraft } from '../core/draftStore';
 import {
@@ -86,6 +91,7 @@ export function useAgentButlerIntake(params: {
   setFollowing: (follow: boolean) => void;
   persistCurrentDraft: (text: string, files: AgentAttachment[]) => void;
   acceptStaged: (origin: string | null, items: AgentAttachment[]) => void;
+  showSession: (next: AgentSessionsState) => void;
   handleDraftChange: (next: string) => void;
   voiceResult: (text: string, sendNow: boolean) => void;
   openVoiceCall: () => void;
@@ -132,6 +138,7 @@ export function useAgentButlerIntake(params: {
     setFollowing,
     persistCurrentDraft,
     acceptStaged,
+    showSession,
     handleDraftChange,
     voiceResult,
     openVoiceCall,
@@ -362,12 +369,6 @@ export function useAgentButlerIntake(params: {
       if (state === 'active') void absorbShareInbox();
     });
     void absorbShareInbox();
-    const pendingSkill = consumePendingSkillDraft();
-    if (pendingSkill) {
-      setDraft(pendingSkill);
-      persistCurrentDraft(pendingSkill, liveComposerRef.current.files);
-      patchUi({ slashTrayOpen: false });
-    }
     return () => {
       stopped = true;
       unsubscribeShare();
@@ -384,6 +385,47 @@ export function useAgentButlerIntake(params: {
     selectedThreadRef,
     setDraft,
   ]);
+
+  const consumePendingIntentRef = useRef<() => Promise<void>>(async () => {});
+  consumePendingIntentRef.current = async () => {
+    const pendingIntent = consumePendingComposerIntent();
+    if (!pendingIntent) return;
+    patchUi({ sidebarOpen: false, sessionInfoOpen: false, slashTrayOpen: false, overlayAttention: false });
+    if (pendingIntent.mode === 'edit') {
+      try {
+        const currentSessions = await agentClient.sessions();
+        const plan = resolveMiniAppEditSessionRoute({
+          sourceSessionId: pendingIntent.sourceSessionId,
+          activeSessionId: currentSessions.activeSessionId,
+          sessions: currentSessions.sessions,
+          miniAppName: pendingIntent.miniAppName,
+        });
+        if (plan.action === 'switch' && plan.targetSessionId) {
+          showSession(await agentClient.switchSession(plan.targetSessionId));
+          await Promise.all([refresh(), refreshThread(), refreshSettings()]);
+        } else if (plan.action === 'create') {
+          showSession(await agentClient.createSession(plan.newSessionTitle ?? null));
+          await Promise.all([refresh(), refreshThread(), refreshSettings()]);
+        } else {
+          showSession(currentSessions);
+        }
+      } catch (failure) {
+        reportError('action', failure);
+      }
+    }
+    setDraft(pendingIntent.draft);
+    persistCurrentDraft(pendingIntent.draft, liveComposerRef.current.files);
+    patchUi({ sidebarOpen: false, sessionInfoOpen: false, slashTrayOpen: false });
+    bumpComposerFocus();
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    void consumePendingIntentRef.current();
+    return subscribePendingComposerIntent(() => {
+      void consumePendingIntentRef.current();
+    });
+  }, [active]);
 
   useEffect(() => {
     if (!visible) return;
@@ -468,6 +510,46 @@ export function useAgentButlerIntake(params: {
     });
     return () => listener.remove();
   }, [foreground]);
+
+  // Direct home-screen shortcut launch for MiniApps (cold start + warm start + deleted-app fallback).
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  useEffect(() => {
+    let mounted = true;
+    const consumeShortcutLaunch = async () => {
+      try {
+        const launch = await miniApps.takeLaunch();
+        if (!mounted || !launch) return;
+        navRef.current.popToRoot();
+        if (launch.exists) {
+          navRef.current.push('MiniAppRunner', {
+            id: launch.id,
+            title: launch.name || '小工具',
+            ...(launch.sourceSessionId ? { sourceSessionId: launch.sourceSessionId } : {}),
+            ...(launch.sourceBuddyId ? { sourceBuddyId: launch.sourceBuddyId } : {}),
+          });
+        } else {
+          navRef.current.push('MiniApps', {
+            missingShortcutId: launch.id,
+          });
+        }
+      } catch {
+        // Optional native shortcut handoff.
+      }
+    };
+    void consumeShortcutLaunch();
+    const sub = DeviceEventEmitter.addListener('rureaMiniAppLaunch', () => {
+      void consumeShortcutLaunch();
+    });
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void consumeShortcutLaunch();
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+      appSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!overlayAttention || !visible || !(snapshot?.pendingApproval || snapshot?.pendingHandoff)) {

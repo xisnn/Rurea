@@ -136,7 +136,7 @@ class FloatingCapsulePreviewHost(context: Context) : FrameLayout(context) {
             size = size,
             edge = edge,
             signal = previewSignal,
-            dragging = false,
+            dragging = style.isPeekCharacter && peekPose == CapsulePeekPose.DRAG,
             avatarBitmap = bmp,
             fallbackMonogram = avatarSpec?.fallbackMonogram ?: BrandLauncher.brandMonogram(brandId),
             motionEnabled = false,

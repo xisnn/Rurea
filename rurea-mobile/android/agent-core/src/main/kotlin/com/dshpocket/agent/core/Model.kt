@@ -72,6 +72,7 @@ data class ModelRequest(
     val messages: List<AgentMessage>,
     val tools: List<ToolSpec>,
     val sessionId: String? = null,
+    val thinkingEffortOverride: ThinkingEffort? = null,
 )
 
 sealed interface ModelReply {

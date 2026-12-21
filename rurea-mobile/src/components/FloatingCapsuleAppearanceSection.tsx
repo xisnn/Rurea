@@ -31,7 +31,7 @@ interface NativeCapsulePreviewProps {
   brand: string;
   edge: 'left' | 'right';
   morphMode?: 'dormant' | 'running' | 'tray' | 'voice';
-  peekPose?: 'idle' | 'active' | 'alert';
+  peekPose?: 'idle' | 'active' | 'alert' | 'drag';
   trayCount?: number;
   style?: object;
 }
