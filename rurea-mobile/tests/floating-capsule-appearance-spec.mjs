@@ -125,6 +125,7 @@ test('R27.27 peek characters ship full-body DRAG sprites with physics swing, sna
   const brand = readRel('android/app/src/main/java/com/dshpocket/agent/BrandLauncher.kt');
   const pill = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsulePillView.kt');
   const controller = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsuleController.kt');
+  const dragStage = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsuleDragStage.kt');
   const preview = readRel('android/app/src/main/java/com/dshpocket/agent/FloatingCapsulePreviewViewManager.kt');
 
   assert.match(brand, /CapsulePeekPose\.DRAG\s*->\s*"drag"/);
@@ -135,11 +136,14 @@ test('R27.27 peek characters ship full-body DRAG sprites with physics swing, sna
   assert.match(controller, /preloadDragSpriteIfNeeded\(\)/);
   assert.match(controller, /playPokePressBounce\(\)/);
   assert.match(controller, /playPokeReleaseBounce\(\)/);
-  assert.match(controller, /startDragSnapToEdge\(lp,\s*cancel\)/);
+  assert.match(controller, /beginDrag\(lp,\s*event\.eventTime\)/);
+  assert.match(controller, /releaseDrag\(cancel\)/);
+  assert.match(controller, /CapsuleDragMotion\.stepGlide/);
   assert.match(controller, /playLandingSquishBounce\(\)/);
   assert.match(controller, /resetPillBounceImmediate\(\)/);
-  assert.match(controller, /stopSnapAnimator\(\)/);
-  assert.match(controller, /stopPendulumAnimator\(\)/);
+  assert.match(controller, /abortDrag\(\)/);
   assert.match(controller, /stopBounceAnimator\(\)/);
+  assert.match(dragStage, /FLAG_NOT_TOUCHABLE/);
+  assert.match(dragStage, /view\.translationX\s*=/);
   assert.match(preview, /dragging = style\.isPeekCharacter && peekPose == CapsulePeekPose\.DRAG/);
 });

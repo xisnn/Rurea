@@ -353,9 +353,14 @@ internal class FloatingCapsulePillView(
         this.alpha = alpha.coerceIn(0, 255)
     }
 
+    // Reused per quarter-pixel radius: a fresh BlurMaskFilter every frame forces the blur to be rebuilt
+    // while the lifted sprite's shadow redraws at display rate during a drag.
+    private val blurFilters = HashMap<Int, BlurMaskFilter>()
+
     private fun applyBlur(paint: Paint, radiusPx: Float) {
         if (Build.VERSION.SDK_INT >= 28 && radiusPx >= 0.6f) {
-            paint.maskFilter = BlurMaskFilter(radiusPx, BlurMaskFilter.Blur.NORMAL)
+            val key = (radiusPx * 4f).toInt()
+            paint.maskFilter = blurFilters.getOrPut(key) { BlurMaskFilter(key / 4f, BlurMaskFilter.Blur.NORMAL) }
         }
     }
 
