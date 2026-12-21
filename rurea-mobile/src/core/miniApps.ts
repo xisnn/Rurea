@@ -1,15 +1,28 @@
 import {getOutpostAgentNative} from './outpostBridge';
 export {
+  MINIAPP_AI_MODE_OPTIONS,
   MINIAPP_INSPIRATIONS,
+  buildMiniAppAiModePatch,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
+  buildMiniAppNetworkTogglePatch,
+  buildMiniAppPermissionPromptModel,
   chunkMiniAppPairs,
   classifyMiniAppPinOutcome,
   formatMiniAppBadge,
+  formatMiniAppCapabilityBadge,
+  formatMiniAppPermissionSummary,
   formatMissingShortcutNotice,
+  getMiniAppCapabilityTier,
+  hasMiniAppPermissionsMenu,
+  isMiniAppPublicNetworkEnabled,
   resolveMiniAppEditSessionRoute,
+  type MiniAppAiModeOption,
+  type MiniAppCapabilityBadge,
   type MiniAppEditSessionPlan,
   type MiniAppInspiration,
+  type MiniAppPermissionPromptAction,
+  type MiniAppPermissionPromptModel,
   type MiniAppPinOutcome,
 } from './miniAppWorkbench';
 

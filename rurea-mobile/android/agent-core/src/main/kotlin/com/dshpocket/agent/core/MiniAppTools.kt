@@ -11,6 +11,34 @@ fun interface MiniAppIconAttachmentLoader {
     fun loadIconJpeg(attachmentRef: String?): ByteArray
 }
 
+/**
+ * Reusable pure-JVM prompt guidance for Rurea when designing and creating Mini Apps.
+ * Injected both in the `miniapps` pack guide (`AgentRuntime`) and in `miniapp_create` / `miniapp_update` specs.
+ */
+object MiniAppPromptGuide {
+    const val PACK_GUIDE =
+        "Mini Apps capability & consent rules:\n" +
+            "1. Offline-first: for purely local tools (check-ins, ledgers, wheels, countdowns, local flashcards), do NOT declare any permissions — keep them 100% pure offline.\n" +
+            "2. Ask user BEFORE generating with permissions + offer fallback/degradation: whenever a request needs public read-only network data (live weather, exchange rates, real-voice word pronunciation) or the user's Rurea AI model (food calorie vision, receipt scanning, essay feedback, diary replies), DO NOT silently create/update with permissions right away. First ask the user in 2-3 plain Chinese sentences covering: (a) which capability is needed (clearly distinguish '仅公开联网，不消耗模型额度' vs '调用你的流云 AI，需要联网并消耗模型额度'), (b) what feature it enables, and (c) if the user declines, what pure-offline alternative can be built or how that feature degrades. Only pass minimal `permissions` to miniapp_create/miniapp_update after the user agrees; if the user prefers offline, build the pure-offline version without extra permissions.\n" +
+            "3. Zero-config sandboxed bridges ONLY: NEVER use external <script src>, external CSS CDNs, or direct browser fetch() to external URLs (WebView CSP blocks them). Use window.RureaMiniApp exclusively:\n" +
+            "   - Public read-only HTTPS GET via await window.RureaMiniApp.fetchPublic(url, { timeoutMs? }) and audio via await window.RureaMiniApp.playAudio(url) / window.RureaMiniApp.stopAudio() (must declare host & Chinese reason in permissions.network.domains). Preferred China-accessible free no-key sources: word pronunciation `dict.youdao.com` (`https://dict.youdao.com/dictvoice?audio=<word>&type=2` US / `type=1` UK, with offline silent/text fallback); live weather & geocoding `api.open-meteo.com` & `geocoding-api.open-meteo.com` (bundle common city coordinates & cache last result); live exchange rates `open.er-api.com` / `api.frankfurter.app` (cache last rates).\n" +
+            "   - User AI via await window.RureaMiniApp.askAI({ prompt, system?, mediaIds?, jsonMode?, maxTokens? }) (must declare permissions.ai = { enabled: true, vision: boolean, reason: '...' }; pair with await window.RureaMiniApp.pickPhoto() to pass mediaIds for vision).\n" +
+            "4. Graceful in-app error UX: always catch bridge errors and show friendly Chinese guidance for VISION_UNSUPPORTED (prompt user to switch to a vision-capable model in Rurea settings), PERMISSION_DENIED / PERMISSION_PAUSED (guide user to re-enable in 权限管理), RATE_LIMITED, BUSY, and offline/timeout — never blank screens or raw English stack traces."
+
+    const val TOOL_USAGE =
+        "Use one self-contained HTML document with inline styles and scripts (NEVER load external <script src>, CSS CDN, or raw browser fetch() to external URLs; WebView CSP blocks all direct external loads). " +
+            "Offline-first & pre-creation consent rule: for purely local tools, omit `permissions` so the app stays pure offline. If the app needs public read-only network (`fetchPublic`/`playAudio`) or the user's Rurea AI (`askAI`), FIRST ask the user in 2-3 plain sentences explaining whether it is '仅公开联网、不消耗模型额度' or '调用你的流云 AI、需要联网并消耗模型额度', what feature it enables, and what pure-offline alternative or feature degradation applies if they decline; only declare minimal `permissions` after they agree. " +
+            "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(), stopAudio(), getPermissions(). " +
+            "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
+            "Controlled public network & audio (when declared in permissions.network.domains with host + Chinese reason): await window.RureaMiniApp.fetchPublic(url, {timeoutMs?}) (read-only HTTPS GET, no API key needed) and await window.RureaMiniApp.playAudio(url). Recommended China-accessible free no-key sources: `dict.youdao.com` (`https://dict.youdao.com/dictvoice?audio=<word>&type=2` US / `type=1` UK for pronunciation, with offline silent fallback), `api.open-meteo.com` / `geocoding-api.open-meteo.com` (weather with built-in common cities & cached fallback), `open.er-api.com` / `api.frankfurter.app` (exchange rates with cached fallback). " +
+            "Controlled AI (when declared in permissions.ai with enabled:true, vision, Chinese reason): await window.RureaMiniApp.askAI({prompt, system?, mediaIds?, jsonMode?, maxTokens?}) returning {text, json?, model}. Always handle structured err.code gracefully in Chinese: VISION_UNSUPPORTED (advise switching to a vision-capable model in settings), PERMISSION_DENIED / PERMISSION_PAUSED (advise reopening in 权限管理), RATE_LIMITED, BUSY, and network timeout. " +
+            "Custom photo icon: when the user attaches a photo in chat and wants it as the app/desktop icon (e.g. '图标用这个'), pass optional iconAttachment='latest' (or the image's workspacePath like 'uploads/...') in miniapp_create/miniapp_update, or call miniapp_set_icon_from_attachment(miniappId, attachmentPath?). Keep 'icon' as a short fallback emoji/1-2 chars (<=16 chars); NEVER put base64 or a file path in 'icon'. " +
+            "Records have id, at (epoch ms), value. No small artificial record/entry/HTML caps: feel free to build rich photo diaries, photo walls, memory calendars, sealed time-capsule envelopes, CSS 3D flips, and SVG/Canvas animations. " +
+            "IMPORTANT for large datasets (e.g. 200-500 vocabulary words, flashcards, or quiz banks): NEVER embed hundreds of items directly inside HTML source or stuff them into one single tool call; create a clean UI shell first, then populate data via miniapp_write_data(op='append_many') in batches of 50-80 items across multiple calls so output never truncates at max_tokens. " +
+            "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
+            "Craft a calm editorial native-feeling UI with generous whitespace, clear card hierarchy, tabular numerals, >=44px touch targets, and subtle RureaMiniApp.haptic() feedback on key actions."
+}
+
 fun miniAppTools(
     store: MiniAppStore,
     iconLoader: MiniAppIconAttachmentLoader? = null,
@@ -20,14 +48,7 @@ fun miniAppTools(
 ): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
     val optionalDefinitions = listOf("iconAttachment", "permissions")
-    val usage = "Use one self-contained offline HTML document with inline styles and scripts (zero external CDN or network requests). " +
-        "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(). " +
-        "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
-        "Custom photo icon: when the user attaches a photo in chat and wants it as the app/desktop icon (e.g. '图标用这个'), pass optional iconAttachment='latest' (or the image's workspacePath like 'uploads/...') in miniapp_create/miniapp_update, or call miniapp_set_icon_from_attachment(miniappId, attachmentPath?). Keep 'icon' as a short fallback emoji/1-2 chars (<=16 chars); NEVER put base64 or a file path in 'icon'. " +
-        "Records have id, at (epoch ms), value. No small artificial record/entry/HTML caps: feel free to build rich photo diaries, photo walls, memory calendars, sealed time-capsule envelopes, CSS 3D flips, and SVG/Canvas animations. " +
-        "IMPORTANT for large datasets (e.g. 200-500 vocabulary words, flashcards, or quiz banks): NEVER embed hundreds of items directly inside HTML source or stuff them into one single tool call; create a clean UI shell first, then populate data via miniapp_write_data(op='append_many') in batches of 50-80 items across multiple calls so output never truncates at max_tokens. " +
-        "Built-in Rurea design system CSS tokens (warm light & dark aware): var(--bg), var(--surface), var(--surface-2), var(--border), var(--text), var(--text-muted), var(--accent), var(--accent-soft), var(--danger), var(--radius-card), var(--radius-btn), var(--shadow-card), plus base classes .card, button.primary, button.soft, button.danger. " +
-        "Craft a calm editorial native-feeling UI with generous whitespace, clear card hierarchy, tabular numerals, >=44px touch targets, and subtle RureaMiniApp.haptic() feedback on key actions."
+    val usage = MiniAppPromptGuide.TOOL_USAGE
     fun tool(name: String, description: String, required: List<String>, optional: List<String> = emptyList(),
              run: (Map<String, String>) -> JsonElement): AgentTool = object : AgentTool {
         override val risk = if (name in setOf("miniapp_list", "miniapp_read_data")) ToolRisk.READ else ToolRisk.WRITE
@@ -37,7 +58,7 @@ fun miniAppTools(
                 "op" -> mapOf("type" to "string", "enum" to listOf("append", "append_many", "insert", "replace"))
                 "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value (for op='append_many', a non-empty JSON array of 50-80 items per batch)")
                 "iconAttachment", "attachmentPath" -> mapOf("type" to "string", "description" to "Optional chat image reference: 'latest', 1-based image index ('1'), or its 'uploads/...' workspacePath")
-                "permissions" -> mapOf("type" to "string", "description" to "Optional JSON string declaring controlled network/AI permissions: {\"ai\":{\"enabled\":true,\"vision\":false,\"reason\":\"...\"},\"network\":{\"domains\":[{\"host\":\"api.example.com\",\"reason\":\"...\"}]}}. Omit for offline apps.")
+                "permissions" -> mapOf("type" to "string", "description" to "Optional JSON string declaring controlled network/AI permissions (only after user agrees): {\"ai\":{\"enabled\":true,\"vision\":false,\"reason\":\"...\"},\"network\":{\"domains\":[{\"host\":\"api.open-meteo.com\",\"reason\":\"...\"}]}}. Omit for offline apps.")
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {

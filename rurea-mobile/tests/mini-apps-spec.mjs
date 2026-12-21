@@ -15,13 +15,21 @@ function loadPureTs(rel) {
   return mod.exports;
 }
 const {
+  MINIAPP_AI_MODE_OPTIONS,
   MINIAPP_INSPIRATIONS,
+  buildMiniAppAiModePatch,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
+  buildMiniAppNetworkTogglePatch,
+  buildMiniAppPermissionPromptModel,
   chunkMiniAppPairs,
   classifyMiniAppPinOutcome,
   formatMiniAppBadge,
+  formatMiniAppCapabilityBadge,
+  formatMiniAppPermissionSummary,
   formatMissingShortcutNotice,
+  hasMiniAppPermissionsMenu,
+  isMiniAppPublicNetworkEnabled,
   resolveMiniAppEditSessionRoute,
 } = loadPureTs('src/core/miniAppWorkbench.ts');
 const {
@@ -433,4 +441,178 @@ test('R27.29 Leg 1 controlled public network, audio, askAI bridge, permission br
   ]) {
     assert.ok(miniAppsTs.includes(part), `miniApps.ts missing: ${part}`);
   }
+});
+
+test('R27.29 Leg 2 capability badges, offline zero-clutter menu visibility, and permission patch helpers', () => {
+  // 1. Offline app: badge is 纯离线 and NEVER shows permission settings menu.
+  const offlineApp = {capabilityTier: 'offline'};
+  assert.equal(hasMiniAppPermissionsMenu(offlineApp), false);
+  assert.equal(formatMiniAppCapabilityBadge(offlineApp).label, '纯离线');
+  assert.equal(formatMiniAppCapabilityBadge(offlineApp).pillText, '纯离线');
+  assert.equal(formatMiniAppCapabilityBadge(offlineApp).tone, 'neutral');
+
+  // 2. Network-only app: badge is 联网 (待授权 / 已开启 / 已暂停) and shows permission menu.
+  const netDeclared = {
+    network: {
+      domains: [{host: 'api.open-meteo.com', reason: '查询实时天气'}],
+    },
+  };
+  assert.equal(
+    hasMiniAppPermissionsMenu({capabilityTier: 'network', declaredPermissions: netDeclared}),
+    true,
+  );
+  assert.equal(
+    formatMiniAppCapabilityBadge({
+      capabilityTier: 'network',
+      declaredPermissions: netDeclared,
+      permissionGrant: {aiMode: 'unset', networkAllowed: false, allowedDomains: []},
+    }).pillText,
+    '联网 · 待授权',
+  );
+  assert.equal(
+    formatMiniAppCapabilityBadge({
+      capabilityTier: 'network',
+      declaredPermissions: netDeclared,
+      permissionGrant: {aiMode: 'unset', networkAllowed: true, allowedDomains: []},
+    }).pillText,
+    '联网',
+  );
+  assert.equal(
+    formatMiniAppCapabilityBadge({
+      capabilityTier: 'network',
+      declaredPermissions: netDeclared,
+      permissionGrant: {aiMode: 'unset', networkAllowed: false, allowedDomains: [], networkPaused: true},
+    }).tone,
+    'paused',
+  );
+
+  // 3. AI_NETWORK app: badge is AI · 联网, supports 4 AI modes + independent public network toggle.
+  const aiNetDeclared = {
+    ai: {enabled: true, vision: true, reason: '拍照识别食物热量'},
+    network: {domains: [{host: 'dict.youdao.com', reason: '播放真人发音'}]},
+  };
+  assert.equal(MINIAPP_AI_MODE_OPTIONS.map(o => o.mode).join(','), 'full,manual,ask,paused');
+  const fullGrant = buildMiniAppAiModePatch(undefined, 'full', aiNetDeclared);
+  assert.equal(fullGrant.aiMode, 'full');
+  assert.equal(fullGrant.networkAllowed, true);
+  assert.equal(fullGrant.networkPaused, false);
+  assert.equal(isMiniAppPublicNetworkEnabled(fullGrant, aiNetDeclared), true);
+
+  // Independently pausing public network in FULL mode keeps AI FULL while turning network off.
+  const fullNetOff = buildMiniAppNetworkTogglePatch(fullGrant, false, aiNetDeclared);
+  assert.equal(fullNetOff.aiMode, 'full');
+  assert.equal(fullNetOff.networkAllowed, false);
+  assert.equal(fullNetOff.networkPaused, true);
+  assert.equal(isMiniAppPublicNetworkEnabled(fullNetOff, aiNetDeclared), false);
+  assert.ok(formatMiniAppPermissionSummary({
+    capabilityTier: 'ai_network',
+    declaredPermissions: aiNetDeclared,
+    permissionGrant: fullNetOff,
+  }).includes('公开联网已暂停'));
+
+  // Re-enabling public network clears networkPaused cleanly.
+  const fullNetOn = buildMiniAppNetworkTogglePatch(fullNetOff, true, aiNetDeclared);
+  assert.equal(fullNetOn.networkAllowed, true);
+  assert.equal(fullNetOn.networkPaused, false);
+  assert.equal(isMiniAppPublicNetworkEnabled(fullNetOn, aiNetDeclared), true);
+
+  const pausedAi = formatMiniAppCapabilityBadge({
+    capabilityTier: 'ai_network',
+    declaredPermissions: aiNetDeclared,
+    permissionGrant: {aiMode: 'paused', networkAllowed: false, allowedDomains: []},
+  });
+  assert.equal(pausedAi.label, 'AI · 联网');
+  assert.equal(pausedAi.tone, 'paused');
+});
+
+test('R27.29 Leg 2 runtime permission modal decision matrix and UI/prompt wiring', () => {
+  const aiDeclared = {
+    ai: {enabled: true, vision: true, reason: '拍照估算食物热量'},
+    network: {
+      domains: [
+        {host: 'api.open-meteo.com', reason: '查询实时天气'},
+        {host: 'dict.youdao.com', reason: '播放真人发音'},
+      ],
+    },
+  };
+
+  // 1. First-time AI request with vision
+  const firstAi = buildMiniAppPermissionPromptModel(
+    {requestId: 'r1', appId: 'food', kind: 'ai', reason: '拍照估算食物热量', vision: true, askEveryTime: false},
+    '热量日记',
+    undefined,
+    aiDeclared,
+  );
+  assert.equal(firstAi.title, '「热量日记」想调用你的流云 AI');
+  assert.ok(firstAi.transparencyNotice.includes('消耗模型额度'));
+  assert.ok(firstAi.visionNotice?.includes('照片'));
+  assert.deepEqual(
+    firstAi.actions.map(a => a.id),
+    ['manual', 'full', 'ask', 'deny'],
+  );
+  assert.equal(firstAi.actions[0].decision.approved, true);
+  assert.equal(firstAi.actions[0].decision.grant?.aiMode, 'manual');
+  assert.equal(firstAi.actions[1].decision.grant?.aiMode, 'full');
+  assert.equal(firstAi.actions[1].decision.grant?.networkAllowed, true);
+  assert.equal(firstAi.actions[2].decision.allowOnce, true);
+  assert.equal(firstAi.actions[2].decision.grant?.aiMode, 'ask');
+  assert.equal(firstAi.actions[3].decision.approved, false);
+
+  // 2. askEveryTime AI request
+  const askAi = buildMiniAppPermissionPromptModel(
+    {requestId: 'r2', appId: 'food', kind: 'ai', reason: '生成食谱', vision: false, askEveryTime: true},
+    '热量日记',
+    {aiMode: 'ask', networkAllowed: false, allowedDomains: []},
+    aiDeclared,
+  );
+  assert.deepEqual(
+    askAi.actions.map(a => a.id),
+    ['allow_once', 'switch_full', 'deny'],
+  );
+  assert.equal(askAi.actions[0].decision.allowOnce, true);
+  assert.equal(askAi.actions[1].decision.grant?.aiMode, 'full');
+  assert.equal(askAi.actions[2].decision.approved, false);
+
+  // 3. Public network / audio request merges approved hosts safely
+  const netPrompt1 = buildMiniAppPermissionPromptModel(
+    {requestId: 'r3', appId: 'food', kind: 'network', host: 'api.open-meteo.com', reason: '查询实时天气', vision: false, askEveryTime: false},
+    '热量日记',
+    {aiMode: 'manual', networkAllowed: false, allowedDomains: []},
+    aiDeclared,
+  );
+  assert.equal(netPrompt1.title, '「热量日记」想连接公开网络');
+  assert.ok(netPrompt1.transparencyNotice.includes('不消耗你的模型额度'));
+  assert.equal(netPrompt1.host, 'api.open-meteo.com');
+  assert.deepEqual(netPrompt1.actions.map(a => a.id), ['allow_always', 'allow_once', 'deny']);
+  assert.deepEqual(netPrompt1.actions[0].decision.grant?.allowedDomains, ['api.open-meteo.com']);
+  assert.equal(netPrompt1.actions[0].decision.grant?.domainScopeRestricted, true);
+
+  // Approving the second declared domain lifts domainScopeRestricted cleanly
+  const netPrompt2 = buildMiniAppPermissionPromptModel(
+    {requestId: 'r4', appId: 'food', kind: 'audio', host: 'dict.youdao.com', reason: '播放真人发音', vision: false, askEveryTime: false},
+    '热量日记',
+    {aiMode: 'manual', networkAllowed: true, allowedDomains: ['api.open-meteo.com'], domainScopeRestricted: true},
+    aiDeclared,
+  );
+  assert.equal(netPrompt2.actions[0].decision.grant?.networkAllowed, true);
+  assert.equal(netPrompt2.actions[0].decision.grant?.domainScopeRestricted, false);
+
+  // 4. UI and runtime prompt wiring checks
+  const screen = read('src/screens/MiniAppsScreen.tsx');
+  for (const token of [
+    '本地优先 · 权限可控',
+    'hasMiniAppPermissionsMenu',
+    '权限管理',
+    'MiniAppPermissionsEditor',
+    'permissionPromptEnabled',
+    'onPermissionRequest={handlePermissionRequest}',
+    'resolvePermissionRequest',
+    'settlePermissionRequest',
+    'MINIAPP_AI_MODE_OPTIONS',
+    '公开联网（不消耗模型额度）',
+  ]) {
+    assert.ok(screen.includes(token), `MiniAppsScreen.tsx missing Leg 2 UI token: ${token}`);
+  }
+  const runtimeKt = read(android + 'AgentRuntime.kt');
+  assert.ok(runtimeKt.includes('MiniAppPromptGuide.PACK_GUIDE'));
 });

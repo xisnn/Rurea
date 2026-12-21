@@ -611,4 +611,40 @@ class MiniAppCapabilitiesTest {
         store.delete("weather_box")
         assertFalse(Files.exists(dir.resolve("mini-apps-grants.json")))
     }
+
+    @Test
+    fun miniAppPromptGuideEnforcesOfflineFirstConsentFallbackCuratedSourcesAndGracefulErrors() {
+        val store = MiniAppStore(tmp.newFolder().toPath())
+        val tools = miniAppTools(store).associateBy { it.spec.name }
+        val surfaces = listOf(
+            "PACK_GUIDE" to MiniAppPromptGuide.PACK_GUIDE,
+            "TOOL_USAGE" to MiniAppPromptGuide.TOOL_USAGE,
+            "miniapp_create" to tools.getValue("miniapp_create").spec.description,
+            "miniapp_update" to tools.getValue("miniapp_update").spec.description,
+        )
+        val requiredTokens = listOf(
+            "Offline-first",
+            "仅公开联网",
+            "调用你的流云 AI",
+            "degrad",
+            "fetchPublic",
+            "playAudio",
+            "askAI",
+            "dict.youdao.com",
+            "api.open-meteo.com",
+            "geocoding-api.open-meteo.com",
+            "open.er-api.com",
+            "api.frankfurter.app",
+            "VISION_UNSUPPORTED",
+            "PERMISSION_DENIED",
+            "PERMISSION_PAUSED",
+            "RATE_LIMITED",
+            "BUSY",
+        )
+        for ((label, text) in surfaces) {
+            for (token in requiredTokens) {
+                assertTrue("$label missing prompt guidance token: $token", text.contains(token))
+            }
+        }
+    }
 }

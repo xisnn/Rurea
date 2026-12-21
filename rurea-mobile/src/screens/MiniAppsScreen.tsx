@@ -19,16 +19,27 @@ import {useDialog} from '../components/RureaDialog';
 import {ThemedTextInput} from '../components/ThemedTextInput';
 import {setPendingMiniAppIntent, setPendingSkillDraft} from '../core/agentSkills';
 import {
+  MINIAPP_AI_MODE_OPTIONS,
   MINIAPP_INSPIRATIONS,
+  buildMiniAppAiModePatch,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
+  buildMiniAppNetworkTogglePatch,
+  buildMiniAppPermissionPromptModel,
   chunkMiniAppPairs,
   classifyMiniAppPinOutcome,
   formatMiniAppBadge,
+  formatMiniAppCapabilityBadge,
+  formatMiniAppPermissionSummary,
   formatMissingShortcutNotice,
+  hasMiniAppPermissionsMenu,
+  isMiniAppPublicNetworkEnabled,
   miniApps,
   type MiniAppData,
+  type MiniAppPermissionDecision,
+  type MiniAppPermissionGrant,
   type MiniAppPermissionRequestEvent,
+  type MiniAppPermissionsInfo,
   type MiniAppSummary,
 } from '../core/miniApps';
 import {useMotionPreference} from '../design/motion';
@@ -130,6 +141,216 @@ export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniA
   );
 }
 
+function CapabilityPill({app}: {app: MiniAppSummary | MiniAppPermissionsInfo}) {
+  const {colors} = useTheme();
+  const cap = formatMiniAppCapabilityBadge(app);
+  const bg =
+    cap.tone === 'paused'
+      ? colors.dangerWash
+      : cap.tone === 'ai'
+        ? colors.brandWash
+        : cap.tone === 'network'
+          ? colors.bgRaised
+          : colors.fillControl;
+  const ink =
+    cap.tone === 'paused'
+      ? colors.danger
+      : cap.tone === 'ai' || cap.tone === 'network'
+        ? colors.brand
+        : colors.textSecondary;
+  const borderColor = cap.tone === 'network' ? colors.accentDim : 'transparent';
+  return (
+    <View style={[styles.capPill, {backgroundColor: bg, borderColor}]}>
+      <Text style={[styles.capPillText, {color: ink}]} numberOfLines={1}>
+        {cap.pillText}
+      </Text>
+    </View>
+  );
+}
+
+function MiniAppPermissionsEditor({
+  info,
+  busy,
+  onUpdateGrant,
+}: {
+  info: MiniAppPermissionsInfo;
+  busy: boolean;
+  onUpdateGrant: (nextGrant: MiniAppPermissionGrant) => void;
+}) {
+  const {colors} = useTheme();
+  const declared = info.declaredPermissions;
+  const grant = info.permissionGrant;
+  const aiDecl = declared?.ai?.enabled ? declared.ai : null;
+  const domains = declared?.network?.domains ?? [];
+  const networkOn = isMiniAppPublicNetworkEnabled(grant, declared);
+
+  return (
+    <View style={styles.permBody}>
+      {aiDecl ? (
+        <View style={styles.permSection}>
+          <View style={[styles.permExplainBox, {backgroundColor: colors.brandWash, borderColor: colors.accentDim}]}>
+            <View style={styles.permExplainHead}>
+              <Text style={[styles.permExplainTitle, {color: colors.brand}]}>
+                流云 AI 能力（联网 · 消耗模型额度）
+              </Text>
+              {aiDecl.vision ? (
+                <View style={[styles.visionChip, {backgroundColor: colors.surfaceElevated}]}>
+                  <Text style={[styles.visionChipText, {color: colors.brand}]}>含看图识别</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.permExplainText, {color: colors.textSecondary}]}>
+              将通过网络调用你当前配置的流云模型，会消耗模型额度；不会读取聊天记录或 API 密钥。
+            </Text>
+            {aiDecl.reason ? (
+              <Text style={[styles.permReasonText, {color: colors.text}]}>声明用途：{aiDecl.reason}</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.permRadioList}>
+            {MINIAPP_AI_MODE_OPTIONS.map(option => {
+              const selected = grant?.aiMode === option.mode;
+              const isPaused = option.mode === 'paused';
+              const activeBorder = isPaused ? colors.danger : colors.brand;
+              const activeBg = isPaused ? colors.dangerWash : colors.brandWash;
+              return (
+                <MotionPressable
+                  key={option.mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{selected, disabled: busy}}
+                  accessibilityLabel={option.label}
+                  feedback="row"
+                  disabled={busy}
+                  onPress={() => onUpdateGrant(buildMiniAppAiModePatch(grant, option.mode, declared))}
+                  style={[
+                    styles.permRadioCard,
+                    {
+                      backgroundColor: selected ? activeBg : colors.bgRaised,
+                      borderColor: selected ? activeBorder : colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.permRadioDotOuter,
+                      {borderColor: selected ? activeBorder : colors.borderStrong},
+                    ]}
+                  >
+                    {selected ? (
+                      <View style={[styles.permRadioDotInner, {backgroundColor: activeBorder}]} />
+                    ) : null}
+                  </View>
+                  <View style={styles.permRadioCopy}>
+                    <Text
+                      style={[
+                        styles.permRadioLabel,
+                        {color: selected && isPaused ? colors.danger : colors.text},
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                    <Text style={[styles.permRadioDesc, {color: colors.textSecondary}]}>
+                      {option.description}
+                    </Text>
+                  </View>
+                </MotionPressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
+      {domains.length > 0 ? (
+        <View style={styles.permSection}>
+          <View style={[styles.permNetCard, {backgroundColor: colors.bgRaised, borderColor: colors.border}]}>
+            <View style={styles.permNetHead}>
+              <View style={styles.permNetHeadCopy}>
+                <Text style={[styles.permNetTitle, {color: colors.text}]}>公开联网（不消耗模型额度）</Text>
+                <Text style={[styles.permNetSub, {color: colors.textSecondary}]}>
+                  仅允许以下只读公开 HTTPS 接口，可随时单独停用
+                </Text>
+              </View>
+              <MotionPressable
+                accessibilityRole="switch"
+                accessibilityState={{checked: networkOn, disabled: busy}}
+                accessibilityLabel={networkOn ? '关闭公开联网' : '开启公开联网'}
+                feedback="button"
+                disabled={busy}
+                onPress={() => onUpdateGrant(buildMiniAppNetworkTogglePatch(grant, !networkOn, declared))}
+                style={[
+                  styles.permTogglePill,
+                  {
+                    backgroundColor: networkOn ? colors.brand : colors.fillControl,
+                  },
+                ]}
+              >
+                <Text style={[styles.permToggleText, {color: networkOn ? colors.onBrand : colors.textSecondary}]}>
+                  {networkOn ? '已开启' : '已关闭'}
+                </Text>
+              </MotionPressable>
+            </View>
+
+            <View style={[styles.sheetDivider, {backgroundColor: colors.border}]} />
+
+            <View style={styles.permDomainList}>
+              {domains.map(domain => {
+                const domainAllowed =
+                  networkOn &&
+                  (!(grant?.domainScopeRestricted || (grant?.allowedDomains?.length ?? 0) > 0) ||
+                    (grant?.allowedDomains ?? []).includes(domain.host));
+                const domainStatus = grant?.networkPaused
+                  ? '已暂停'
+                  : domainAllowed
+                    ? '已允许'
+                    : '待授权';
+                return (
+                  <View key={domain.host} style={styles.permDomainRow}>
+                    <View style={styles.permDomainCopy}>
+                      <Text style={[styles.permDomainHost, {color: colors.text}]} numberOfLines={1}>
+                        {domain.host}
+                      </Text>
+                      <Text style={[styles.permDomainReason, {color: colors.textSecondary}]}>
+                        {domain.reason}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.permDomainStatusPill,
+                        {
+                          backgroundColor: domainAllowed
+                            ? colors.brandWash
+                            : grant?.networkPaused
+                              ? colors.dangerWash
+                              : colors.fillControl,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.permDomainStatusText,
+                          {
+                            color: domainAllowed
+                              ? colors.brand
+                              : grant?.networkPaused
+                                ? colors.danger
+                                : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {domainStatus}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function ShelfCard({
   app,
   onOpen,
@@ -160,8 +381,11 @@ function ShelfCard({
           <Text style={[styles.shelfTitle, {color: colors.text}]} numberOfLines={1}>
             {app.name}
           </Text>
+          <View style={styles.shelfCapRow}>
+            <CapabilityPill app={app} />
+          </View>
           <Text style={[styles.shelfDesc, {color: colors.textSecondary}]} numberOfLines={2}>
-            {app.description || '纯离线本地小工具'}
+            {app.description || '本地小工具'}
           </Text>
         </View>
         <View style={styles.shelfFoot}>
@@ -246,12 +470,110 @@ export function MiniAppRunner({
   const dialog = useDialog();
   const [banner, setBanner] = useState<{text: string; showShortcutAction: boolean} | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [permsInfo, setPermsInfo] = useState<MiniAppPermissionsInfo | null>(null);
+  const [permSheetOpen, setPermSheetOpen] = useState(false);
+  const [permBusy, setPermBusy] = useState(false);
+  const [activeRequest, setActiveRequest] = useState<MiniAppPermissionRequestEvent | null>(null);
+  const activeRequestRef = useRef<MiniAppPermissionRequestEvent | null>(null);
+  const pendingRequestsRef = useRef<MiniAppPermissionRequestEvent[]>([]);
+  const settledIdsRef = useRef<Set<string>>(new Set());
+
+  const refreshPerms = useCallback(async () => {
+    try {
+      setPermsInfo(await miniApps.getPermissions(id));
+    } catch {
+      // Ignore transient read errors while runner opens.
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void refreshPerms();
+  }, [refreshPerms]);
 
   useEffect(
     () => () => {
       if (bannerTimer.current) clearTimeout(bannerTimer.current);
+      const leftover: MiniAppPermissionRequestEvent[] = [];
+      if (activeRequestRef.current) leftover.push(activeRequestRef.current);
+      if (pendingRequestsRef.current.length) leftover.push(...pendingRequestsRef.current);
+      activeRequestRef.current = null;
+      pendingRequestsRef.current = [];
+      for (const req of leftover) {
+        if (!settledIdsRef.current.has(req.requestId)) {
+          settledIdsRef.current.add(req.requestId);
+          void miniApps.resolvePermissionRequest(req.requestId, {approved: false}).catch(() => {});
+        }
+      }
     },
     [],
+  );
+
+  const settlePermissionRequest = useCallback(
+    (requestId: string, decision: MiniAppPermissionDecision) => {
+      if (settledIdsRef.current.has(requestId)) return;
+      settledIdsRef.current.add(requestId);
+      const next = pendingRequestsRef.current.shift() ?? null;
+      activeRequestRef.current = next;
+      setActiveRequest(next);
+      void miniApps
+        .resolvePermissionRequest(requestId, decision)
+        .then(res => {
+          if (res.permissions) {
+            setPermsInfo(res.permissions);
+          } else {
+            void refreshPerms();
+          }
+        })
+        .catch(() => {
+          void refreshPerms();
+        });
+    },
+    [refreshPerms],
+  );
+
+  const handlePermissionRequest = useCallback(
+    (event: {nativeEvent: MiniAppPermissionRequestEvent}) => {
+      const req = event.nativeEvent;
+      if (!req?.requestId || settledIdsRef.current.has(req.requestId)) return;
+      if (
+        activeRequestRef.current?.requestId === req.requestId ||
+        pendingRequestsRef.current.some(item => item.requestId === req.requestId)
+      ) {
+        return;
+      }
+      if (!activeRequestRef.current) {
+        activeRequestRef.current = req;
+        setActiveRequest(req);
+      } else {
+        pendingRequestsRef.current.push(req);
+      }
+    },
+    [],
+  );
+
+  const handleUpdateRunnerGrant = useCallback(
+    (nextGrant: MiniAppPermissionGrant) => {
+      setPermBusy(true);
+      void miniApps
+        .setPermissions(id, nextGrant)
+        .then(updated => setPermsInfo(updated))
+        .catch(e => dialog('权限管理', String(e)))
+        .finally(() => setPermBusy(false));
+    },
+    [id, dialog],
+  );
+
+  const activePromptModel = useMemo(
+    () =>
+      activeRequest
+        ? buildMiniAppPermissionPromptModel(
+            activeRequest,
+            title,
+            permsInfo?.permissionGrant,
+            permsInfo?.declaredPermissions,
+          )
+        : null,
+    [activeRequest, title, permsInfo],
   );
 
   const flashBanner = useCallback((text: string, showShortcutAction = false) => {
@@ -332,6 +654,41 @@ export function MiniAppRunner({
         title={title}
         right={
           <View style={styles.runnerRight}>
+            {permsInfo && permsInfo.capabilityTier !== 'offline' ? (
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityLabel="权限管理"
+                feedback="button"
+                onPress={() => {
+                  void refreshPerms();
+                  setPermSheetOpen(true);
+                }}
+                style={[
+                  styles.runnerPill,
+                  {
+                    backgroundColor:
+                      formatMiniAppCapabilityBadge(permsInfo).tone === 'paused'
+                        ? colors.dangerWash
+                        : colors.fillControl,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.runnerPillText,
+                    {
+                      color:
+                        formatMiniAppCapabilityBadge(permsInfo).tone === 'paused'
+                          ? colors.danger
+                          : colors.text,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  权限
+                </Text>
+              </MotionPressable>
+            ) : null}
             <MotionPressable
               accessibilityRole="button"
               accessibilityLabel="继续改"
@@ -375,7 +732,180 @@ export function MiniAppRunner({
           ) : null}
         </View>
       ) : null}
-      <Runner page={page} style={{flex: 1}} />
+      <Runner
+        page={page}
+        permissionPromptEnabled
+        onPermissionRequest={handlePermissionRequest}
+        style={{flex: 1}}
+      />
+
+      {/* 运行页顶栏权限设置抽屉（仅非纯离线小工具） */}
+      <MotionModal
+        visible={permSheetOpen && permsInfo !== null && permsInfo.capabilityTier !== 'offline'}
+        transparent
+        sheet
+        statusBarTranslucent
+        onRequestClose={() => setPermSheetOpen(false)}
+      >
+        <View style={styles.sheetRoot}>
+          <SheetScrim color={colors.scrim} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭权限设置"
+            onPress={() => setPermSheetOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          {permsInfo ? (
+            <SheetPanel
+              style={[
+                styles.sheetPanel,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  paddingBottom: bottom + 18,
+                },
+              ]}
+            >
+              <View style={styles.sheetHandleWrap}>
+                <View style={[styles.sheetHandle, {backgroundColor: colors.borderStrong}]} />
+              </View>
+              <View style={styles.sheetHeader}>
+                <View style={styles.sheetHeaderCopy}>
+                  <Text style={[styles.sheetTitle, {color: colors.text}]} numberOfLines={1}>
+                    {title} · 权限管理
+                  </Text>
+                  <View style={styles.runnerPermHeaderRow}>
+                    <CapabilityPill app={permsInfo} />
+                  </View>
+                </View>
+                <MotionPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭"
+                  feedback="icon"
+                  onPress={() => setPermSheetOpen(false)}
+                  style={[styles.sheetCloseBtn, {backgroundColor: colors.fillControl}]}
+                >
+                  <Text style={[styles.sheetCloseGlyph, {color: colors.textSecondary}]}>✕</Text>
+                </MotionPressable>
+              </View>
+              <SheetContentScrollView style={styles.permScroll} contentContainerStyle={styles.permScrollContent}>
+                <MiniAppPermissionsEditor
+                  info={permsInfo}
+                  busy={permBusy}
+                  onUpdateGrant={handleUpdateRunnerGrant}
+                />
+              </SheetContentScrollView>
+            </SheetPanel>
+          ) : null}
+        </View>
+      </MotionModal>
+
+      {/* 运行页实时人话授权弹窗 */}
+      <MotionModal
+        visible={activeRequest !== null && activePromptModel !== null}
+        transparent
+        sheet
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (activeRequest) {
+            settlePermissionRequest(activeRequest.requestId, {approved: false});
+          }
+        }}
+      >
+        <View style={styles.sheetRoot}>
+          <SheetScrim color={colors.scrim} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="拒绝并关闭授权弹窗"
+            onPress={() => {
+              if (activeRequest) {
+                settlePermissionRequest(activeRequest.requestId, {approved: false});
+              }
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+          {activeRequest && activePromptModel ? (
+            <SheetPanel
+              style={[
+                styles.sheetPanel,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  paddingBottom: bottom + 20,
+                },
+              ]}
+            >
+              <View style={styles.sheetHandleWrap}>
+                <View style={[styles.sheetHandle, {backgroundColor: colors.borderStrong}]} />
+              </View>
+              <View style={styles.promptBody}>
+                <View style={styles.promptBadgeRow}>
+                  <View style={[styles.capPill, {backgroundColor: colors.brandWash}]}>
+                    <Text style={[styles.capPillText, {color: colors.brand}]}>
+                      {activePromptModel.badgeLabel}
+                    </Text>
+                  </View>
+                  {activePromptModel.visionNotice ? (
+                    <View style={[styles.visionChip, {backgroundColor: colors.fillControl}]}>
+                      <Text style={[styles.visionChipText, {color: colors.text}]}>含照片识图</Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <Text style={[styles.promptTitle, {color: colors.text}]}>{activePromptModel.title}</Text>
+
+                <View style={[styles.promptInfoCard, {backgroundColor: colors.bgRaised, borderColor: colors.border}]}>
+                  <Text style={[styles.promptInfoLabel, {color: colors.textSecondary}]}>使用目的</Text>
+                  <Text style={[styles.promptInfoValue, {color: colors.text}]}>{activePromptModel.purpose}</Text>
+                  {activePromptModel.host ? (
+                    <Text style={[styles.promptHostText, {color: colors.brand}]}>
+                      只读公开域名：{activePromptModel.host}
+                    </Text>
+                  ) : null}
+                  {activePromptModel.visionNotice ? (
+                    <Text style={[styles.promptVisionText, {color: colors.brand}]}>
+                      {activePromptModel.visionNotice}
+                    </Text>
+                  ) : null}
+                </View>
+
+                <Text style={[styles.promptTransparency, {color: colors.textSecondary}]}>
+                  {activePromptModel.transparencyNotice}
+                </Text>
+
+                <View style={styles.promptActions}>
+                  {activePromptModel.actions.map(act => {
+                    const bg =
+                      act.tone === 'primary'
+                        ? colors.brand
+                        : act.tone === 'danger'
+                          ? colors.dangerWash
+                          : colors.fillControl;
+                    const ink =
+                      act.tone === 'primary'
+                        ? colors.onBrand
+                        : act.tone === 'danger'
+                          ? colors.danger
+                          : colors.text;
+                    return (
+                      <MotionPressable
+                        key={act.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={act.label}
+                        feedback="button"
+                        onPress={() => settlePermissionRequest(activeRequest.requestId, act.decision)}
+                        style={[styles.promptActionBtn, {backgroundColor: bg}]}
+                      >
+                        <Text style={[styles.promptActionText, {color: ink}]}>{act.label}</Text>
+                      </MotionPressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </SheetPanel>
+          ) : null}
+        </View>
+      </MotionModal>
     </View>
   );
 }
@@ -397,8 +927,10 @@ export function MiniAppsScreen({
   const [notice, setNotice] = useState(() => formatMissingShortcutNotice(missingShortcutId));
   const [noticeShortcutAction, setNoticeShortcutAction] = useState(false);
   const [menuApp, setMenuApp] = useState<MiniAppSummary | null>(null);
-  const [sheetMode, setSheetMode] = useState<'actions' | 'data'>('actions');
+  const [sheetMode, setSheetMode] = useState<'actions' | 'data' | 'permissions'>('actions');
   const [currentData, setCurrentData] = useState<MiniAppData | null>(null);
+  const [currentPerms, setCurrentPerms] = useState<MiniAppPermissionsInfo | null>(null);
+  const [permBusy, setPermBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     setApps(await miniApps.list());
@@ -429,12 +961,14 @@ export function MiniAppsScreen({
     setMenuApp(null);
     setSheetMode('actions');
     setCurrentData(null);
+    setCurrentPerms(null);
   }, []);
 
   const openMenu = useCallback((app: MiniAppSummary) => {
     setMenuApp(app);
     setSheetMode('actions');
     setCurrentData(null);
+    setCurrentPerms(null);
   }, []);
 
   const openRunner = useCallback(
@@ -517,6 +1051,42 @@ export function MiniAppsScreen({
       });
     },
     [run],
+  );
+
+  const openPermissionsView = useCallback(
+    (app: MiniAppSummary) => {
+      run(async () => {
+        const info = await miniApps.getPermissions(app.id);
+        setCurrentPerms(info);
+        setSheetMode('permissions');
+      });
+    },
+    [run],
+  );
+
+  const updateMenuAppGrant = useCallback(
+    (app: MiniAppSummary, nextGrant: MiniAppPermissionGrant) => {
+      setPermBusy(true);
+      void miniApps
+        .setPermissions(app.id, nextGrant)
+        .then(async updated => {
+          setCurrentPerms(updated);
+          setMenuApp(prev =>
+            prev && prev.id === app.id
+              ? {
+                  ...prev,
+                  capabilityTier: updated.capabilityTier,
+                  declaredPermissions: updated.declaredPermissions,
+                  permissionGrant: updated.permissionGrant,
+                }
+              : prev,
+          );
+          await refresh();
+        })
+        .catch(e => dialog('权限管理', String(e)))
+        .finally(() => setPermBusy(false));
+    },
+    [dialog, refresh],
   );
 
   const exportApp = useCallback(
@@ -613,7 +1183,7 @@ export function MiniAppsScreen({
           <View style={styles.studioHead}>
             <Text style={[styles.studioTitle, {color: colors.text}]}>一句话造个小工具</Text>
             <View style={[styles.studioTag, {backgroundColor: colors.brandWash}]}>
-              <Text style={[styles.studioTagText, {color: colors.brand}]}>纯离线 · 本地存储</Text>
+              <Text style={[styles.studioTagText, {color: colors.brand}]}>本地优先 · 权限可控</Text>
             </View>
           </View>
 
@@ -683,7 +1253,7 @@ export function MiniAppsScreen({
             <View style={[styles.emptyIcon, {backgroundColor: colors.brandWash}]}>
               <Text style={[styles.emptyGlyph, {color: colors.brand}]}>✦</Text>
             </View>
-            <Text style={[styles.emptyTitle, {color: colors.text}]}>还没有离线小工具</Text>
+            <Text style={[styles.emptyTitle, {color: colors.text}]}>还没有我的小工具</Text>
             <Text style={[styles.emptyBody, {color: colors.textSecondary}]}>
               点上方灵感胶囊或输入一句话，流云即刻为你打造专属小应用；也可导入已有定义包。
             </Text>
@@ -696,7 +1266,7 @@ export function MiniAppsScreen({
             <View style={styles.shelfSectionHead}>
               <Text style={[styles.shelfSectionTitle, {color: colors.textSecondary}]}>我的私人 App</Text>
               <Text style={[styles.shelfSectionCount, {color: colors.textTertiary}]}>
-                {apps.length} 个离线应用
+                {apps.length} 个本地应用
               </Text>
             </View>
             <View style={styles.shelfGrid}>
@@ -782,7 +1352,7 @@ export function MiniAppsScreen({
                   <SheetRow
                     glyph="▶"
                     label="打开小工具"
-                    hint="全屏离线运行"
+                    hint={hasMiniAppPermissionsMenu(menuApp) ? '全屏打开小工具' : '全屏离线运行'}
                     tone="primary"
                     onPress={() => openRunner(menuApp)}
                   />
@@ -798,6 +1368,14 @@ export function MiniAppsScreen({
                     hint="回对话原地更新，完整保留本地数据"
                     onPress={() => editApp(menuApp)}
                   />
+                  {hasMiniAppPermissionsMenu(menuApp) ? (
+                    <SheetRow
+                      glyph="⚙"
+                      label="权限管理"
+                      hint={formatMiniAppPermissionSummary(menuApp)}
+                      onPress={() => openPermissionsView(menuApp)}
+                    />
+                  ) : null}
                   <SheetRow
                     glyph="▤"
                     label="查看数据"
@@ -807,7 +1385,7 @@ export function MiniAppsScreen({
                   <SheetRow
                     glyph="↗"
                     label="导出定义包"
-                    hint="导出 .rurea-mini.json（不含隐私数据）"
+                    hint="导出 .rurea-mini.json（不含隐私数据与本机授权）"
                     onPress={() => exportApp(menuApp)}
                   />
                   <View style={[styles.sheetDivider, {backgroundColor: colors.border}]} />
@@ -825,6 +1403,30 @@ export function MiniAppsScreen({
                     tone="danger"
                     onPress={() => change(menuApp, 'delete')}
                   />
+                </View>
+              ) : sheetMode === 'permissions' ? (
+                <View style={styles.dataSheetBody}>
+                  <View style={styles.dataSheetBar}>
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityLabel="返回操作菜单"
+                      feedback="button"
+                      onPress={() => setSheetMode('actions')}
+                      style={[styles.dataBackBtn, {backgroundColor: colors.fillControl}]}
+                    >
+                      <Text style={[styles.dataBackText, {color: colors.text}]}>‹ 返回</Text>
+                    </MotionPressable>
+                    {currentPerms ? <CapabilityPill app={currentPerms} /> : null}
+                  </View>
+                  <SheetContentScrollView style={styles.permScroll} contentContainerStyle={styles.permScrollContent}>
+                    {currentPerms ? (
+                      <MiniAppPermissionsEditor
+                        info={currentPerms}
+                        busy={permBusy}
+                        onUpdateGrant={nextGrant => updateMenuAppGrant(menuApp, nextGrant)}
+                      />
+                    ) : null}
+                  </SheetContentScrollView>
                 </View>
               ) : (
                 <View style={styles.dataSheetBody}>
@@ -1039,6 +1641,15 @@ const styles = StyleSheet.create({
   },
   moreGlyph: {fontSize: 17, fontWeight: '700', letterSpacing: 1},
   shelfBody: {marginTop: 10, gap: 4},
+  shelfCapRow: {flexDirection: 'row', alignItems: 'center', marginTop: 1, marginBottom: 1},
+  capPill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  capPillText: {fontSize: 10, fontWeight: '700', letterSpacing: 0.1},
   shelfTitle: {fontSize: 15, fontWeight: '700'},
   shelfDesc: {fontSize: 12, lineHeight: 17},
   shelfFoot: {
@@ -1177,6 +1788,114 @@ const styles = StyleSheet.create({
   dataTime: {fontSize: 11, fontVariant: ['tabular-nums']},
   dataRow: {fontSize: 12, lineHeight: 18, fontFamily: 'monospace'},
   dataEmpty: {fontSize: 13, textAlign: 'center', paddingVertical: 28},
+
+  // Permission editor & runtime consent modal
+  runnerPermHeaderRow: {flexDirection: 'row', alignItems: 'center', marginTop: 4},
+  permScroll: {maxHeight: 420},
+  permScrollContent: {paddingBottom: 10},
+  permBody: {gap: 14},
+  permSection: {gap: 10},
+  permExplainBox: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 13,
+    gap: 6,
+  },
+  permExplainHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  permExplainTitle: {fontSize: 13, fontWeight: '700'},
+  permExplainText: {fontSize: 12, lineHeight: 18},
+  permReasonText: {fontSize: 12, fontWeight: '600', lineHeight: 18},
+  visionChip: {paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999},
+  visionChipText: {fontSize: 11, fontWeight: '600'},
+  permRadioList: {gap: 8},
+  permRadioCard: {
+    minHeight: 54,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  permRadioDotOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permRadioDotInner: {width: 9, height: 9, borderRadius: 999},
+  permRadioCopy: {flex: 1, minWidth: 0, gap: 2},
+  permRadioLabel: {fontSize: 14, fontWeight: '600'},
+  permRadioDesc: {fontSize: 12, lineHeight: 17},
+  permNetCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 13,
+    gap: 8,
+  },
+  permNetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  permNetHeadCopy: {flex: 1, minWidth: 0, gap: 2},
+  permNetTitle: {fontSize: 14, fontWeight: '700'},
+  permNetSub: {fontSize: 12, lineHeight: 17},
+  permTogglePill: {
+    minHeight: 40,
+    minWidth: 68,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permToggleText: {fontSize: 12, fontWeight: '700'},
+  permDomainList: {gap: 10},
+  permDomainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  permDomainCopy: {flex: 1, minWidth: 0, gap: 2},
+  permDomainHost: {fontSize: 12, fontWeight: '600', fontFamily: 'monospace'},
+  permDomainReason: {fontSize: 12, lineHeight: 17},
+  permDomainStatusPill: {paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999},
+  permDomainStatusText: {fontSize: 11, fontWeight: '600'},
+
+  promptBody: {gap: 12, paddingTop: 4},
+  promptBadgeRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  promptTitle: {fontSize: 18, fontWeight: '700', lineHeight: 24},
+  promptInfoCard: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 13,
+    gap: 5,
+  },
+  promptInfoLabel: {fontSize: 11, fontWeight: '600'},
+  promptInfoValue: {fontSize: 14, fontWeight: '600', lineHeight: 20},
+  promptHostText: {fontSize: 12, fontWeight: '600', fontFamily: 'monospace', marginTop: 2},
+  promptVisionText: {fontSize: 12, fontWeight: '600', marginTop: 2},
+  promptTransparency: {fontSize: 12, lineHeight: 18},
+  promptActions: {gap: 8, marginTop: 4},
+  promptActionBtn: {
+    minHeight: 46,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promptActionText: {fontSize: 14, fontWeight: '600'},
 
   // Backward-compatible MiniAppCard styles
   legacyCard: {borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, padding: 16, gap: 12},
