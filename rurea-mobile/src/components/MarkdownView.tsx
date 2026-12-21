@@ -49,7 +49,32 @@ function normalizeReplyFences(text: string) {
   });
 }
 
-export function MarkdownView({
+type ParsedBlock =
+  | (Extract<Block, { kind: 'heading' | 'paragraph' | 'quote' }> & { inlines: Inline[] })
+  | (Extract<Block, { kind: 'list' }> & { itemInlines: Inline[][] })
+  | Extract<Block, { kind: 'code' | 'hr' | 'table' }>;
+
+const styleCache = new WeakMap<object, Map<string, ReturnType<typeof makeStyles>>>();
+
+function getCachedStyles(tv: ReturnType<typeof useTheme>, reading: boolean, reply: boolean) {
+  let byVariant = styleCache.get(tv as object);
+  if (!byVariant) {
+    byVariant = new Map();
+    styleCache.set(tv as object, byVariant);
+  }
+  const key = `${reading ? 1 : 0}:${reply ? 1 : 0}`;
+  let cached = byVariant.get(key);
+  if (!cached) {
+    cached = makeStyles(tv, reading, reply);
+    byVariant.set(key, cached);
+  }
+  return cached;
+}
+
+const wrapMemo = <T,>(c: T): T =>
+  typeof React.memo === 'function' ? (React.memo(c as never) as unknown as T) : c;
+
+export const MarkdownView = wrapMemo(function MarkdownView({
   text,
   /** 嵌在卡片里时传 false，避免双重内边距 */
   inset = true,
@@ -65,8 +90,19 @@ export function MarkdownView({
   onLongPress?: () => void;
 }) {
   const tv = useTheme();
-  const styles = useMemo(() => makeStyles(tv, reading, reply), [tv, reading, reply]);
-  const blocks = useMemo(() => parseMarkdown(reply ? normalizeReplyFences(text) : text), [text, reply]);
+  const styles = useMemo(() => getCachedStyles(tv, reading, reply), [tv, reading, reply]);
+  const blocks = useMemo<ParsedBlock[]>(() => {
+    const raw = parseMarkdown(reply ? normalizeReplyFences(text) : text);
+    return raw.map((b): ParsedBlock => {
+      if (b.kind === 'heading' || b.kind === 'paragraph' || b.kind === 'quote') {
+        return { ...b, inlines: parseInline(b.text) };
+      }
+      if (b.kind === 'list') {
+        return { ...b, itemInlines: b.items.map((it) => parseInline(it)) };
+      }
+      return b;
+    });
+  }, [text, reply]);
 
   /*
     长按菜单挂在**非代码块**外层的 Pressable 上，而不是包住整个 MarkdownView：
@@ -91,7 +127,7 @@ export function MarkdownView({
       })}
     </View>
   );
-}
+});
 
 /**
  * 正文文本的公共属性（目前为空：长按由外层 Pressable 承担）。
@@ -105,12 +141,12 @@ function bodyTextProps(_onLongPress?: () => void) {
   return { selectable: true as const };
 }
 
-function BlockView({
+const BlockView = wrapMemo(function BlockView({
   block,
   styles,
   reply,
 }: {
-  block: Block;
+  block: ParsedBlock;
   styles: ReturnType<typeof makeStyles>;
   reply: boolean;
 }) {
@@ -129,14 +165,14 @@ function BlockView({
           style={[styles.heading, size]}
           {...textProps}
         >
-          {inlineText(parseInline(block.text), styles)}
+          {inlineText(block.inlines, styles)}
         </Text>
       );
     }
     case 'paragraph':
       return (
         <Text style={styles.body} {...textProps}>
-          {inlineText(parseInline(block.text), styles)}
+          {inlineText(block.inlines, styles)}
         </Text>
       );
     case 'code':
@@ -158,11 +194,11 @@ function BlockView({
     case 'list':
       return (
         <View style={styles.list}>
-          {block.items.map((it, i) => (
+          {block.itemInlines.map((inlines, i) => (
             <View key={i} style={styles.listRow}>
               <Text style={styles.bullet}>{block.ordered ? `${i + 1}.` : '•'}</Text>
               <Text style={styles.listText} {...textProps}>
-                {inlineText(parseInline(it), styles)}
+                {inlineText(inlines, styles)}
               </Text>
             </View>
           ))}
@@ -172,7 +208,7 @@ function BlockView({
       return (
         <View style={styles.quote}>
           <Text style={styles.quoteText} {...textProps}>
-            {inlineText(parseInline(block.text), styles)}
+            {inlineText(block.inlines, styles)}
           </Text>
         </View>
       );
@@ -202,7 +238,7 @@ function BlockView({
     default:
       return null;
   }
-}
+});
 
 /** 把行内片段拼成一组 <Text> */
 function inlineText(

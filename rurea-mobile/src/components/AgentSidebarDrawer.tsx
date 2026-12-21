@@ -15,6 +15,7 @@ import {
   Easing,
   Keyboard,
   PanResponder,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,6 +40,14 @@ import {
   isSidebarOpenGesture,
   shouldSettleSidebarOpen,
   shouldYieldSidebarOpenToChild,
+  SIDEBAR_CLOSE_DX_MIN,
+  SIDEBAR_CLOSE_KEEP_THRESHOLD,
+  SIDEBAR_EDGE_PRIORITY_MAX,
+  SIDEBAR_FLING_VELOCITY,
+  SIDEBAR_OPEN_DX_MIN,
+  SIDEBAR_OPEN_THRESHOLD,
+  SIDEBAR_RIGHT_EDGE_GUARD,
+  SIDEBAR_SYSTEM_EDGE_GUARD,
   sidebarDragProgress,
   sidebarWidthForScreen,
 } from '../core/gesturePhysics';
@@ -48,12 +57,76 @@ import { MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
 
+type ReanimatedModule = typeof import('react-native-reanimated');
+type GestureHandlerModule = typeof import('react-native-gesture-handler');
+type WorkletsModule = typeof import('react-native-worklets');
+
+interface UiScalar {
+  value: number;
+}
+
+function loadReanimated(): ReanimatedModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('react-native-reanimated') as Partial<ReanimatedModule> | null;
+    return typeof mod?.useSharedValue === 'function' &&
+      typeof mod?.useAnimatedStyle === 'function' &&
+      typeof mod?.withSpring === 'function' &&
+      typeof mod?.withTiming === 'function' &&
+      typeof mod?.cancelAnimation === 'function' &&
+      Boolean(mod?.default?.View)
+      ? (mod as ReanimatedModule)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadGestureHandler(): GestureHandlerModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('react-native-gesture-handler') as Partial<GestureHandlerModule> | null;
+    return typeof mod?.Gesture?.Pan === 'function' && Boolean(mod?.GestureDetector)
+      ? (mod as GestureHandlerModule)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadWorklets(): WorkletsModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('react-native-worklets') as Partial<WorkletsModule> | null;
+    return typeof mod?.scheduleOnRN === 'function' ? (mod as WorkletsModule) : null;
+  } catch {
+    return null;
+  }
+}
+
+const REANIMATED = loadReanimated();
+const RNGH = loadGestureHandler();
+const WORKLETS = loadWorklets();
+const UI_THREAD_SIDEBAR = Boolean(REANIMATED && RNGH);
+
+const uiCancelAnimation = REANIMATED?.cancelAnimation;
+const uiWithSpring = REANIMATED?.withSpring;
+const uiWithTiming = REANIMATED?.withTiming;
+const uiScheduleOnRN = WORKLETS?.scheduleOnRN;
+const uiRunOnJS = REANIMATED?.runOnJS;
+const ReanimatedView: any = REANIMATED?.default?.View ?? null;
+const GestureDetectorComp: any = RNGH?.GestureDetector ?? null;
+
 export interface SidebarGestureController {
   progress: Animated.Value;
+  uiProgress?: UiScalar;
   drawerWidth: number;
   interactive: boolean;
   openPanHandlers: ReturnType<typeof PanResponder.create>['panHandlers'];
   closePanHandlers: ReturnType<typeof PanResponder.create>['panHandlers'];
+  openGesture?: unknown;
+  closeGesture?: unknown;
+  markChildYield?: () => void;
 }
 
 export function useSidebarGesture({
@@ -76,6 +149,25 @@ export function useSidebarGesture({
   const reduceMotion = useMotionPreference();
   const drawerWidth = useMemo(() => sidebarWidthForScreen(screenWidth), [screenWidth]);
   const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const uiProgress: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(open ? 1 : 0) : undefined;
+  const uiOrigin: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(open ? 1 : 0) : undefined;
+  const uiOpenFlag: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(open ? 1 : 0) : undefined;
+  const uiEnabledFlag: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(enabled ? 1 : 0) : undefined;
+  const uiScreenW: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(screenWidth) : undefined;
+  const uiDrawerW: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(drawerWidth) : undefined;
+  const uiReducedFlag: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(reduceMotion ? 1 : 0) : undefined;
+  const uiYieldChild: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(0) : undefined;
+  const uiTouchStartX: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(0) : undefined;
+  const uiTouchStartY: UiScalar | undefined = UI_THREAD_SIDEBAR ? REANIMATED!.useSharedValue(0) : undefined;
+
+  if (UI_THREAD_SIDEBAR) {
+    uiOpenFlag!.value = open ? 1 : 0;
+    uiEnabledFlag!.value = enabled ? 1 : 0;
+    uiScreenW!.value = screenWidth;
+    uiDrawerW!.value = drawerWidth;
+    uiReducedFlag!.value = reduceMotion ? 1 : 0;
+  }
+
   const [dragging, setDragging] = useState(false);
   const [animating, setAnimating] = useState(false);
 
@@ -136,6 +228,7 @@ export function useSidebarGesture({
       // JS 侧 _value 停留在 1 导致二次打开瞬间弹出无动画。
       if (targetOpen && !fromDrag && !wasRunning && lastProgressRef.current <= 0.01) {
         progress.setValue(0);
+        if (uiProgress) uiProgress.value = 0;
       }
 
       lastProgressRef.current = target;
@@ -150,6 +243,10 @@ export function useSidebarGesture({
       if (!targetOpen && !enabledRef.current) {
         runningRef.current = null;
         progress.setValue(0);
+        if (uiProgress) {
+          uiCancelAnimation?.(uiProgress as never);
+          uiProgress.value = 0;
+        }
         setAnimating(false);
         return;
       }
@@ -163,12 +260,42 @@ export function useSidebarGesture({
         // 无论正常完成还是中断，都在卸载交互层前将 JS/原生驱动值同步到精确终点，
         // 杜绝卸载后再挂载时读到旧值 1。
         progress.setValue(target);
+        if (uiProgress) uiProgress.value = target;
         lastProgressRef.current = target;
         setAnimating(false);
       };
 
       const guardMs = reduceRef.current ? MOTION.reducedFade + 120 : 480;
       settleGuardRef.current = setTimeout(() => finish(), guardMs);
+
+      if (UI_THREAD_SIDEBAR && uiProgress) {
+        uiCancelAnimation?.(uiProgress as never);
+        const schedule = uiScheduleOnRN;
+        const runOnJS = uiRunOnJS;
+        if (reduceRef.current) {
+          uiProgress.value = uiWithTiming!(
+            target,
+            { duration: MOTION.reducedFade, easing: REANIMATED!.Easing.out(REANIMATED!.Easing.quad) },
+            () => {
+              'worklet';
+              if (schedule) schedule(finish);
+              else if (runOnJS) runOnJS(finish)();
+            },
+          ) as unknown as number;
+          return;
+        }
+        const velocity = clamp((vx * 1000) / Math.max(drawerWidthRef.current, 1), -10, 10);
+        uiProgress.value = uiWithSpring!(
+          target,
+          { velocity, stiffness: 320, damping: 34, mass: 0.9, overshootClamping: true },
+          () => {
+            'worklet';
+            if (schedule) schedule(finish);
+            else if (runOnJS) runOnJS(finish)();
+          },
+        ) as unknown as number;
+        return;
+      }
 
       if (reduceRef.current) {
         const anim = Animated.timing(progress, {
@@ -222,9 +349,13 @@ export function useSidebarGesture({
     lastProgressRef.current = 0;
     prevOpenRef.current = false;
     progress.setValue(0);
+    if (uiProgress) {
+      uiCancelAnimation?.(uiProgress as never);
+      uiProgress.value = 0;
+    }
     setDragging(false);
     setAnimating(false);
-  }, [clearSettleGuard, enabled, open, progress]);
+  }, [clearSettleGuard, enabled, open, progress, uiProgress]);
 
   useEffect(() => {
     if (!open) return;
@@ -273,9 +404,237 @@ export function useSidebarGesture({
     setDragging(true);
   }, [clearSettleGuard, moveDrag, progress]);
 
+  const markChildYield = useCallback(() => {
+    if (yieldRef.current) yieldRef.current.current = true;
+    if (uiYieldChild) uiYieldChild.value = 1;
+  }, [uiYieldChild]);
+
+  const handleUiOpenDragStart = useCallback(() => {
+    settleTokenRef.current += 1;
+    clearSettleGuard();
+    dragActiveRef.current = true;
+    setDragging(true);
+    dismissKeyboardSafely();
+    onDragBeginRef.current?.();
+  }, [clearSettleGuard, dismissKeyboardSafely]);
+
+  const handleUiCloseDragStart = useCallback(() => {
+    settleTokenRef.current += 1;
+    clearSettleGuard();
+    dragActiveRef.current = true;
+    setDragging(true);
+  }, [clearSettleGuard]);
+
+  const handleUiDragSettle = useCallback(
+    (targetOpen: boolean, vxPxMs: number, isOpenGesture: boolean, canceled: boolean) => {
+      if (!dragActiveRef.current) return;
+      dragActiveRef.current = false;
+      setDragging(false);
+      if (!canceled) {
+        if (isOpenGesture && targetOpen) haptic('tick');
+        if (!isOpenGesture && !targetOpen) haptic('tick');
+      }
+      prevOpenRef.current = targetOpen;
+      runSettle(targetOpen, vxPxMs, !canceled || isOpenGesture, true);
+    },
+    [runSettle],
+  );
+
+  const openGesture = useMemo(() => {
+    if (!UI_THREAD_SIDEBAR || !uiProgress || !uiOrigin || !uiOpenFlag || !uiEnabledFlag || !uiScreenW || !uiDrawerW || !uiYieldChild || !uiTouchStartX || !uiTouchStartY) {
+      return undefined;
+    }
+    const cancelAnim = uiCancelAnimation;
+    const schedule = uiScheduleOnRN;
+    const runOnJS = uiRunOnJS;
+    const edgeGuard = SIDEBAR_SYSTEM_EDGE_GUARD;
+    const rightGuard = SIDEBAR_RIGHT_EDGE_GUARD;
+    const edgePriorityMax = SIDEBAR_EDGE_PRIORITY_MAX;
+    const openDxMin = SIDEBAR_OPEN_DX_MIN;
+    const flingVel = SIDEBAR_FLING_VELOCITY;
+    const openThreshold = SIDEBAR_OPEN_THRESHOLD;
+
+    return RNGH!.Gesture.Pan()
+      .manualActivation(true)
+      .onTouchesDown((e, manager) => {
+        'worklet';
+        uiYieldChild.value = 0;
+        if (!uiEnabledFlag.value || uiOpenFlag.value || e.numberOfTouches !== 1) {
+          manager.fail();
+          return;
+        }
+        const t = e.allTouches[0];
+        if (!t) {
+          manager.fail();
+          return;
+        }
+        const sx = t.absoluteX;
+        const sw = uiScreenW.value;
+        if (sx < edgeGuard || (sw > edgeGuard + rightGuard && sx > sw - rightGuard)) {
+          manager.fail();
+          return;
+        }
+        uiTouchStartX.value = sx;
+        uiTouchStartY.value = t.absoluteY;
+      })
+      .onTouchesMove((e, manager) => {
+        'worklet';
+        if (!uiEnabledFlag.value || uiOpenFlag.value) {
+          manager.fail();
+          return;
+        }
+        const t = e.allTouches[0];
+        if (!t) return;
+        const dx = t.absoluteX - uiTouchStartX.value;
+        const dy = t.absoluteY - uiTouchStartY.value;
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx) * 0.75) {
+          manager.fail();
+          return;
+        }
+        if (dx < -10) {
+          manager.fail();
+          return;
+        }
+        if (dx >= openDxMin && dx > Math.abs(dy) * 1.5) {
+          if (uiYieldChild.value && uiTouchStartX.value > edgePriorityMax) {
+            manager.fail();
+            return;
+          }
+          manager.activate();
+        }
+      })
+      .onStart(() => {
+        'worklet';
+        if (cancelAnim) cancelAnim(uiProgress as never);
+        uiOrigin.value = uiProgress.value;
+        if (schedule) schedule(handleUiOpenDragStart);
+        else if (runOnJS) runOnJS(handleUiOpenDragStart)();
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const dw = uiDrawerW.value > 0 ? uiDrawerW.value : 304;
+        const next = Math.max(0, Math.min(1, uiOrigin.value + e.translationX / dw));
+        uiProgress.value = next;
+      })
+      .onEnd((e) => {
+        'worklet';
+        const vxPxMs = e.velocityX / 1000;
+        const p = uiProgress.value;
+        const willOpen = vxPxMs >= flingVel ? true : vxPxMs <= -flingVel ? false : p >= openThreshold;
+        if (schedule) schedule(handleUiDragSettle, willOpen, vxPxMs, true, false);
+        else if (runOnJS) runOnJS(handleUiDragSettle)(willOpen, vxPxMs, true, false);
+      })
+      .onFinalize((_e, success) => {
+        'worklet';
+        if (!success) {
+          if (schedule) schedule(handleUiDragSettle, false, 0, true, true);
+          else if (runOnJS) runOnJS(handleUiDragSettle)(false, 0, true, true);
+        }
+      });
+  }, [
+    handleUiDragSettle,
+    handleUiOpenDragStart,
+    uiDrawerW,
+    uiEnabledFlag,
+    uiOpenFlag,
+    uiOrigin,
+    uiProgress,
+    uiScreenW,
+    uiTouchStartX,
+    uiTouchStartY,
+    uiYieldChild,
+  ]);
+
+  const closeGesture = useMemo(() => {
+    if (!UI_THREAD_SIDEBAR || !uiProgress || !uiOrigin || !uiOpenFlag || !uiDrawerW || !uiTouchStartX || !uiTouchStartY) {
+      return undefined;
+    }
+    const cancelAnim = uiCancelAnimation;
+    const schedule = uiScheduleOnRN;
+    const runOnJS = uiRunOnJS;
+    const closeDxMin = SIDEBAR_CLOSE_DX_MIN;
+    const flingVel = SIDEBAR_FLING_VELOCITY;
+    const keepThreshold = SIDEBAR_CLOSE_KEEP_THRESHOLD;
+
+    return RNGH!.Gesture.Pan()
+      .manualActivation(true)
+      .onTouchesDown((e, manager) => {
+        'worklet';
+        if (!uiOpenFlag.value || e.numberOfTouches !== 1) {
+          manager.fail();
+          return;
+        }
+        const t = e.allTouches[0];
+        if (!t) {
+          manager.fail();
+          return;
+        }
+        uiTouchStartX.value = t.absoluteX;
+        uiTouchStartY.value = t.absoluteY;
+      })
+      .onTouchesMove((e, manager) => {
+        'worklet';
+        if (!uiOpenFlag.value) {
+          manager.fail();
+          return;
+        }
+        const t = e.allTouches[0];
+        if (!t) return;
+        const dx = t.absoluteX - uiTouchStartX.value;
+        const dy = t.absoluteY - uiTouchStartY.value;
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx) * 0.8) {
+          manager.fail();
+          return;
+        }
+        if (dx <= -closeDxMin && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          manager.activate();
+        }
+      })
+      .onStart(() => {
+        'worklet';
+        if (cancelAnim) cancelAnim(uiProgress as never);
+        uiOrigin.value = uiProgress.value;
+        if (schedule) schedule(handleUiCloseDragStart);
+        else if (runOnJS) runOnJS(handleUiCloseDragStart)();
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const dw = uiDrawerW.value > 0 ? uiDrawerW.value : 304;
+        const next = Math.max(0, Math.min(1, uiOrigin.value + e.translationX / dw));
+        uiProgress.value = next;
+      })
+      .onEnd((e) => {
+        'worklet';
+        const vxPxMs = e.velocityX / 1000;
+        const p = uiProgress.value;
+        const keepOpen = vxPxMs >= flingVel ? true : vxPxMs <= -flingVel ? false : p > keepThreshold;
+        if (schedule) schedule(handleUiDragSettle, keepOpen, vxPxMs, false, false);
+        else if (runOnJS) runOnJS(handleUiDragSettle)(keepOpen, vxPxMs, false, false);
+      })
+      .onFinalize((_e, success) => {
+        'worklet';
+        if (!success) {
+          const keep = Boolean(uiOpenFlag.value);
+          if (schedule) schedule(handleUiDragSettle, keep, 0, false, true);
+          else if (runOnJS) runOnJS(handleUiDragSettle)(keep, 0, false, true);
+        }
+      });
+  }, [
+    handleUiCloseDragStart,
+    handleUiDragSettle,
+    uiDrawerW,
+    uiOpenFlag,
+    uiOrigin,
+    uiProgress,
+    uiTouchStartX,
+    uiTouchStartY,
+  ]);
+
   const openPan = useMemo(
     () =>
-      PanResponder.create({
+      UI_THREAD_SIDEBAR
+        ? { panHandlers: {} }
+        : PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => {
           // 每次新触摸落下时在父级捕获阶段复位横滑子容器标记，防止状态残留；
@@ -324,7 +683,9 @@ export function useSidebarGesture({
 
   const closePan = useMemo(
     () =>
-      PanResponder.create({
+      UI_THREAD_SIDEBAR
+        ? { panHandlers: {} }
+        : PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => {
           // 每次新触摸落下时在父级捕获阶段复位横滑子容器标记，防止状态残留；
@@ -361,13 +722,20 @@ export function useSidebarGesture({
     [beginDrag, moveDrag, runSettle],
   );
 
-  return {
-    progress,
-    drawerWidth,
-    interactive: open || dragging || animating,
-    openPanHandlers: openPan.panHandlers,
-    closePanHandlers: closePan.panHandlers,
-  };
+  return useMemo(
+    () => ({
+      progress,
+      uiProgress,
+      drawerWidth,
+      interactive: open || dragging || animating,
+      openPanHandlers: openPan.panHandlers,
+      closePanHandlers: closePan.panHandlers,
+      openGesture,
+      closeGesture,
+      markChildYield,
+    }),
+    [animating, closeGesture, closePan.panHandlers, dragging, drawerWidth, markChildYield, open, openGesture, openPan.panHandlers, progress, uiProgress],
+  );
 }
 
 export interface AgentSidebarDrawerProps {
@@ -401,7 +769,67 @@ export interface AgentSidebarDrawerProps {
   onOpenSettings: () => void;
 }
 
-export function AgentSidebarDrawer({
+function UiThreadSidebarSurface({
+  uiProgress,
+  drawerWidth,
+  reduceMotion,
+  scrimColor,
+  closeGesture,
+  overlayStyle,
+  panelBaseStyle,
+  open,
+  onClose,
+  children,
+}: {
+  uiProgress: UiScalar;
+  drawerWidth: number;
+  reduceMotion: boolean;
+  scrimColor: string;
+  closeGesture?: unknown;
+  overlayStyle: unknown;
+  panelBaseStyle: unknown;
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const scrimStyle = REANIMATED!.useAnimatedStyle(() => {
+    'worklet';
+    return { opacity: uiProgress.value };
+  }, [uiProgress]);
+  const panelStyle = REANIMATED!.useAnimatedStyle(() => {
+    'worklet';
+    if (reduceMotion) return { opacity: uiProgress.value };
+    return { transform: [{ translateX: (uiProgress.value - 1) * drawerWidth }] };
+  }, [drawerWidth, reduceMotion, uiProgress]);
+
+  const inner = (
+    <View style={overlayStyle as never} pointerEvents="auto" importantForAccessibility="auto" accessibilityElementsHidden={false}>
+      <ReanimatedView
+        pointerEvents="none"
+        accessible={false}
+        style={[StyleSheet.absoluteFillObject, { backgroundColor: scrimColor }, scrimStyle]}
+      />
+      <Pressable
+        feedback="none"
+        style={StyleSheet.absoluteFill}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="关闭侧边栏"
+        accessible={open}
+      />
+      <ReanimatedView style={[panelBaseStyle as never, panelStyle]} accessibilityViewIsModal={open}>
+        {children}
+      </ReanimatedView>
+    </View>
+  );
+
+  if (closeGesture && GestureDetectorComp) {
+    return <GestureDetectorComp gesture={closeGesture}>{inner}</GestureDetectorComp>;
+  }
+  return inner;
+}
+
+const AgentSidebarDrawerInner = function AgentSidebarDrawer({
   onChatHit, onBuddy,
   open,
   controller,
@@ -441,7 +869,7 @@ export function AgentSidebarDrawer({
     if (!open) setMenuSession(null);
   }, [open]);
 
-  const { progress, drawerWidth, interactive, closePanHandlers } = controller;
+  const { progress, uiProgress, drawerWidth, interactive, closePanHandlers, closeGesture } = controller;
 
   const sessionScroll = useRef<ScrollView>(null);
   const lastScroll = useRef({session: activeSessionId, y: 0});
@@ -497,6 +925,21 @@ export function AgentSidebarDrawer({
     () => [...runningSessions, ...recentSessions],
     [runningSessions, recentSessions],
   );
+  const buddyActiveJobsMap = useMemo(() => {
+    const map = new Map<string, { count: number; waitingUser: boolean }>();
+    for (const child of sessions) {
+      if (!child.parentId || !isActiveRunPhase(child.runPhase)) continue;
+      const existing = map.get(child.parentId);
+      const waiting = child.runPhase === 'waiting_user';
+      if (existing) {
+        existing.count += 1;
+        if (waiting) existing.waitingUser = true;
+      } else {
+        map.set(child.parentId, { count: 1, waitingUser: waiting });
+      }
+    }
+    return map;
+  }, [sessions]);
 
   const openSessionMenu = useCallback((session: AgentSessionSummary) => {
     haptic('tick');
@@ -634,42 +1077,8 @@ export function AgentSidebarDrawer({
     ? { opacity: progress }
     : { transform: [{ translateX }] };
 
-  return (
-    <View
-      style={[styles.overlay, !interactive ? styles.overlayIdle : null]}
-      pointerEvents={interactive ? 'auto' : 'none'}
-      importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'}
-      accessibilityElementsHidden={!interactive}
-      {...closePanHandlers}
-    >
-      {interactive && <>
-      {/* 右侧半透明遮罩：透明度 1:1 联动抽屉位移 */}
-      <Animated.View
-        pointerEvents="none"
-        accessible={false}
-        style={[
-          StyleSheet.absoluteFillObject,
-          { backgroundColor: tv.colors.scrim, opacity: progress },
-        ]}
-      />
-      <Pressable
-        feedback="none"
-        style={StyleSheet.absoluteFill}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="关闭侧边栏"
-        accessible={open}
-      />
-
-      {/* 左侧边二级抽屉主体 */}
-      <Animated.View
-        style={[
-          styles.panel,
-          { width: drawerWidth, paddingTop: insets.top + 10 },
-          panelAnimatedStyle,
-        ]}
-        accessibilityViewIsModal={open}
-      >
+  const drawerInnerContent = (
+    <>
         {/* 1. 抽屉顶栏：左侧品牌头像 + 名称，右侧中性柔底圆形新建对话按钮 */}
         <View style={styles.drawerHeader}>
           <RureaLiveAvatar
@@ -759,6 +1168,7 @@ export function AgentSidebarDrawer({
         {/* 3. 中间主体：紧凑「伙伴」区 + 清爽单区「对话」列表 */}
         <ScrollView
             ref={sessionScroll}
+            removeClippedSubviews={Platform.OS === 'android'}
             onContentSizeChange={() => {
               if (!restoreScroll.current) return;
               restoreScroll.current = false;
@@ -795,7 +1205,7 @@ export function AgentSidebarDrawer({
             {buddySessions.length > 0 ? (
               <View style={styles.sessionGroup}>
                 {buddySessions.map(item => {
-                  const jobs = sessions.filter(child => child.parentId === item.id && isActiveRunPhase(child.runPhase));
+                  const jobInfo = buddyActiveJobsMap.get(item.id);
                   const isBuddyActive = item.id === activeSessionId;
                   return (
                     <View key={item.id} style={[styles.sessionRow, isBuddyActive ? styles.sessionRowActive : null]}>
@@ -816,10 +1226,10 @@ export function AgentSidebarDrawer({
                               {item.title}
                             </Text>
                             <Text style={styles.stackedRowMeta} numberOfLines={1}>
-                              {jobs.some(j => j.runPhase === 'waiting_user')
+                              {jobInfo?.waitingUser
                                 ? '等待你确认'
-                                : jobs.length
-                                  ? jobs.length + ' 项后台任务'
+                                : jobInfo?.count
+                                  ? jobInfo.count + ' 项后台任务'
                                   : item.lastBeat
                                     ? '最近有搭话'
                                     : '长期对话'}
@@ -925,9 +1335,10 @@ export function AgentSidebarDrawer({
             textStyle={[styles.statusText, { color: footerStatus.textColor }]}
           />
         </View>
-      </Animated.View>
+    </>
+  );
 
-      {/* 会话行主题化操作菜单（宣纸 / 暗夜双品牌一致，遵守 Reduce Motion） */}
+  const sessionMenuModal = (
       <MotionModal
         visible={Boolean(menuSession)}
         sheet
@@ -995,10 +1406,86 @@ export function AgentSidebarDrawer({
           ) : null}
         </View>
       </MotionModal>
-      </>}
+  );
+
+  if (!interactive) {
+    return (
+      <View
+        style={[styles.overlay, styles.overlayIdle]}
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      />
+    );
+  }
+
+  if (UI_THREAD_SIDEBAR && uiProgress) {
+    return (
+      <>
+        <UiThreadSidebarSurface
+          uiProgress={uiProgress}
+          drawerWidth={drawerWidth}
+          reduceMotion={reduceMotion}
+          scrimColor={tv.colors.scrim}
+          closeGesture={closeGesture}
+          overlayStyle={styles.overlay}
+          panelBaseStyle={[styles.panel, { width: drawerWidth, paddingTop: insets.top + 10 }]}
+          open={open}
+          onClose={onClose}
+        >
+          {drawerInnerContent}
+        </UiThreadSidebarSurface>
+        {sessionMenuModal}
+      </>
+    );
+  }
+
+  return (
+    <View
+      style={styles.overlay}
+      pointerEvents="auto"
+      importantForAccessibility="auto"
+      accessibilityElementsHidden={false}
+      {...closePanHandlers}
+    >
+      {/* 右侧半透明遮罩：透明度 1:1 联动抽屉位移 */}
+      <Animated.View
+        pointerEvents="none"
+        accessible={false}
+        style={[
+          StyleSheet.absoluteFillObject,
+          { backgroundColor: tv.colors.scrim, opacity: progress },
+        ]}
+      />
+      <Pressable
+        feedback="none"
+        style={StyleSheet.absoluteFill}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="关闭侧边栏"
+        accessible={open}
+      />
+
+      {/* 左侧边二级抽屉主体 */}
+      <Animated.View
+        style={[
+          styles.panel,
+          { width: drawerWidth, paddingTop: insets.top + 10 },
+          panelAnimatedStyle,
+        ]}
+        accessibilityViewIsModal={open}
+      >
+        {drawerInnerContent}
+      </Animated.View>
+
+      {/* 会话行主题化操作菜单（宣纸 / 暗夜双品牌一致，遵守 Reduce Motion） */}
+      {sessionMenuModal}
     </View>
   );
-}
+};
+
+export const AgentSidebarDrawer =
+  typeof React.memo === 'function' ? React.memo(AgentSidebarDrawerInner) : AgentSidebarDrawerInner;
 
 function makeStyles(tv: ReturnType<typeof useTheme>) {
   const C = tv.colors;

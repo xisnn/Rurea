@@ -169,7 +169,10 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
         getLocationInWindow(windowLocation)
         val overlap = if (imeBottom > 0) (windowLocation[1] + height - windowHeight + imeBottom).coerceIn(0, height) else 0
         val gap = maxOf(restInset, overlap + PixelUtil.toPixelFromDIP(4f).roundToInt())
-        input.translationY = (height - input.bottom - gap).toFloat()
+        val nextTranslationY = (height - input.bottom - gap).toFloat()
+        if (input.translationY != nextTranslationY) {
+            input.translationY = nextTranslationY
+        }
         if (immediate != null || animation != null || overlap == reportedOverlap) return
         val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, id) ?: return
         dispatcher.dispatchEvent(ImeOverlapChangeEvent(UIManagerHelper.getSurfaceId(this), id, overlap))

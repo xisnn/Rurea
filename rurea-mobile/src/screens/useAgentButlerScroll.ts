@@ -53,6 +53,8 @@ export function useAgentButlerScroll(params: {
     hasNewBelow: false,
     reading: false,
   });
+  const scrollUiRef = useRef(scrollUi);
+  scrollUiRef.current = scrollUi;
 
   const scrollRef = useRef<ScrollView>(null);
   const nearBottomRef = useRef(true);
@@ -247,11 +249,19 @@ export function useAgentButlerScroll(params: {
         userInteracting: userDraggingRef.current || userMomentumRef.current || stableLayout,
       });
       setFollowing(nextNearBottom);
+      const currentUi = scrollUiRef.current;
+      const nextJumpFabFast = shouldShowJumpToBottom(dist, currentUi.showJumpFab);
+      const nextNewBelowFast = dist < RETURN_TO_BOTTOM_PX ? false : currentUi.hasNewBelow;
+      if (currentUi.showJumpFab === nextJumpFabFast && currentUi.hasNewBelow === nextNewBelowFast) {
+        return;
+      }
       setScrollUi((prev) => {
         const nextJumpFab = shouldShowJumpToBottom(dist, prev.showJumpFab);
         const nextNewBelow = dist < RETURN_TO_BOTTOM_PX ? false : prev.hasNewBelow;
         if (prev.showJumpFab === nextJumpFab && prev.hasNewBelow === nextNewBelow) return prev;
-        return { ...prev, showJumpFab: nextJumpFab, hasNewBelow: nextNewBelow };
+        const updated = { ...prev, showJumpFab: nextJumpFab, hasNewBelow: nextNewBelow };
+        scrollUiRef.current = updated;
+        return updated;
       });
     },
     [setFollowing],

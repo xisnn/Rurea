@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Image,
+  Platform,
   Pressable,
   requireNativeComponent,
   ScrollView,
@@ -66,7 +67,7 @@ const Runner = requireNativeComponent<
   }
 >('RureaMiniAppView');
 
-function Action({
+const Action = React.memo(function Action({
   label,
   onPress,
   tone = 'secondary',
@@ -89,9 +90,9 @@ function Action({
       <Text style={[styles.buttonText, {color: ink}]}>{label}</Text>
     </MotionPressable>
   );
-}
+});
 
-function MiniAppIconContent({app, textStyle}: {app: MiniAppSummary; textStyle: TextStyle}) {
+const MiniAppIconContent = React.memo(function MiniAppIconContent({app, textStyle}: {app: MiniAppSummary; textStyle: TextStyle}) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
@@ -102,12 +103,13 @@ function MiniAppIconContent({app, textStyle}: {app: MiniAppSummary; textStyle: T
         source={{uri: app.iconUri}}
         style={styles.iconImage}
         resizeMode="cover"
+        fadeDuration={0}
         onError={() => setFailed(true)}
       />
     );
   }
   return <Text style={textStyle}>{app.icon}</Text>;
-}
+});
 
 export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniAppSummary}>) {
   const {colors} = useTheme();
@@ -141,7 +143,7 @@ export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniA
   );
 }
 
-function CapabilityPill({app}: {app: MiniAppSummary | MiniAppPermissionsInfo}) {
+const CapabilityPill = React.memo(function CapabilityPill({app}: {app: MiniAppSummary | MiniAppPermissionsInfo}) {
   const {colors} = useTheme();
   const cap = formatMiniAppCapabilityBadge(app);
   const bg =
@@ -166,7 +168,7 @@ function CapabilityPill({app}: {app: MiniAppSummary | MiniAppPermissionsInfo}) {
       </Text>
     </View>
   );
-}
+});
 
 function MiniAppPermissionsEditor({
   info,
@@ -351,24 +353,26 @@ function MiniAppPermissionsEditor({
   );
 }
 
-function ShelfCard({
+const ShelfCard = React.memo(function ShelfCard({
   app,
   onOpen,
   onMore,
 }: {
   app: MiniAppSummary;
-  onOpen: () => void;
-  onMore: () => void;
+  onOpen: (target: MiniAppSummary) => void;
+  onMore: (target: MiniAppSummary) => void;
 }) {
   const {colors} = useTheme();
   const badge = formatMiniAppBadge(app);
+  const handleOpen = useCallback(() => onOpen(app), [app, onOpen]);
+  const handleMore = useCallback(() => onMore(app), [app, onMore]);
   return (
     <View style={[styles.shelfCard, {backgroundColor: colors.surfaceElevated, borderColor: colors.border}]}>
       <MotionPressable
         accessibilityRole="button"
         accessibilityLabel={`打开小工具 ${app.name}`}
         feedback="scale"
-        onPress={onOpen}
+        onPress={handleOpen}
         style={styles.shelfCardTouch}
       >
         <View style={styles.shelfTopRow}>
@@ -401,7 +405,7 @@ function ShelfCard({
         accessibilityRole="button"
         accessibilityLabel={`更多操作 ${app.name}`}
         feedback="icon"
-        onPress={onMore}
+        onPress={handleMore}
         hitSlop={4}
         style={styles.moreBtn}
       >
@@ -409,7 +413,7 @@ function ShelfCard({
       </MotionPressable>
     </View>
   );
-}
+});
 
 function SheetRow({
   glyph,
@@ -1157,6 +1161,7 @@ export function MiniAppsScreen({
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={[styles.list, {paddingBottom: bottom + 28}]}
       >
         {notice ? (
@@ -1274,14 +1279,14 @@ export function MiniAppsScreen({
                 <View key={left.id} style={styles.shelfRow}>
                   <ShelfCard
                     app={left}
-                    onOpen={() => openRunner(left)}
-                    onMore={() => openMenu(left)}
+                    onOpen={openRunner}
+                    onMore={openMenu}
                   />
                   {right ? (
                     <ShelfCard
                       app={right}
-                      onOpen={() => openRunner(right)}
-                      onMore={() => openMenu(right)}
+                      onOpen={openRunner}
+                      onMore={openMenu}
                     />
                   ) : (
                     <View style={{flex: 1}} />

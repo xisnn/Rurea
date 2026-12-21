@@ -772,6 +772,7 @@ function SettingsPageBody({
       <ScrollView
         ref={scrollRef}
         innerViewRef={contentRef}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={contentStyle}
         keyboardShouldPersistTaps="handled"
       >

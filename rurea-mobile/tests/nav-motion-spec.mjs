@@ -531,3 +531,47 @@ test('segment stretches on release, retargets during travel and stays still duri
   assert.equal(position.value, 0);
   segment.unmount();
 });
+
+test('NavHost caches inactive underlay panes and avoids re-rendering them during nested pushes, pops, and drag moving toggles', () => {
+  const f = fixture();
+  const counts = { Home: 0, Settings: 0, About: 0 };
+  const h = f.host((screen, active) => {
+    counts[screen.name] = (counts[screen.name] ?? 0) + 1;
+    return `${screen.name}:${active ? 'active' : 'bg'}`;
+  });
+  assert.equal(counts.Home, 1);
+
+  // Push Settings: Home transitions active->inactive once; Settings mounts once.
+  h.nav.push('Settings'); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 1);
+  const homeContentBeforeFinish = h.panes[0].props.children.props.children;
+  const settingsContentBeforeFinish = h.panes[1].props.children.props.children;
+
+  // Finishing the push transition toggles moving=false: NEITHER Home nor Settings may re-render!
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 1);
+  assert.equal(h.panes[0].props.children.props.children, homeContentBeforeFinish);
+  assert.equal(h.panes[1].props.children.props.children, settingsContentBeforeFinish);
+
+  // Pushing About on top of Settings must NOT re-render already-inactive Home!
+  h.nav.push('About'); h.render();
+  assert.equal(counts.Home, 2, 'inactive Home must not re-render on nested push');
+  assert.equal(counts.Settings, 2, 'Settings transitions active->inactive once');
+  assert.equal(counts.About, 1);
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 2);
+  assert.equal(counts.About, 1);
+
+  // Starting and cancelling an edge drag toggles moving=true->false with ZERO screen re-renders!
+  h.gesture.onPanResponderGrant(); h.render();
+  h.gesture.onPanResponderMove(null, { dx: 40 }); h.render();
+  h.gesture.onPanResponderTerminate(); h.render();
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 2);
+  assert.equal(counts.About, 1);
+  h.unmount();
+});

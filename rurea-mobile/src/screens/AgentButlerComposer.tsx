@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Platform, Text, View } from 'react-native';
 
 import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundRecoveryNotice';
@@ -71,7 +71,7 @@ export interface AgentButlerComposerProps {
   onStop: () => void;
 }
 
-export function AgentButlerComposer({
+export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   styles,
   displayName,
   kbHeight,
@@ -121,6 +121,34 @@ export function AgentButlerComposer({
   onStop,
 }: AgentButlerComposerProps) {
   const tv = useTheme();
+  const mappedAttachments = useMemo(
+    () =>
+      stagedAttachments.map((att) => ({
+        id: att.id,
+        kind: att.kind,
+        uri: att.uri,
+        name: att.name,
+        mimeType: att.mimeType,
+        size: att.sizeBytes,
+        summary: att.screenSummary,
+      })),
+    [stagedAttachments],
+  );
+  const composerTools = useMemo(
+    () => [
+      { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
+      {
+        title: '技能',
+        icon: '✦',
+        label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
+        run: onToggleSlashTray,
+      },
+      ...(supportsTeachRurea
+        ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
+        : []),
+    ],
+    [displayName, onOpenAttachSheet, onOpenTeachSheet, onToggleSlashTray, showSlashTray],
+  );
 
   return (
     <View
@@ -157,15 +185,7 @@ export function AgentButlerComposer({
 
       <ChatComposer
         value={draft}
-        attachments={stagedAttachments.map((att) => ({
-          id: att.id,
-          kind: att.kind,
-          uri: att.uri,
-          name: att.name,
-          mimeType: att.mimeType,
-          size: att.sizeBytes,
-          summary: att.screenSummary,
-        }))}
+        attachments={mappedAttachments}
         sending={busy}
         uploading={stagingBusy}
         running={running}
@@ -223,18 +243,7 @@ export function AgentButlerComposer({
             </Text>
           </Pressable>
         }
-        tools={[
-          { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
-          {
-            title: '技能',
-            icon: '✦',
-            label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
-            run: onToggleSlashTray,
-          },
-          ...(supportsTeachRurea
-            ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
-            : []),
-        ]}
+        tools={composerTools}
         onChangeText={onDraftChange}
         onAddAttachment={onOpenAttachSheet}
         onRemoveAttachment={onRemoveAttachment}
@@ -247,4 +256,4 @@ export function AgentButlerComposer({
       />
     </View>
   );
-}
+});

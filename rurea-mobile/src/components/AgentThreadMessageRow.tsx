@@ -29,6 +29,9 @@ type HistoryRowProps = {
   onBuddyAvatar?: () => void;
 };
 
+export const HISTORY_WINDOW_INITIAL = 40;
+export const HISTORY_WINDOW_STEP = 40;
+
 export const AgentThreadHistory = React.memo(function AgentThreadHistory({
   thread, buddy, onChild,
   highlight,
@@ -42,13 +45,41 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
 }: Omit<HistoryRowProps, 'index' | 'message'> & { thread: AgentThreadMessage[]; highlight?: string; onHighlightLayout?: (y: number) => void }) {
   const latest = useRef(thread);
   latest.current = thread;
+  const [visibleLimit, setVisibleLimit] = useState(HISTORY_WINDOW_INITIAL);
+  const firstAnchorRef = useRef<string | undefined>(thread[0]?.anchor);
+  useEffect(() => {
+    const firstAnchor = thread[0]?.anchor;
+    if (thread.length <= HISTORY_WINDOW_INITIAL || (firstAnchor && firstAnchorRef.current && firstAnchor !== firstAnchorRef.current)) {
+      setVisibleLimit(HISTORY_WINDOW_INITIAL);
+    }
+    firstAnchorRef.current = firstAnchor;
+  }, [thread]);
   const remove = useCallback((index: number, message: AgentThreadMessage) => {
     const position = message.anchor ? latest.current.findIndex(row => row.anchor === message.anchor) : index;
     if (position >= 0) onDeleteMessage?.(position, message);
   }, [onDeleteMessage]);
+  const startIndex = highlight || thread.length <= visibleLimit ? 0 : thread.length - visibleLimit;
+  const visibleThread = startIndex > 0 ? thread.slice(startIndex) : thread;
+  const handleShowEarlier = useCallback(() => {
+    setVisibleLimit((prev) => prev + HISTORY_WINDOW_STEP);
+  }, []);
   return (
     <>
-      {thread.map((message, index) => {
+      {startIndex > 0 ? (
+        <View style={styles.usagePillWrap}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`加载更早的 ${startIndex} 条消息`}
+            feedback="button"
+            onPress={handleShowEarlier}
+            style={styles.secondaryBtn}
+          >
+            <Text style={styles.secondaryText}>查看更早 {startIndex} 条消息</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {visibleThread.map((message, localIndex) => {
+        const index = startIndex + localIndex;
         const key = message.anchor || [message.role, message.at, index].join('-');
         if (message.role === 'voice_marker') return <View key={key} nativeID={'rurea-row-' + key} style={styles.voiceMarkerWrap}>
           <View style={styles.voiceMarkerPill}><Text style={styles.voiceMarkerText}>{message.text}</Text></View>
@@ -112,7 +143,7 @@ export const AgentUserBubble = React.memo(function AgentUserBubble({
   );
 });
 
-export function QueuedMessageRow({task, styles, onAction}: {
+export const QueuedMessageRow = React.memo(function QueuedMessageRow({task, styles, onAction}: {
   task: AgentQueuedTask;
   styles: AgentButlerStyles;
   onAction: (action: 'edit' | 'steer') => void;
@@ -140,7 +171,7 @@ export function QueuedMessageRow({task, styles, onAction}: {
       </CollapsibleDrawer>
     )}
   </View>;
-}
+});
 
 export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
   index, buddy, onChild,
@@ -187,7 +218,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
             >
               <BuddyAvatar value={buddy.avatar} size={28}/>
             </Pressable>
-          ) : <Image source={avatar.source} style={styles.historyAvatar} resizeMode="cover" />}
+          ) : <Image source={avatar.source} style={styles.historyAvatar} resizeMode="cover" fadeDuration={0} />}
           <Text style={styles.assistantLabel}>{displayName}</Text>
         </View>
         {hasText ? <MarkdownView text={text} inset={false} reply /> : null}
@@ -197,7 +228,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
           <View style={styles.miniAppHead}>
             <View style={styles.miniAppIconBox}>
               {app.iconUri ? (
-                <Image source={{ uri: app.iconUri }} style={styles.miniAppIconImage} resizeMode="cover" />
+                <Image source={{ uri: app.iconUri }} style={styles.miniAppIconImage} resizeMode="cover" fadeDuration={0} />
               ) : (
                 <Text style={styles.miniAppIcon}>{app.icon}</Text>
               )}

@@ -30,7 +30,7 @@ export interface AgentButlerTopBarProps {
   onStop: () => void;
 }
 
-export function AgentButlerTopBar({
+export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
   styles,
   insetsTop,
   backgroundConnected,
@@ -229,4 +229,4 @@ export function AgentButlerTopBar({
       <PhoneSeatNotice snapshot={snapshot} styles={styles} onView={onSelectSession} onCancel={onStop} />
     </>
   );
-}
+});

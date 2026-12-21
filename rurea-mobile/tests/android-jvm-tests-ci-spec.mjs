@@ -210,6 +210,8 @@ const EXPECTED = {
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。
   'CapsuleDragMotionTest.kt': 9,
+  // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
+  'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
   // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
   'MiniAppCapabilitiesTest.kt': 11,

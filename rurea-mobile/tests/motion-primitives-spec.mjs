@@ -386,3 +386,48 @@ test('drawer rotates and reveals via one 240ms progress, ignoring invalid measur
   h.animations.at(-1).finish();
   assert.equal(render(false).children[2], false);
 });
+
+test('MotionPressable fast-paths avoid Animated.Value and flatten for none/reduced targets and skip transforms for row targets', () => {
+  // 1. feedback="none" allocates zero Animated.Value and skips StyleSheet.flatten
+  let valueAllocs = 0;
+  let flattenCalls = 0;
+  let interpolateCalls = 0;
+  const h = fixture();
+  const OrigValue = h.native.Animated.Value;
+  h.native.Animated.Value = class TrackedValue extends OrigValue {
+    constructor(v) { super(v); valueAllocs += 1; }
+    interpolate(cfg) { interpolateCalls += 1; return super.interpolate(cfg); }
+  };
+  const origFlatten = h.native.StyleSheet.flatten;
+  h.native.StyleSheet.flatten = function trackedFlatten(v) { flattenCalls += 1; return origFlatten.call(this, v); };
+  const { MotionPressable } = h.load('components/MotionPressable.tsx');
+
+  const noneTree = h.render(MotionPressable, { feedback: 'none', style: { flex: 1 }, onPress() {}, children: 'dismiss' });
+  assert.equal(noneTree.type, 'Pressable');
+  assert.equal(valueAllocs, 0, 'feedback="none" must not allocate Animated.Value');
+  assert.equal(flattenCalls, 0, 'feedback="none" must not run StyleSheet.flatten');
+  assert.equal(interpolateCalls, 0);
+
+  // 2. reduced motion normal button allocates zero Animated.Value and zero interpolations
+  const hReduced = fixture();
+  hReduced.env.reduced = true;
+  let reducedValues = 0;
+  const OrigVal2 = hReduced.native.Animated.Value;
+  hReduced.native.Animated.Value = class TrackedValue2 extends OrigVal2 {
+    constructor(v) { super(v); reducedValues += 1; }
+  };
+  const { MotionPressable: ReducedMP } = hReduced.load('components/MotionPressable.tsx');
+  hReduced.render(ReducedMP, { feedback: 'button', onPress() {}, children: 'ok' });
+  assert.equal(reducedValues, 0, 'reduced-motion button must not allocate Animated.Value');
+
+  // 3. feedback="row" allocates zero interpolate nodes (only one lightweight opacity progress)
+  const hRow = fixture();
+  let rowInterpolates = 0;
+  const OrigVal3 = hRow.native.Animated.Value;
+  hRow.native.Animated.Value = class TrackedValue3 extends OrigVal3 {
+    interpolate(cfg) { rowInterpolates += 1; return super.interpolate(cfg); }
+  };
+  const { MotionPressable: RowMP } = hRow.load('components/MotionPressable.tsx');
+  hRow.render(RowMP, { feedback: 'row', onPress() {}, children: 'row item' });
+  assert.equal(rowInterpolates, 0, 'row feedback must not build unused scale/opacity interpolations');
+});
