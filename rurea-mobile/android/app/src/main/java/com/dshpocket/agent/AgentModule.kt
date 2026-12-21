@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -249,8 +250,26 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
 
     override fun getName() = "OutpostAgent"
 
+    private fun resolveAppVersionName(): String {
+        val fromBuild = BuildConfig.VERSION_NAME.trim()
+        if (fromBuild.isNotEmpty()) return fromBuild
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                react.packageManager.getPackageInfo(
+                    react.packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                react.packageManager.getPackageInfo(react.packageName, 0)
+            }
+            info.versionName?.trim().orEmpty()
+        }.getOrDefault("")
+    }
+
     override fun getConstants(): MutableMap<String, Any> = hashMapOf(
         "initialBrand" to BrandLauncher.selectedBrandId(react),
+        "appVersionName" to resolveAppVersionName(),
     )
 
     @ReactMethod fun listOutputs(promise: Promise) = packageExecutor.execute {

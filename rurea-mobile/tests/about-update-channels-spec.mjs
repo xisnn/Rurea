@@ -331,3 +331,174 @@ test('SettingsAboutPage handles version tap check (up_to_date / available / erro
   assert.match(settingsSrc, /useLatestRelease\(\)/);
   assert.match(settingsSrc, /about\.updateAvailable/);
 });
+
+test('version.ts prefers native Android appVersionName over package.json and eliminates self-update loop', async () => {
+  const { normalizeAppVersion, resolveAppVersion } = await import('../src/core/version.ts');
+  const { isNewer } = await import('../src/core/semver.ts');
+
+  assert.equal(normalizeAppVersion('v0.19.4'), '0.19.4');
+  assert.equal(normalizeAppVersion(' 0.19.4 '), '0.19.4');
+  assert.equal(normalizeAppVersion('1.0-r27.29-miniapp'), '1.0-r27.29-miniapp');
+  assert.equal(normalizeAppVersion(''), null);
+  assert.equal(normalizeAppVersion('not-a-version'), null);
+
+  // Native versionName always wins over stale package.json version
+  const resolved = resolveAppVersion({ nativeVersion: '0.19.4', packageVersion: '0.18.3' });
+  assert.equal(resolved, '0.19.4');
+  assert.equal(isNewer('0.19.4', resolved), false);
+  assert.equal(isNewer('0.19.5', resolved), true);
+
+  // Graceful fallback to package.json when native constant is missing (e.g. Node unit tests)
+  assert.equal(resolveAppVersion({ nativeVersion: undefined, packageVersion: '0.19.4' }), '0.19.4');
+  assert.equal(resolveAppVersion({ nativeVersion: '', packageVersion: 'v0.19.4' }), '0.19.4');
+  assert.equal(resolveAppVersion({ nativeVersion: null, packageVersion: null }), '0.0.0');
+
+  // Native module wiring check
+  const agentModuleKt = readMobile('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  assert.match(agentModuleKt, /"appVersionName"\s+to\s+resolveAppVersionName\(\)/);
+  assert.match(agentModuleKt, /BuildConfig\.VERSION_NAME/);
+  assert.match(agentModuleKt, /getPackageInfo/);
+});
+
+test('download watchdog cancels stalled 0% or mid-stream tasks so auto channel falls back to China mirror, and supports manual cancel', async () => {
+  const {
+    DownloadCancelledError,
+    buildDownloadEndpoints,
+    formatUpdateError,
+    runMonitoredDownloadTask,
+  } = await import('../src/core/update-channels.ts');
+
+  function makeControllableTask() {
+    let resolveFn;
+    let rejectFn;
+    let progressCb = null;
+    let cancelled = false;
+    const promise = new Promise((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
+    });
+    const task = {
+      then: promise.then.bind(promise),
+      progress(_cfg, cb) {
+        progressCb = cb;
+        return task;
+      },
+      cancel() {
+        cancelled = true;
+      },
+      emitProgress(rx, total) {
+        progressCb?.(rx, total);
+      },
+      complete(val) {
+        resolveFn(val);
+      },
+      fail(err) {
+        rejectFn(err);
+      },
+      isCancelled: () => cancelled,
+    };
+    return task;
+  }
+
+  // 1. First-byte timeout cancels a 0%-stalled direct download (even if progress(0) fires)
+  const stalledAtZero = makeControllableTask();
+  setTimeout(() => stalledAtZero.emitProgress(0, 100_000_000), 10);
+  await assert.rejects(
+    runMonitoredDownloadTask({
+      task: stalledAtZero,
+      firstByteTimeoutMs: 45,
+      stallTimeoutMs: 80,
+    }),
+    (err) => formatUpdateError(err) === '连接响应超时',
+  );
+  assert.equal(stalledAtZero.isCancelled(), true);
+
+  // 2. Mid-stream stall timeout cancels when bytes stop growing
+  const stalledMid = makeControllableTask();
+  setTimeout(() => stalledMid.emitProgress(500_000, 100_000_000), 10);
+  setTimeout(() => stalledMid.emitProgress(500_000, 100_000_000), 30); // no byte increase
+  await assert.rejects(
+    runMonitoredDownloadTask({
+      task: stalledMid,
+      firstByteTimeoutMs: 60,
+      stallTimeoutMs: 55,
+    }),
+    (err) => formatUpdateError(err) === '下载停滞超时',
+  );
+  assert.equal(stalledMid.isCancelled(), true);
+
+  // 3. Healthy streaming download that keeps advancing bytes past timeout windows resolves without false abort
+  const healthy = makeControllableTask();
+  const seen = [];
+  const ticks = [
+    [25, 1_000_000],
+    [55, 2_000_000],
+    [85, 3_000_000],
+    [115, 4_000_000],
+  ];
+  for (const [delay, bytes] of ticks) {
+    setTimeout(() => healthy.emitProgress(bytes, 4_000_000), delay);
+  }
+  setTimeout(() => healthy.complete({ ok: true }), 130);
+  const okRes = await runMonitoredDownloadTask({
+    task: healthy,
+    firstByteTimeoutMs: 50,
+    stallTimeoutMs: 50,
+    onProgress: (rx) => seen.push(rx),
+  });
+  assert.deepEqual(okRes, { ok: true });
+  assert.equal(healthy.isCancelled(), false);
+  assert.deepEqual(seen, [1_000_000, 2_000_000, 3_000_000, 4_000_000]);
+
+  // 4. Manual cancel via AbortController rejects with DownloadCancelledError and cancels underlying task
+  const cancellable = makeControllableTask();
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 15);
+  await assert.rejects(
+    runMonitoredDownloadTask({
+      task: cancellable,
+      firstByteTimeoutMs: 500,
+      stallTimeoutMs: 500,
+      signal: controller.signal,
+    }),
+    (err) => err instanceof DownloadCancelledError && formatUpdateError(err) === '已取消下载',
+  );
+  assert.equal(cancellable.isCancelled(), true);
+
+  // 5. Auto-channel fallback chain: direct stalls at 0% -> watchdog triggers -> seamlessly switches to gh-proxy mirror
+  const endpoints = buildDownloadEndpoints('https://github.com/xisnn/Rurea/releases/download/v0.19.4/rurea-v0.19.4.apk', 'auto');
+  assert.equal(endpoints[0].kind, 'direct');
+  assert.equal(endpoints[1].kind, 'mirror');
+  const attempts = [];
+  let winner = null;
+  for (const ep of endpoints) {
+    attempts.push(ep.id);
+    const task = makeControllableTask();
+    if (ep.kind === 'direct') {
+      // Stalls forever at 0%
+    } else {
+      setTimeout(() => task.emitProgress(1_048_576, 1_048_576), 10);
+      setTimeout(() => task.complete({ endpoint: ep.id }), 20);
+    }
+    try {
+      winner = await runMonitoredDownloadTask({
+        task,
+        firstByteTimeoutMs: 40,
+        stallTimeoutMs: 60,
+      });
+      break;
+    } catch {
+      // fallback to next endpoint
+    }
+  }
+  assert.deepEqual(attempts, ['github-direct', 'gh-proxy']);
+  assert.deepEqual(winner, { endpoint: 'gh-proxy' });
+
+  // 6. Verify updater.ts & AgentSettingsSubpages.tsx wire watchdog and cancel button
+  const updaterSrc = readMobile('src/core/updater.ts');
+  assert.match(updaterSrc, /runMonitoredDownloadTask/);
+  assert.match(updaterSrc, /DownloadCancelledError/);
+  const subpagesSrc = readMobile('src/screens/AgentSettingsSubpages.tsx');
+  assert.match(subpagesSrc, /about-download-cancel-btn/);
+  assert.match(subpagesSrc, /DownloadCancelledError/);
+});

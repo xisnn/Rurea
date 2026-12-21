@@ -1,6 +1,6 @@
 {
   "name": "dsh-outpost",
-  "version": "0.18.3",
+  "version": "0.19.4",
   "private": true,
   "description": "Rurea 独立手机 AI 助手：模型自配、端侧执行与本机记忆",
   "scripts": {

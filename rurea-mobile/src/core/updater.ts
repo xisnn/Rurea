@@ -23,12 +23,17 @@ import { Linking, Platform } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import { isNewer } from './semver';
 import {
+  DOWNLOAD_FIRST_BYTE_TIMEOUT_MS,
+  DOWNLOAD_STALL_TIMEOUT_MS,
+  DownloadCancelledError,
   buildDownloadEndpoints,
   checkForUpdateDetailedCore,
   fetchWithTimeout,
   formatUpdateError,
+  runMonitoredDownloadTask,
   runWithChannelFallback,
   type DetailedUpdateCheckResult,
+  type DownloadAbortSignalLike,
   type UpdateChannelMode,
   type UpdateEndpointKind,
 } from './update-channels';
@@ -72,10 +77,15 @@ export type UpdateCheckResult = DetailedUpdateCheckResult;
 // 版本比较与通道纯逻辑，单独放在纯 TS 模块里方便单测
 export { isNewer, parseVersion } from './semver';
 export {
+  DOWNLOAD_FIRST_BYTE_TIMEOUT_MS,
+  DOWNLOAD_STALL_TIMEOUT_MS,
+  DownloadCancelledError,
   formatBytes,
+  runMonitoredDownloadTask,
   summarizeReleaseNotes,
   UPDATE_CHANNEL_OPTIONS,
   updateChannelLabel,
+  type DownloadAbortSignalLike,
   type UpdateChannelMode,
 } from './update-channels';
 
@@ -253,15 +263,26 @@ export interface DownloadProgress {
   stage?: 'downloading' | 'verifying' | 'installing';
 }
 
+export interface DownloadInstallOptions {
+  signal?: DownloadAbortSignalLike;
+  firstByteTimeoutMs?: number;
+  stallTimeoutMs?: number;
+}
+
 /**
- * 按所选通道顺序下载 APK（支持国内加速镜像自动回退），强制 SHA-256 校验后唤起系统安装器。
+ * 按所选通道顺序下载 APK（支持国内加速镜像自动回退 + 首字节/停滞超时 watchdog），
+ * 强制 SHA-256 校验后唤起系统安装器。
  * onProgress 会持续收到进度与当前命中通道，用于显示「正在通过国内加速通道下载 · 42%」。
  */
 export async function downloadAndInstall(
   release: ReleaseInfo,
   onProgress?: (p: DownloadProgress) => void,
   channel?: UpdateChannelMode,
+  options?: DownloadInstallOptions,
 ): Promise<void> {
+  if (options?.signal?.aborted) {
+    throw new DownloadCancelledError();
+  }
   const effectiveChannel = channel ?? (await hydrateUpdateChannel());
   const dir = ReactNativeBlobUtil.fs.dirs.CacheDir;
   const path = `${dir}/rurea-${release.version}.apk`;
@@ -306,6 +327,9 @@ export async function downloadAndInstall(
       let lastError: unknown = null;
 
       for (const endpoint of endpoints) {
+        if (options?.signal?.aborted) {
+          throw new DownloadCancelledError();
+        }
         // 先删掉残缺或上一个通道校验失败的文件，避免 blob-util 往旧文件后面追加
         await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
 
@@ -326,21 +350,25 @@ export async function downloadAndInstall(
             // GitHub 的下载链接会 302 到 CDN，blob-util 默认跟随
           }).fetch('GET', endpoint.url, { Accept: 'application/octet-stream' });
 
-          task.progress({ interval: 200 }, (received, total) => {
-            const rx = Number(received);
-            // total 有时是 -1（服务器没给 Content-Length），这时用 release.apkSize 兜底
-            const tt = Number(total) > 0 ? Number(total) : (release.apkSize ?? 0);
-            onProgress?.({
-              ratio: tt > 0 ? Math.min(1, rx / tt) : 0,
-              received: rx,
-              total: tt,
-              via: endpoint.label,
-              channelKind: endpoint.kind,
-              stage: 'downloading',
-            });
+          const response = await runMonitoredDownloadTask({
+            task,
+            firstByteTimeoutMs: options?.firstByteTimeoutMs ?? DOWNLOAD_FIRST_BYTE_TIMEOUT_MS,
+            stallTimeoutMs: options?.stallTimeoutMs ?? DOWNLOAD_STALL_TIMEOUT_MS,
+            signal: options?.signal,
+            onProgress: (rx, totalFromHeader) => {
+              // total 有时是 -1（服务器没给 Content-Length），这时用 release.apkSize 兜底
+              const tt = totalFromHeader > 0 ? totalFromHeader : (release.apkSize ?? 0);
+              onProgress?.({
+                ratio: tt > 0 ? Math.min(1, rx / tt) : 0,
+                received: rx,
+                total: tt,
+                via: endpoint.label,
+                channelKind: endpoint.kind,
+                stage: 'downloading',
+              });
+            },
           });
 
-          const response = await task;
           const status = Number(response?.info?.()?.status ?? 200);
           if (status < 200 || status >= 300) {
             await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
@@ -369,8 +397,11 @@ export async function downloadAndInstall(
           activeKind = endpoint.kind;
           break;
         } catch (err) {
-          lastError = err;
           await ReactNativeBlobUtil.fs.unlink(path).catch(() => undefined);
+          if (err instanceof DownloadCancelledError || options?.signal?.aborted) {
+            throw err instanceof DownloadCancelledError ? err : new DownloadCancelledError();
+          }
+          lastError = err;
           failures.push(`${endpoint.label}：${formatUpdateError(err)}`);
         }
       }
