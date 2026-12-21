@@ -19,7 +19,7 @@ fun miniAppTools(
     onDefined: (JsonObject) -> Unit = {},
 ): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
-    val optionalDefinitions = listOf("iconAttachment")
+    val optionalDefinitions = listOf("iconAttachment", "permissions")
     val usage = "Use one self-contained offline HTML document with inline styles and scripts (zero external CDN or network requests). " +
         "window.RureaMiniApp synchronous methods: getData(key), setData(key,value), listRecords(), appendRecord(value), deleteRecord(recordId), getTheme(), haptic(style?) ('light'|'medium'|'success'), deletePhoto(mediaId), listPhotos(). " +
         "Async media method: await window.RureaMiniApp.pickPhoto(options?) opens the system Photo Picker (no gallery permission needed) and returns {id, url, width, height} or null if cancelled; store url ('/media/<id>.jpg') or id in records and render directly via <img src=\"/media/<id>.jpg\"> offline. " +
@@ -37,6 +37,7 @@ fun miniAppTools(
                 "op" -> mapOf("type" to "string", "enum" to listOf("append", "append_many", "insert", "replace"))
                 "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value (for op='append_many', a non-empty JSON array of 50-80 items per batch)")
                 "iconAttachment", "attachmentPath" -> mapOf("type" to "string", "description" to "Optional chat image reference: 'latest', 1-based image index ('1'), or its 'uploads/...' workspacePath")
+                "permissions" -> mapOf("type" to "string", "description" to "Optional JSON string declaring controlled network/AI permissions: {\"ai\":{\"enabled\":true,\"vision\":false,\"reason\":\"...\"},\"network\":{\"domains\":[{\"host\":\"api.example.com\",\"reason\":\"...\"}]}}. Omit for offline apps.")
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {
@@ -50,7 +51,18 @@ fun miniAppTools(
         val appId = args.getValue("miniappId")
         val defined = store.define(buildJsonObject {
             args.forEach { (k, v) ->
-                if (k != "iconAttachment") put(if (k == "miniappId") "id" else k, v)
+                when (k) {
+                    "iconAttachment" -> Unit
+                    "permissions" -> {
+                        val trimmed = v.trim()
+                        if (trimmed.isEmpty() || trimmed == "null") {
+                            put("permissions", JsonNull)
+                        } else {
+                            put("permissions", MiniAppStore.parse(trimmed, 16_384))
+                        }
+                    }
+                    else -> put(if (k == "miniappId") "id" else k, v)
+                }
             }
             sourceSessionId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceSessionId", it) }
             sourceBuddyId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceBuddyId", it) }

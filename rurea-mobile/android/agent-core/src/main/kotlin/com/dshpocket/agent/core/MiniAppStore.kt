@@ -59,7 +59,9 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
         private val jsonNumber = Regex("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?")
         private val editable = setOf("id", "name", "icon", "description", "html")
-        private val optionalDefKeys = setOf("iconMediaId", "sourceSessionId", "sourceBuddyId")
+        private val optionalDefKeys = setOf("iconMediaId", "sourceSessionId", "sourceBuddyId", "permissions")
+        private const val GRANTS_FILE_NAME = "mini-apps-grants.json"
+        private const val MAX_GRANTS_BYTES = 1 * 1024 * 1024
         private fun sessionMeta(value: String, field: String): String {
             require(value.isNotBlank() && value.length <= 128 && value.none { it.isISOControl() }) { "字段无效：$field" }
             return value
@@ -77,6 +79,9 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             }
             if ("sourceBuddyId" in row) {
                 sessionMeta(string(row, "sourceBuddyId", 128), "sourceBuddyId")
+            }
+            if ("permissions" in row) {
+                MiniAppDeclaredPermissions.parseAndNormalize(row.getValue("permissions"))
             }
             require(positive(row, "updatedAt") >= positive(row, "createdAt"))
             require(positive(row, "version") < Int.MAX_VALUE)
@@ -115,17 +120,29 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
                 validateData(row.getValue("data").jsonObject)
             }
         }
+        private fun capabilityFields(def: JsonObject, grant: MiniAppPermissionGrant? = null): Map<String, JsonElement> {
+            val declared = MiniAppDeclaredPermissions.fromDefinition(def)
+            val tier = declared?.capabilityTier() ?: MiniAppCapabilityTier.OFFLINE
+            val extra = LinkedHashMap<String, JsonElement>()
+            extra["capabilityTier"] = JsonPrimitive(tier.wire)
+            if (declared != null && !declared.isEmpty()) {
+                extra["declaredPermissions"] = declared.toJson()
+                extra["permissionGrant"] = (grant ?: MiniAppPermissionGrant.EMPTY).toJson()
+            }
+            return extra
+        }
         private fun emptyData() = buildJsonObject { put("kv", JsonObject(emptyMap())); put("records", JsonArray(emptyList())) }
-        fun summary(def: JsonObject) = JsonObject(def - "html")
-        fun summary(def: JsonObject, data: JsonObject): JsonObject = JsonObject(
+        fun summary(def: JsonObject, grant: MiniAppPermissionGrant? = null) = JsonObject((def - "html") + capabilityFields(def, grant))
+        fun summary(def: JsonObject, data: JsonObject, grant: MiniAppPermissionGrant? = null): JsonObject = JsonObject(
             (def - "html") + mapOf(
                 "kvCount" to JsonPrimitive(data.getValue("kv").jsonObject.size),
                 "recordCount" to JsonPrimitive(data.getValue("records").jsonArray.size),
-            )
+            ) + capabilityFields(def, grant)
         )
     }
 
     private val file = directory.resolve("mini-apps.json")
+    private val grantsFile = directory.resolve(GRANTS_FILE_NAME)
     private val mediaRoot: Path = directory.resolve(MEDIA_DIR_NAME).normalize()
     private var apps = if (Files.exists(file)) {
         val bytes = if (Files.size(file) <= TOTAL_BYTES) Files.readAllBytes(file) else null
@@ -137,7 +154,59 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             JsonObject(emptyMap())
         }
     } else JsonObject(emptyMap())
+    private var grants: MutableMap<String, MiniAppPermissionGrant> = loadGrants()
     private val leases = mutableMapOf<String, Any>()
+
+    private fun loadGrants(): MutableMap<String, MiniAppPermissionGrant> {
+        if (!Files.exists(grantsFile)) return mutableMapOf()
+        val bytes = if (Files.size(grantsFile) <= MAX_GRANTS_BYTES) Files.readAllBytes(grantsFile) else null
+        return try {
+            val root = parse(requireNotNull(bytes).decodeToString(throwOnInvalidSequence = true), MAX_GRANTS_BYTES).jsonObject
+            val parsed = mutableMapOf<String, MiniAppPermissionGrant>()
+            root.forEach { (appId, value) ->
+                if (apps.containsKey(appId)) {
+                    val declared = MiniAppDeclaredPermissions.fromDefinition(apps[appId]?.jsonObject?.get("definition")?.jsonObject)
+                    val grant = MiniAppPermissionPolicy.sanitizeGrantForDeclared(declared, MiniAppPermissionGrant.fromJson(value))
+                    if (!grant.isDefaultEmpty()) {
+                        parsed[appId] = grant
+                    }
+                }
+            }
+            parsed
+        } catch (_: Exception) {
+            // Fail closed on corrupt grant file: quarantine and revert to unauthorized defaults.
+            runCatching { StorageMigrator.quarantineCorruptFile(grantsFile) }
+            mutableMapOf()
+        }
+    }
+
+    private fun persistGrants() {
+        if (grants.isEmpty()) {
+            runCatching { Files.deleteIfExists(grantsFile) }
+            return
+        }
+        val payload = buildJsonObject {
+            grants.toSortedMap().forEach { (appId, grant) ->
+                if (!grant.isDefaultEmpty()) {
+                    put(appId, grant.toJson())
+                }
+            }
+        }
+        if (payload.isEmpty()) {
+            runCatching { Files.deleteIfExists(grantsFile) }
+            return
+        }
+        val bytes = payload.toString().toByteArray()
+        require(bytes.size <= MAX_GRANTS_BYTES) { "权限授权记录超出安全上限" }
+        Files.createDirectories(directory)
+        StorageMigrator.atomicWriteBytes(grantsFile, bytes, ".mini-grants-", requireAtomicMove = true)
+    }
+
+    private fun clearGrantLocked(appId: String) {
+        if (grants.remove(appId) != null) {
+            persistGrants()
+        }
+    }
 
     private fun persist(next: JsonObject) {
         val bytes = next.toString().toByteArray()
@@ -177,6 +246,10 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         val validated = validateSnapshot(raw)
         persist(validated)
         leases.clear()
+        if (grants.isNotEmpty()) {
+            grants.clear()
+            persistGrants()
+        }
         if (Files.isDirectory(mediaRoot)) {
             Files.list(mediaRoot).use { entries ->
                 entries.forEach { child ->
@@ -190,18 +263,86 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     }
     @Synchronized fun list() = JsonArray(apps.values.map {
         val entry = it.jsonObject
-        summary(entry.getValue("definition").jsonObject, entry.getValue("data").jsonObject)
+        val def = entry.getValue("definition").jsonObject
+        val appId = def.getValue("id").jsonPrimitive.content
+        summary(def, entry.getValue("data").jsonObject, grants[appId])
     })
     @Synchronized fun export(appId: String) = row(appId).getValue("definition").jsonObject
     @Synchronized fun data(appId: String) = row(appId).getValue("data").jsonObject
-    @Synchronized fun importNew(raw: String) = save(definition(parse(raw, PACKAGE_BYTES).jsonObject), false)
+    @Synchronized fun declaredPermissions(appId: String): MiniAppDeclaredPermissions? =
+        MiniAppDeclaredPermissions.fromDefinition(export(appId))
+    @Synchronized fun getGrant(appId: String): MiniAppPermissionGrant {
+        val safeId = id(appId)
+        row(safeId)
+        return grants[safeId] ?: MiniAppPermissionGrant.EMPTY
+    }
+    @Synchronized fun permissionsInfo(appId: String): JsonObject {
+        val safeId = id(appId)
+        val declared = declaredPermissions(safeId)
+        val tier = declared?.capabilityTier() ?: MiniAppCapabilityTier.OFFLINE
+        val grant = grants[safeId] ?: MiniAppPermissionGrant.EMPTY
+        return buildJsonObject {
+            put("id", safeId)
+            put("capabilityTier", tier.wire)
+            if (declared != null && !declared.isEmpty()) {
+                put("declaredPermissions", declared.toJson())
+                put("permissionGrant", grant.toJson())
+            }
+        }
+    }
+    @Synchronized fun setGrant(appId: String, grant: MiniAppPermissionGrant): JsonObject {
+        val safeId = id(appId)
+        val declared = declaredPermissions(safeId)
+        val sanitized = MiniAppPermissionPolicy.sanitizeGrantForDeclared(declared, grant)
+        if (sanitized.isDefaultEmpty()) {
+            grants.remove(safeId)
+        } else {
+            grants[safeId] = sanitized
+        }
+        persistGrants()
+        return permissionsInfo(safeId)
+    }
+    @Synchronized fun setGrantJson(appId: String, grantJson: String): JsonObject {
+        val parsed = MiniAppPermissionGrant.fromJson(parse(grantJson, 16_384))
+        return setGrant(appId, parsed)
+    }
+    @Synchronized fun importNew(raw: String): JsonObject {
+        val parsed = definition(parse(raw, PACKAGE_BYTES).jsonObject)
+        val normalized = if ("permissions" in parsed) {
+            val perms = MiniAppDeclaredPermissions.parseAndNormalize(parsed.getValue("permissions"))
+            buildJsonObject {
+                parsed.forEach { (k, v) -> if (k != "permissions") put(k, v) }
+                if (!perms.isEmpty()) put("permissions", perms.toJson())
+            }
+        } else {
+            parsed
+        }
+        val appId = normalized.getValue("id").jsonPrimitive.content
+        // Always start imported packages completely unauthorized.
+        clearGrantLocked(appId)
+        return save(definition(normalized), false)
+    }
     @Synchronized fun define(fields: JsonObject, update: Boolean): JsonObject {
         require(fields.keys.containsAll(editable) && (editable + optionalDefKeys).containsAll(fields.keys))
         val appId = id(string(fields, "id", 48))
         val previous = if (update) export(appId) else null
+        val oldDeclared = MiniAppDeclaredPermissions.fromDefinition(previous)
         val now = maxOf(clock(), previous?.let { positive(it, "updatedAt") } ?: 1L)
         val def = buildJsonObject {
-            fields.forEach { (k, v) -> put(k, v) }
+            fields.forEach { (k, v) ->
+                if (k != "permissions") put(k, v)
+            }
+            if ("permissions" in fields) {
+                val rawPerms = fields.getValue("permissions")
+                if (rawPerms !== JsonNull) {
+                    val normalizedPerms = MiniAppDeclaredPermissions.parseAndNormalize(rawPerms)
+                    if (!normalizedPerms.isEmpty()) {
+                        put("permissions", normalizedPerms.toJson())
+                    }
+                }
+            } else {
+                previous?.get("permissions")?.let { put("permissions", it) }
+            }
             if ("iconMediaId" !in fields) {
                 previous?.get("iconMediaId")?.let { put("iconMediaId", it) }
             }
@@ -214,7 +355,19 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             put("createdAt", previous?.getValue("createdAt") ?: JsonPrimitive(now)); put("updatedAt", now)
             put("version", 1L + (previous?.let { positive(it, "version") } ?: 0L))
         }
-        return save(definition(def), update)
+        val validated = definition(def)
+        if (update) {
+            val newDeclared = MiniAppDeclaredPermissions.fromDefinition(validated)
+            val existingGrant = grants[appId] ?: MiniAppPermissionGrant.EMPTY
+            val reconciled = MiniAppPermissionPolicy.reconcileOnUpdate(oldDeclared, newDeclared, existingGrant)
+            if (reconciled != existingGrant) {
+                if (reconciled.isDefaultEmpty()) grants.remove(appId) else grants[appId] = reconciled
+                persistGrants()
+            }
+        } else {
+            clearGrantLocked(appId)
+        }
+        return save(validated, update)
     }
     @Synchronized fun setIconPhoto(appId: String, jpegBytes: ByteArray): JsonObject {
         val safeId = id(appId)
@@ -241,13 +394,14 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         require(update || !apps.containsKey(appId)) { "此 ID 已存在" }
         val row = buildJsonObject { put("definition", def); put("data", if (update) data(appId) else emptyData()) }
         persist(JsonObject(apps + (appId to row))); leases.remove(appId)
-        return summary(def)
+        return summary(def, grants[appId])
     }
     @Synchronized fun delete(appId: String) {
         val safeId = id(appId)
         row(safeId)
         persist(JsonObject(apps - safeId))
         leases.remove(safeId)
+        clearGrantLocked(safeId)
         deleteDirectoryRecursively(resolvedAppMediaDir(safeId))
     }
     private fun setData(appId: String, data: JsonObject) {

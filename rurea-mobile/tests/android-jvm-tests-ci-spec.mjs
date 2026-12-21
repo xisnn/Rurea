@@ -208,6 +208,9 @@ const EXPECTED = {
   'BackgroundDisplayHomePolicyTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
   'CapsuleDragPhysicsTest.kt': 6,
+  // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
+  // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
+  'MiniAppCapabilitiesTest.kt': 10,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

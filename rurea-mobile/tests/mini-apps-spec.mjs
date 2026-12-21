@@ -52,26 +52,34 @@ test('sandbox rejects external requests/navigation, serves same-origin private m
   const raw = view.match(/<script>([\s\S]+?)<\/script>/)[1].replace('$callbackToken', '__testCb');
   const calls = [];
   const pickRequests = [];
+  const fetchRequests = [];
+  const audioRequests = [];
+  const aiRequests = [];
   const window = {};
   const host = {
     call: json => {calls.push(JSON.parse(json)); return '{"value":true}';},
     pickPhoto: (reqId, optsJson) => {pickRequests.push([reqId, JSON.parse(optsJson)]);},
+    fetchPublic: (reqId, url, optsJson) => {fetchRequests.push([reqId, url, JSON.parse(optsJson)]);},
+    playAudio: (reqId, url) => {audioRequests.push([reqId, url]);},
+    askAI: (reqId, optsJson) => {aiRequests.push([reqId, JSON.parse(optsJson)]);},
   };
   vm.runInNewContext(raw, {window, MiniAppHost: host, addEventListener() {}});
   const api = window.RureaMiniApp;
   assert.deepEqual(Object.keys(api), [
-    'getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic','deletePhoto','listPhotos','pickPhoto',
+    'getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic','deletePhoto','listPhotos','stopAudio','getPermissions','pickPhoto','fetchPublic','playAudio','askAI',
   ]);
   assert.equal(api.setData('volume',250), true);
   assert.equal(api.haptic('success'), true);
   assert.equal(api.haptic(), true);
   assert.equal(api.deletePhoto('img_1'), true);
   assert.equal(api.listPhotos(), true);
+  assert.equal(api.stopAudio(), true);
+  assert.equal(api.getPermissions(), true);
   // Large payloads (> 32KB) are now supported smoothly, while extreme OOM payloads (> 8MiB) still fail closed.
   const largeEntry = 'x'.repeat(100_000);
   assert.equal(api.appendRecord(largeEntry), true);
   assert.throws(() => api.appendRecord('x'.repeat(8_400_000)));
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 8);
 
   // Async pickPhoto Promise resolves with saved photo metadata or null on cancel.
   const p1 = api.pickPhoto({maxEdge: 1200});
@@ -82,6 +90,22 @@ test('sandbox rejects external requests/navigation, serves same-origin private m
   const p2 = api.pickPhoto();
   window.__testCb(2, true, null);
   assert.equal(await p2, null);
+
+  // Async fetchPublic, playAudio, and askAI Promises propagate results and structured error codes/meta.
+  const p3 = api.fetchPublic('https://api.open-meteo.com/v1/forecast', {timeoutMs: 8000});
+  assert.deepEqual(fetchRequests[0], [3, 'https://api.open-meteo.com/v1/forecast', {timeoutMs: 8000}]);
+  window.__testCb(3, true, {status: 200, ok: true, contentType: 'application/json', text: '{"temp":22}', json: {temp: 22}});
+  assert.deepEqual(await p3, {status: 200, ok: true, contentType: 'application/json', text: '{"temp":22}', json: {temp: 22}});
+
+  const p4 = api.playAudio('https://media.merriam-webster.com/audio.mp3');
+  assert.deepEqual(audioRequests[0], [4, 'https://media.merriam-webster.com/audio.mp3']);
+  window.__testCb(4, true, {playing: true, contentType: 'audio/mpeg'});
+  assert.deepEqual(await p4, {playing: true, contentType: 'audio/mpeg'});
+
+  const p5 = api.askAI({prompt: '估算热量', mediaIds: ['img_demo'], jsonMode: true});
+  assert.deepEqual(aiRequests[0], [5, {prompt: '估算热量', mediaIds: ['img_demo'], jsonMode: true}]);
+  window.__testCb(5, false, {code: 'PERMISSION_REQUIRED', message: '需要授权', meta: {requestId: 'req-1', kind: 'ai', vision: true}});
+  await assert.rejects(p5, err => err.code === 'PERMISSION_REQUIRED' && err.meta?.requestId === 'req-1' && err.meta?.vision === true);
 });
 
 test('MiniAppPhotoPicker uses system Photo Picker with safe fallback, EXIF handling, and externalDocument guard', () => {
@@ -349,4 +373,64 @@ test('R27.28 continue-edit routes to source session when alive, creates dedicate
   assert.ok(intake.includes('subscribePendingComposerIntent'));
   const runtimeKt = read(android + 'AgentRuntime.kt');
   assert.ok(runtimeKt.includes('sourceSessionId = targetSessionId'));
+});
+
+test('R27.29 Leg 1 controlled public network, audio, askAI bridge, permission broker, and AgentModule contracts stay wired without weakening offline CSP', () => {
+  // Offline WebView sandbox remains strictly locked down.
+  assert.ok(view.includes('blockNetworkLoads = true'));
+  assert.ok(view.includes("connect-src 'none'"));
+  assert.ok(view.includes("script-src 'unsafe-inline'"));
+  assert.ok(view.includes('setOnTouchListener'));
+  assert.ok(view.includes('流云正在思考…'));
+  assert.ok(view.includes('topPermissionRequest'));
+  assert.ok(view.includes('onPermissionRequest'));
+  assert.ok(view.includes('permissionPromptEnabled'));
+  assert.ok(view.includes('MiniAppPermissionBroker'));
+
+  const publicClient = read(android + 'MiniAppPublicClient.kt');
+  for (const part of [
+    'instanceFollowRedirects = false',
+    'validateResolvedAddresses',
+    'validateRedirect',
+    'SSRF_BLOCKED',
+    'class MiniAppAudioPlayer',
+    'MAX_TEXT_BYTES',
+    'MAX_AUDIO_BYTES',
+  ]) {
+    assert.ok(publicClient.includes(part), `MiniAppPublicClient.kt missing: ${part}`);
+  }
+
+  const aiExec = read(android + 'MiniAppAiExecutor.kt');
+  for (const part of [
+    'VISION_UNSUPPORTED',
+    'isVisionUnsupportedModelFailure',
+    'tools = emptyList()',
+    'resolvePhoto(appId, safeMid)',
+    'cancelInFlight()',
+  ]) {
+    assert.ok(aiExec.includes(part), `MiniAppAiExecutor.kt missing: ${part}`);
+  }
+
+  const moduleKt = read(android + 'AgentModule.kt');
+  for (const part of [
+    '"getPermissions"',
+    'fun setMiniAppPermissions(',
+    'fun resolveMiniAppPermissionRequest(',
+    'MiniAppPermissionBroker',
+  ]) {
+    assert.ok(moduleKt.includes(part), `AgentModule.kt missing: ${part}`);
+  }
+
+  const miniAppsTs = read('src/core/miniApps.ts');
+  for (const part of [
+    'MiniAppCapabilityTier',
+    'MiniAppAiMode',
+    'MiniAppPermissionGrant',
+    'MiniAppPermissionRequestEvent',
+    'getPermissions:',
+    'setPermissions:',
+    'resolvePermissionRequest:',
+  ]) {
+    assert.ok(miniAppsTs.includes(part), `miniApps.ts missing: ${part}`);
+  }
 });

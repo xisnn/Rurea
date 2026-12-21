@@ -28,6 +28,7 @@ import {
   formatMissingShortcutNotice,
   miniApps,
   type MiniAppData,
+  type MiniAppPermissionRequestEvent,
   type MiniAppSummary,
 } from '../core/miniApps';
 import {useMotionPreference} from '../design/motion';
@@ -49,6 +50,8 @@ const Runner = requireNativeComponent<
       accent: string;
       danger?: string;
     };
+    permissionPromptEnabled?: boolean;
+    onPermissionRequest?: (event: {nativeEvent: MiniAppPermissionRequestEvent}) => void;
   }
 >('RureaMiniAppView');
 

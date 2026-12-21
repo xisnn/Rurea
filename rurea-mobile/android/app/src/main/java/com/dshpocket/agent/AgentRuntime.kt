@@ -281,6 +281,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         val reminders = AgentReminderStore(app)
         val schedules = AgentScheduledTasks.get(app)
         val miniApps = com.dshpocket.agent.core.MiniAppStore(File(app.noBackupFilesDir, "mini-apps").toPath())
+        val miniAppAiRateGuard = com.dshpocket.agent.core.MiniAppAiRateGuard()
         val peopleContext = AgentPeopleStore(app)
         val configuration = LocalConfiguration(app, soul, memory, skills, schedules, thread, miniApps, peopleContext).also {
             if (migrationReport.status != StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) it.recover()
@@ -345,6 +346,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         schedules.rearm(); schedules.dispatch(); return style
     }
     internal val miniApps = process.miniApps
+    internal val miniAppAiRateGuard = process.miniAppAiRateGuard
     internal val outputs = files?.outputs ?: process.outputs
     internal val browser by lazy { RureaBrowserManager(app, workspace, outputs, threadId) }
     internal fun browserForSession() = synchronized(attachmentLifecycle) {

@@ -60,14 +60,67 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
             promise.resolve(MiniAppShortcuts.openShortcutPermissionSettings(react))
         } catch (e: Exception) { fail(promise, e) }
     }
-    @ReactMethod fun manageMiniApp(op: String, id: String, promise: Promise) = packageExecutor.execute {
+    @ReactMethod fun setMiniAppPermissions(id: String, grantJson: String, promise: Promise) = packageExecutor.execute {
         try {
             val store = AgentRuntime.get(react).miniApps
+            promise.resolve(store.setGrantJson(id, grantJson).toString())
+        } catch (e: Exception) { fail(promise, e) }
+    }
+    @ReactMethod fun resolveMiniAppPermissionRequest(requestId: String, decisionJson: String, promise: Promise) = packageExecutor.execute {
+        try {
+            val store = AgentRuntime.get(react).miniApps
+            val parsed = com.dshpocket.agent.core.MiniAppStore.parse(decisionJson, 16_384)
+                as? kotlinx.serialization.json.JsonObject
+                ?: throw IllegalArgumentException("无效的权限决定载荷")
+            val approved = (parsed["approved"] as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                if (!it.isString) it.content.toBooleanStrictOrNull() else null
+            } ?: false
+            val allowOnce = (parsed["allowOnce"] as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                if (!it.isString) it.content.toBooleanStrictOrNull() else null
+            } ?: false
+            val grantEl = parsed["grant"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+            val pendingReq = MiniAppPermissionBroker.peekRequest(requestId)
+            var updatedGrant: com.dshpocket.agent.core.MiniAppPermissionGrant? = null
+            var permissionsPayload: String? = null
+            if (pendingReq != null && grantEl != null) {
+                val parsedGrant = com.dshpocket.agent.core.MiniAppPermissionGrant.fromJson(grantEl)
+                permissionsPayload = store.setGrant(pendingReq.appId, parsedGrant).toString()
+                updatedGrant = store.getGrant(pendingReq.appId)
+            }
+            val resolved = MiniAppPermissionBroker.resolve(
+                requestId,
+                MiniAppPermissionBroker.Decision(
+                    approved = approved,
+                    allowOnce = allowOnce,
+                    updatedGrant = updatedGrant,
+                ),
+            )
+            val result = JSONObject().put("resolved", resolved)
+            if (pendingReq != null) {
+                result.put("appId", pendingReq.appId)
+                val infoJson = permissionsPayload ?: runCatching { store.permissionsInfo(pendingReq.appId).toString() }.getOrNull()
+                if (infoJson != null) {
+                    result.put("permissions", JSONObject(infoJson))
+                }
+            }
+            promise.resolve(result.toString())
+        } catch (e: Exception) { fail(promise, e) }
+    }
+    @ReactMethod fun manageMiniApp(op: String, id: String, promise: Promise) = packageExecutor.execute {
+        try {
+            val runtime = AgentRuntime.get(react)
+            val store = runtime.miniApps
             val result = when (op) {
                 "list" -> MiniAppShortcuts.enrichListWithIconUris(store, store.list().toString())
                 "data" -> store.data(id).toString()
+                "getPermissions" -> store.permissionsInfo(id).toString()
                 "clear" -> { store.clear(id); "true" }
-                "delete" -> { store.delete(id); "true" }
+                "delete" -> {
+                    MiniAppPermissionBroker.cancelForApp(id)
+                    runtime.miniAppAiRateGuard.clearApp(id)
+                    store.delete(id)
+                    "true"
+                }
                 "pin" -> MiniAppShortcuts.pin(react, store, id).toString()
                 "openShortcutSettings" -> if (MiniAppShortcuts.openShortcutPermissionSettings(react)) "true" else "false"
                 "takeLaunch" -> {
