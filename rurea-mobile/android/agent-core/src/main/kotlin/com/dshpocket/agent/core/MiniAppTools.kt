@@ -14,6 +14,8 @@ fun interface MiniAppIconAttachmentLoader {
 fun miniAppTools(
     store: MiniAppStore,
     iconLoader: MiniAppIconAttachmentLoader? = null,
+    sourceSessionId: String? = null,
+    sourceBuddyId: String? = null,
     onDefined: (JsonObject) -> Unit = {},
 ): List<AgentTool> {
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
@@ -50,6 +52,8 @@ fun miniAppTools(
             args.forEach { (k, v) ->
                 if (k != "iconAttachment") put(if (k == "miniappId") "id" else k, v)
             }
+            sourceSessionId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceSessionId", it) }
+            sourceBuddyId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceBuddyId", it) }
         }, update)
         val finalSummary = if (iconAttachment != null) {
             val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }

@@ -70,17 +70,55 @@ export function canUseSkillInBuddy(
   return skill.enabled && isSkillVisibleForBuddy(skill, buddyId);
 }
 
-let pendingSkillDraft: string | null = null;
+export interface PendingComposerIntent {
+  draft: string;
+  mode?: 'skill' | 'create' | 'edit';
+  miniAppId?: string;
+  miniAppName?: string;
+  sourceSessionId?: string | null;
+  sourceBuddyId?: string | null;
+}
+
+let pendingComposerIntent: PendingComposerIntent | null = null;
+const pendingIntentListeners = new Set<() => void>();
+
+function notifyPendingIntentListeners(): void {
+  for (const listener of pendingIntentListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore individual subscriber errors.
+    }
+  }
+}
 
 export function setPendingSkillDraft(text: string): void {
   const clean = text.trim();
-  pendingSkillDraft = clean.length > 0 ? text : null;
+  pendingComposerIntent = clean.length > 0 ? { draft: text, mode: 'skill' } : null;
+  if (pendingComposerIntent) notifyPendingIntentListeners();
+}
+
+export function setPendingMiniAppIntent(intent: PendingComposerIntent): void {
+  const clean = intent.draft.trim();
+  pendingComposerIntent = clean.length > 0 ? { ...intent } : null;
+  if (pendingComposerIntent) notifyPendingIntentListeners();
+}
+
+export function consumePendingComposerIntent(): PendingComposerIntent | null {
+  const next = pendingComposerIntent;
+  pendingComposerIntent = null;
+  return next;
 }
 
 export function consumePendingSkillDraft(): string | null {
-  const next = pendingSkillDraft;
-  pendingSkillDraft = null;
-  return next;
+  return consumePendingComposerIntent()?.draft ?? null;
+}
+
+export function subscribePendingComposerIntent(listener: () => void): () => void {
+  pendingIntentListeners.add(listener);
+  return () => {
+    pendingIntentListeners.delete(listener);
+  };
 }
 
 /**

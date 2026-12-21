@@ -55,6 +55,11 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
     private val heartbeatExecutor = Executors.newFixedThreadPool(2)
     private val miniDocuments = MiniAppDocuments(react, packageExecutor)
     @ReactMethod fun transferMiniApp(id: String?, promise: Promise) = miniDocuments.choose(id, promise)
+    @ReactMethod fun openShortcutPermissionSettings(promise: Promise) {
+        try {
+            promise.resolve(MiniAppShortcuts.openShortcutPermissionSettings(react))
+        } catch (e: Exception) { fail(promise, e) }
+    }
     @ReactMethod fun manageMiniApp(op: String, id: String, promise: Promise) = packageExecutor.execute {
         try {
             val store = AgentRuntime.get(react).miniApps
@@ -64,6 +69,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                 "clear" -> { store.clear(id); "true" }
                 "delete" -> { store.delete(id); "true" }
                 "pin" -> MiniAppShortcuts.pin(react, store, id).toString()
+                "openShortcutSettings" -> if (MiniAppShortcuts.openShortcutPermissionSettings(react)) "true" else "false"
                 "takeLaunch" -> {
                     val launchId = MiniAppLaunchInbox.take()
                     if (launchId == null) {
@@ -76,6 +82,12 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                             .put("name", existing?.get("name")?.let {
                                 (it as? kotlinx.serialization.json.JsonPrimitive)?.content
                             } ?: "")
+                            .put("sourceSessionId", existing?.get("sourceSessionId")?.let {
+                                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            } ?: JSONObject.NULL)
+                            .put("sourceBuddyId", existing?.get("sourceBuddyId")?.let {
+                                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            } ?: JSONObject.NULL)
                             .toString()
                     }
                 }

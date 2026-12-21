@@ -64,3 +64,75 @@ export function formatMissingShortcutNotice(missingId?: string): string {
     ? '该桌面快捷方式对应的小工具已删除，已为你打开小工具货架'
     : '';
 }
+
+export interface MiniAppPinResultLike {
+  supported: boolean;
+  requested: boolean;
+  permissionDenied?: boolean;
+  permissionState?: 'allowed' | 'ask' | 'denied' | 'unknown';
+  message: string;
+}
+
+export interface MiniAppPinOutcome {
+  kind: 'permission_denied' | 'unsupported' | 'requested' | 'rejected';
+  title: string;
+  message: string;
+  showSettingsAction: boolean;
+}
+
+export function classifyMiniAppPinOutcome(res: MiniAppPinResultLike): MiniAppPinOutcome {
+  if (res.permissionDenied || res.permissionState === 'denied') {
+    return {
+      kind: 'permission_denied',
+      title: '需要开启桌面快捷方式权限',
+      message: res.message || '当前系统拦截了「桌面快捷方式」权限，开启后即可把小工具放到桌面',
+      showSettingsAction: true,
+    };
+  }
+  if (!res.supported) {
+    return {
+      kind: 'unsupported',
+      title: '暂不支持放到桌面',
+      message: res.message || '当前手机桌面暂不支持固定快捷方式',
+      showSettingsAction: false,
+    };
+  }
+  if (res.requested) {
+    return {
+      kind: 'requested',
+      title: '已发送桌面请求',
+      message: res.message || '已向桌面发送快捷方式请求，请在系统弹窗确认',
+      showSettingsAction: true,
+    };
+  }
+  return {
+    kind: 'rejected',
+    title: '未能添加到桌面',
+    message: res.message || '桌面未接受添加请求，请检查系统「桌面快捷方式」权限',
+    showSettingsAction: true,
+  };
+}
+
+export interface MiniAppEditSessionPlan {
+  action: 'keep' | 'switch' | 'create';
+  targetSessionId?: string;
+  newSessionTitle?: string;
+}
+
+export function resolveMiniAppEditSessionRoute(params: {
+  sourceSessionId?: string | null;
+  activeSessionId?: string | null;
+  sessions: ReadonlyArray<{ id: string; buddyId?: string | null }>;
+  miniAppName?: string | null;
+}): MiniAppEditSessionPlan {
+  const src = params.sourceSessionId?.trim() || null;
+  if (src && params.sessions.some(session => session.id === src)) {
+    if (params.activeSessionId === src) {
+      return { action: 'keep', targetSessionId: src };
+    }
+    return { action: 'switch', targetSessionId: src };
+  }
+  const cleanName = params.miniAppName?.trim() ?? '';
+  const newSessionTitle = cleanName ? `小工具 · ${cleanName.slice(0, 24)}` : '小工具编辑';
+  return { action: 'create', newSessionTitle };
+}

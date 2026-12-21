@@ -17,12 +17,13 @@ import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from '../co
 import {MotionPressable} from '../components/MotionPressable';
 import {useDialog} from '../components/RureaDialog';
 import {ThemedTextInput} from '../components/ThemedTextInput';
-import {setPendingSkillDraft} from '../core/agentSkills';
+import {setPendingMiniAppIntent, setPendingSkillDraft} from '../core/agentSkills';
 import {
   MINIAPP_INSPIRATIONS,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
   chunkMiniAppPairs,
+  classifyMiniAppPinOutcome,
   formatMiniAppBadge,
   formatMissingShortcutNotice,
   miniApps,
@@ -224,13 +225,23 @@ function SheetRow({
   );
 }
 
-export function MiniAppRunner({id, title}: {id: string; title: string}) {
+export function MiniAppRunner({
+  id,
+  title,
+  sourceSessionId,
+  sourceBuddyId,
+}: {
+  id: string;
+  title: string;
+  sourceSessionId?: string;
+  sourceBuddyId?: string;
+}) {
   const {colors, isDark} = useTheme();
   const reduced = useMotionPreference();
   const {bottom} = useSafeAreaInsets();
   const nav = useNav();
   const dialog = useDialog();
-  const [banner, setBanner] = useState('');
+  const [banner, setBanner] = useState<{text: string; showShortcutAction: boolean} | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -240,29 +251,61 @@ export function MiniAppRunner({id, title}: {id: string; title: string}) {
     [],
   );
 
-  const flashBanner = useCallback((msg: string) => {
-    setBanner(msg);
+  const flashBanner = useCallback((text: string, showShortcutAction = false) => {
+    setBanner({text, showShortcutAction});
     if (bannerTimer.current) clearTimeout(bannerTimer.current);
-    bannerTimer.current = setTimeout(() => setBanner(''), 3200);
+    bannerTimer.current = setTimeout(() => setBanner(null), showShortcutAction ? 6500 : 3200);
   }, []);
 
+  const openShortcutSettings = useCallback(() => {
+    void miniApps.openShortcutSettings().catch(e => dialog('开启权限', String(e)));
+  }, [dialog]);
+
   const handleEdit = useCallback(() => {
-    setPendingSkillDraft(buildMiniAppEditDraft({id, name: title}));
-    nav.popToRoot();
-  }, [id, title, nav]);
+    void (async () => {
+      let resolvedSessionId = sourceSessionId ?? null;
+      let resolvedBuddyId = sourceBuddyId ?? null;
+      if (!resolvedSessionId) {
+        try {
+          const matched = (await miniApps.list()).find(item => item.id === id);
+          if (matched) {
+            resolvedSessionId = matched.sourceSessionId ?? null;
+            resolvedBuddyId = matched.sourceBuddyId ?? resolvedBuddyId;
+          }
+        } catch {
+          // Best-effort lookup; falls back to creating a dedicated edit session.
+        }
+      }
+      setPendingMiniAppIntent({
+        draft: buildMiniAppEditDraft({id, name: title}),
+        mode: 'edit',
+        miniAppId: id,
+        miniAppName: title,
+        sourceSessionId: resolvedSessionId,
+        sourceBuddyId: resolvedBuddyId,
+      });
+      nav.popToRoot();
+    })();
+  }, [id, title, sourceSessionId, sourceBuddyId, nav]);
 
   const handlePin = useCallback(() => {
     void miniApps
       .pin(id)
       .then(res => {
-        if (!res.supported) {
-          dialog('暂不支持放到桌面', res.message);
+        const outcome = classifyMiniAppPinOutcome(res);
+        if (outcome.kind === 'permission_denied' || outcome.kind === 'rejected') {
+          dialog(outcome.title, outcome.message, [
+            {text: '取消', style: 'cancel'},
+            {text: '去开启权限', onPress: openShortcutSettings},
+          ]);
+        } else if (outcome.kind === 'unsupported') {
+          dialog(outcome.title, outcome.message);
         } else {
-          flashBanner(res.message);
+          flashBanner(outcome.message, outcome.showSettingsAction);
         }
       })
       .catch(e => dialog('放到桌面', String(e)));
-  }, [id, dialog, flashBanner]);
+  }, [id, dialog, flashBanner, openShortcutSettings]);
 
   const page = useMemo(
     () => ({
@@ -314,8 +357,19 @@ export function MiniAppRunner({id, title}: {id: string; title: string}) {
       {banner ? (
         <View style={[styles.runnerBanner, {backgroundColor: colors.brandWash, borderColor: colors.border}]}>
           <Text accessibilityLiveRegion="polite" style={[styles.runnerBannerText, {color: colors.brand}]}>
-            {banner}
+            {banner.text}
           </Text>
+          {banner.showShortcutAction ? (
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="没看到弹窗？去开权限"
+              feedback="button"
+              onPress={openShortcutSettings}
+              style={[styles.shortcutPermPill, {backgroundColor: colors.surfaceElevated, borderColor: colors.accentDim}]}
+            >
+              <Text style={[styles.shortcutPermText, {color: colors.brand}]}>没看到弹窗？去开权限</Text>
+            </MotionPressable>
+          ) : null}
         </View>
       ) : null}
       <Runner page={page} style={{flex: 1}} />
@@ -338,6 +392,7 @@ export function MiniAppsScreen({
   const [apps, setApps] = useState<MiniAppSummary[]>([]);
   const [idea, setIdea] = useState('');
   const [notice, setNotice] = useState(() => formatMissingShortcutNotice(missingShortcutId));
+  const [noticeShortcutAction, setNoticeShortcutAction] = useState(false);
   const [menuApp, setMenuApp] = useState<MiniAppSummary | null>(null);
   const [sheetMode, setSheetMode] = useState<'actions' | 'data'>('actions');
   const [currentData, setCurrentData] = useState<MiniAppData | null>(null);
@@ -361,6 +416,7 @@ export function MiniAppsScreen({
   const run = useCallback(
     (task: () => Promise<void>) => {
       setNotice('');
+      setNoticeShortcutAction(false);
       void task().catch(e => dialog('小工具', String(e)));
     },
     [dialog],
@@ -381,7 +437,12 @@ export function MiniAppsScreen({
   const openRunner = useCallback(
     (app: MiniAppSummary) => {
       closeSheet();
-      nav.push('MiniAppRunner', {id: app.id, title: app.name});
+      nav.push('MiniAppRunner', {
+        id: app.id,
+        title: app.name,
+        ...(app.sourceSessionId ? {sourceSessionId: app.sourceSessionId} : {}),
+        ...(app.sourceBuddyId ? {sourceBuddyId: app.sourceBuddyId} : {}),
+      });
     },
     [closeSheet, nav],
   );
@@ -391,6 +452,7 @@ export function MiniAppsScreen({
       const draft = buildMiniAppCreateDraft(promptIdea);
       if (!draft) {
         inputRef.current?.focus();
+        setNoticeShortcutAction(false);
         setNotice('先输入一句想法，或点下方灵感胶囊');
         return;
       }
@@ -404,25 +466,43 @@ export function MiniAppsScreen({
   const editApp = useCallback(
     (app: MiniAppSummary) => {
       closeSheet();
-      setPendingSkillDraft(buildMiniAppEditDraft(app));
+      setPendingMiniAppIntent({
+        draft: buildMiniAppEditDraft(app),
+        mode: 'edit',
+        miniAppId: app.id,
+        miniAppName: app.name,
+        sourceSessionId: app.sourceSessionId ?? null,
+        sourceBuddyId: app.sourceBuddyId ?? null,
+      });
       nav.popToRoot();
     },
     [closeSheet, nav],
   );
+
+  const openShortcutSettings = useCallback(() => {
+    void miniApps.openShortcutSettings().catch(e => dialog('开启权限', String(e)));
+  }, [dialog]);
 
   const pinApp = useCallback(
     (app: MiniAppSummary) => {
       closeSheet();
       run(async () => {
         const res = await miniApps.pin(app.id);
-        if (!res.supported) {
-          dialog('暂不支持放到桌面', res.message);
+        const outcome = classifyMiniAppPinOutcome(res);
+        if (outcome.kind === 'permission_denied' || outcome.kind === 'rejected') {
+          dialog(outcome.title, outcome.message, [
+            {text: '取消', style: 'cancel'},
+            {text: '去开启权限', onPress: openShortcutSettings},
+          ]);
+        } else if (outcome.kind === 'unsupported') {
+          dialog(outcome.title, outcome.message);
         } else {
-          setNotice(res.message);
+          setNotice(outcome.message);
+          setNoticeShortcutAction(outcome.showSettingsAction);
         }
       });
     },
-    [closeSheet, dialog, run],
+    [closeSheet, dialog, openShortcutSettings, run],
   );
 
   const openDataView = useCallback(
@@ -511,6 +591,17 @@ export function MiniAppsScreen({
             <Text accessibilityLiveRegion="polite" style={[styles.noticeText, {color: colors.brand}]}>
               {notice}
             </Text>
+            {noticeShortcutAction ? (
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityLabel="没看到弹窗？去开权限"
+                feedback="button"
+                onPress={openShortcutSettings}
+                style={[styles.shortcutPermPill, {backgroundColor: colors.surfaceElevated, borderColor: colors.accentDim}]}
+              >
+                <Text style={[styles.shortcutPermText, {color: colors.brand}]}>没看到弹窗？去开权限</Text>
+              </MotionPressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -977,8 +1068,21 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
+    gap: 8,
   },
   runnerBannerText: {fontSize: 12, fontWeight: '600', lineHeight: 18},
+  shortcutPermPill: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutPermText: {fontSize: 12, fontWeight: '600'},
 
   // Action & Data Sheet
   sheetRoot: {flex: 1, justifyContent: 'flex-end'},

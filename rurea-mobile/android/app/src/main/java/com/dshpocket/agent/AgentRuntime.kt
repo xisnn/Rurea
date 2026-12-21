@@ -1376,7 +1376,12 @@ class AgentRuntime private constructor(private val process: Process, val threadI
                 }
                 MiniAppPhotoPicker.encodeFileToIconJpeg(resolvedFile)
             }
-            toolList += com.dshpocket.agent.core.miniAppTools(miniApps, miniAppIconLoader) { summary ->
+            toolList += com.dshpocket.agent.core.miniAppTools(
+                store = miniApps,
+                iconLoader = miniAppIconLoader,
+                sourceSessionId = targetSessionId,
+                sourceBuddyId = buddyId ?: skillBuddyId,
+            ) { summary ->
                 val card = MiniAppShortcuts.enrichSummaryWithIconUri(miniApps, JSONObject(summary.toString()))
                 miniAppCards[card.getString("id")] = card
             }

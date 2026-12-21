@@ -119,7 +119,12 @@ function renderScreen(screen: Screen, active: boolean) {
           missingShortcutId={typeof screen.params?.missingShortcutId === 'string' ? screen.params.missingShortcutId : undefined}
         />
       ) : (
-        <MiniAppRunner id={String(screen.params?.id)} title={String(screen.params?.title ?? '小工具')} />
+        <MiniAppRunner
+          id={String(screen.params?.id)}
+          title={String(screen.params?.title ?? '小工具')}
+          sourceSessionId={typeof screen.params?.sourceSessionId === 'string' ? screen.params.sourceSessionId : undefined}
+          sourceBuddyId={typeof screen.params?.sourceBuddyId === 'string' ? screen.params.sourceBuddyId : undefined}
+        />
       );
     }
     case 'AgentWorkspace': {

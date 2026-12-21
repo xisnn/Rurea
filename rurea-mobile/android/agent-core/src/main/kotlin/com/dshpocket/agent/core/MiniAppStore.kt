@@ -59,7 +59,11 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
         private val jsonNumber = Regex("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?")
         private val editable = setOf("id", "name", "icon", "description", "html")
-        private val optionalDefKeys = setOf("iconMediaId")
+        private val optionalDefKeys = setOf("iconMediaId", "sourceSessionId", "sourceBuddyId")
+        private fun sessionMeta(value: String, field: String): String {
+            require(value.isNotBlank() && value.length <= 128 && value.none { it.isISOControl() }) { "字段无效：$field" }
+            return value
+        }
         private fun definition(row: JsonObject): JsonObject {
             val required = editable + setOf("createdAt", "updatedAt", "version")
             require(row.keys.containsAll(required) && (required + optionalDefKeys).containsAll(row.keys)) { "定义包字段不匹配" }
@@ -67,6 +71,12 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             string(row, "description", 240, 0); string(row, "html", HTML_MAX_CHARS)
             if ("iconMediaId" in row) {
                 mediaId(string(row, "iconMediaId", 64))
+            }
+            if ("sourceSessionId" in row) {
+                sessionMeta(string(row, "sourceSessionId", 128), "sourceSessionId")
+            }
+            if ("sourceBuddyId" in row) {
+                sessionMeta(string(row, "sourceBuddyId", 128), "sourceBuddyId")
             }
             require(positive(row, "updatedAt") >= positive(row, "createdAt"))
             require(positive(row, "version") < Int.MAX_VALUE)
@@ -194,6 +204,12 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             fields.forEach { (k, v) -> put(k, v) }
             if ("iconMediaId" !in fields) {
                 previous?.get("iconMediaId")?.let { put("iconMediaId", it) }
+            }
+            if ("sourceSessionId" !in fields) {
+                previous?.get("sourceSessionId")?.let { put("sourceSessionId", it) }
+            }
+            if ("sourceBuddyId" !in fields) {
+                previous?.get("sourceBuddyId")?.let { put("sourceBuddyId", it) }
             }
             put("createdAt", previous?.getValue("createdAt") ?: JsonPrimitive(now)); put("updatedAt", now)
             put("version", 1L + (previous?.let { positive(it, "version") } ?: 0L))
@@ -386,5 +402,41 @@ object MiniAppShortcutContract {
         if (style == null || style.isEmpty()) return "light"
         require(style in HAPTIC_STYLES) { "不支持的触感类型：$style" }
         return style
+    }
+}
+
+enum class ShortcutPinPermission(val wire: String) {
+    ALLOWED("allowed"),
+    ASK("ask"),
+    DENIED("denied"),
+    UNKNOWN("unknown"),
+}
+
+/**
+ * Pure-JVM classifier for Xiaomi HyperOS / MIUI private `OP_INSTALL_SHORTCUT` (10017)
+ * AppOps permission checks so silent rejections are detected before calling requestPinShortcut.
+ */
+object MiniAppShortcutPermissionPolicy {
+    const val MIUI_OP_INSTALL_SHORTCUT = 10017
+    const val APP_OPS_MODE_ALLOWED = 0
+    const val APP_OPS_MODE_IGNORED = 1
+    const val APP_OPS_MODE_ERRORED = 2
+    const val APP_OPS_MODE_DEFAULT = 3
+    const val APP_OPS_MODE_ASK = 5
+
+    private val XIAOMI_BRANDS = setOf("xiaomi", "redmi", "poco")
+
+    fun isXiaomiRom(manufacturer: String?, brand: String?, miuiVersion: String?): Boolean {
+        val m = manufacturer?.trim()?.lowercase().orEmpty()
+        val b = brand?.trim()?.lowercase().orEmpty()
+        val v = miuiVersion?.trim().orEmpty()
+        return v.isNotEmpty() || m in XIAOMI_BRANDS || b in XIAOMI_BRANDS
+    }
+
+    fun classifyMiuiOpMode(opMode: Int?): ShortcutPinPermission = when (opMode) {
+        APP_OPS_MODE_ALLOWED -> ShortcutPinPermission.ALLOWED
+        APP_OPS_MODE_IGNORED, APP_OPS_MODE_ERRORED -> ShortcutPinPermission.DENIED
+        APP_OPS_MODE_ASK -> ShortcutPinPermission.ASK
+        else -> ShortcutPinPermission.UNKNOWN
     }
 }

@@ -1,5 +1,6 @@
 package com.dshpocket.agent
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,13 +15,17 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
+import android.os.Process
+import android.provider.Settings
 import android.text.TextPaint
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.dshpocket.SplashActivity
 import com.dshpocket.agent.core.MiniAppShortcutContract
+import com.dshpocket.agent.core.MiniAppShortcutPermissionPolicy
 import com.dshpocket.agent.core.MiniAppStore
+import com.dshpocket.agent.core.ShortcutPinPermission
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -219,6 +224,78 @@ internal object MiniAppShortcuts {
         return arr.toString()
     }
 
+    private fun miuiVersionName(): String? = runCatching {
+        val cls = Class.forName("android.os.SystemProperties")
+        val getter = cls.getMethod("get", String::class.java, String::class.java)
+        (getter.invoke(null, "ro.miui.ui.version.name", "") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    fun checkPinPermission(context: Context): ShortcutPinPermission {
+        if (!MiniAppShortcutPermissionPolicy.isXiaomiRom(Build.MANUFACTURER, Build.BRAND, miuiVersionName())) {
+            return ShortcutPinPermission.UNKNOWN
+        }
+        val opMode = runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return@runCatching null
+            val method = AppOpsManager::class.java.getMethod(
+                "checkOpNoThrow",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java,
+            )
+            method.invoke(
+                appOps,
+                MiniAppShortcutPermissionPolicy.MIUI_OP_INSTALL_SHORTCUT,
+                Process.myUid(),
+                context.packageName,
+            ) as? Int
+        }.getOrNull()
+        return MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(opMode)
+    }
+
+    /**
+     * Opens the system permission editor where the user can enable "桌面快捷方式"
+     * (Xiaomi/HyperOS permission editor first, graceful fallback to App Details).
+     */
+    fun openShortcutPermissionSettings(context: Context): Boolean {
+        val candidates = mutableListOf<Intent>()
+        if (MiniAppShortcutPermissionPolicy.isXiaomiRom(Build.MANUFACTURER, Build.BRAND, miuiVersionName())) {
+            candidates += Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity",
+                )
+                putExtra("extra_pkgname", context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            candidates += Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.AppPermissionsEditorActivity",
+                )
+                putExtra("extra_pkgname", context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            candidates += Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        candidates += Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        for (intent in candidates) {
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return true
+        }
+        return false
+    }
+
     fun pin(context: Context, store: MiniAppStore, appId: String): JSONObject {
         val id = MiniAppStore.id(appId)
         val definition = store.export(id)
@@ -234,7 +311,19 @@ internal object MiniAppShortcuts {
             return JSONObject()
                 .put("supported", false)
                 .put("requested", false)
+                .put("permissionDenied", false)
+                .put("permissionState", ShortcutPinPermission.UNKNOWN.wire)
                 .put("message", "当前手机桌面暂不支持固定快捷方式，请在系统权限中开启「创建桌面快捷方式」后重试")
+        }
+
+        val permission = checkPinPermission(context)
+        if (permission == ShortcutPinPermission.DENIED) {
+            return JSONObject()
+                .put("supported", true)
+                .put("requested", false)
+                .put("permissionDenied", true)
+                .put("permissionState", permission.wire)
+                .put("message", "当前系统拦截了「桌面快捷方式」权限，开启后即可把「$name」放到桌面")
         }
 
         return try {
@@ -258,6 +347,8 @@ internal object MiniAppShortcuts {
             JSONObject()
                 .put("supported", true)
                 .put("requested", requested)
+                .put("permissionDenied", false)
+                .put("permissionState", permission.wire)
                 .put(
                     "message",
                     if (requested) "已向桌面发送「$name」快捷方式请求，请在系统弹窗确认"
@@ -267,6 +358,8 @@ internal object MiniAppShortcuts {
             JSONObject()
                 .put("supported", false)
                 .put("requested", false)
+                .put("permissionDenied", false)
+                .put("permissionState", permission.wire)
                 .put("message", error.message?.takeIf { it.isNotBlank() } ?: "暂时无法添加到桌面，请稍后重试")
         }
     }

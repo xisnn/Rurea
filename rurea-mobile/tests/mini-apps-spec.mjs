@@ -19,9 +19,18 @@ const {
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
   chunkMiniAppPairs,
+  classifyMiniAppPinOutcome,
   formatMiniAppBadge,
   formatMissingShortcutNotice,
+  resolveMiniAppEditSessionRoute,
 } = loadPureTs('src/core/miniAppWorkbench.ts');
+const {
+  setPendingSkillDraft,
+  setPendingMiniAppIntent,
+  consumePendingSkillDraft,
+  consumePendingComposerIntent,
+  subscribePendingComposerIntent,
+} = loadPureTs('src/core/agentSkills.ts');
 
 const android = 'android/app/src/main/java/com/dshpocket/agent/';
 const view = read(android + 'MiniAppView.kt');
@@ -202,4 +211,142 @@ test('migration validates the optional mini app snapshot before journaling and S
   assert.ok(backup.includes('apps?.let(miniApps::restore)'));
   const picker = read(android + 'MiniAppDocuments.kt');
   for (const part of ['ACTION_OPEN_DOCUMENT','ACTION_CREATE_DOCUMENT','MiniAppStore.PACKAGE_BYTES','importNew(raw)','decodeToString(throwOnInvalidSequence = true)']) assert.ok(picker.includes(part));
+});
+
+test('R27.28 pin permission outcome classification and MIUI OP_INSTALL_SHORTCUT detection + settings UI are wired', () => {
+  const denied = classifyMiniAppPinOutcome({
+    supported: true,
+    requested: false,
+    permissionDenied: true,
+    permissionState: 'denied',
+    message: '当前系统拦截了「桌面快捷方式」权限',
+  });
+  assert.equal(denied.kind, 'permission_denied');
+  assert.equal(denied.showSettingsAction, true);
+
+  const unsupported = classifyMiniAppPinOutcome({
+    supported: false,
+    requested: false,
+    message: '当前手机桌面暂不支持',
+  });
+  assert.equal(unsupported.kind, 'unsupported');
+  assert.equal(unsupported.showSettingsAction, false);
+
+  const requested = classifyMiniAppPinOutcome({
+    supported: true,
+    requested: true,
+    permissionState: 'ask',
+    message: '已向桌面发送请求',
+  });
+  assert.equal(requested.kind, 'requested');
+  assert.equal(requested.showSettingsAction, true);
+
+  const rejected = classifyMiniAppPinOutcome({
+    supported: true,
+    requested: false,
+    message: '桌面未接受添加请求',
+  });
+  assert.equal(rejected.kind, 'rejected');
+  assert.equal(rejected.showSettingsAction, true);
+
+  const shortcuts = read(android + 'MiniAppShortcuts.kt');
+  for (const token of [
+    'checkPinPermission',
+    'MIUI_OP_INSTALL_SHORTCUT',
+    'checkOpNoThrow',
+    'permissionDenied',
+    'openShortcutPermissionSettings',
+    'miui.intent.action.APP_PERM_EDITOR',
+    'ACTION_APPLICATION_DETAILS_SETTINGS',
+  ]) {
+    assert.ok(shortcuts.includes(token), `MiniAppShortcuts.kt missing: ${token}`);
+  }
+  const screen = read('src/screens/MiniAppsScreen.tsx');
+  assert.ok(screen.includes('去开启权限'));
+  assert.ok(screen.includes('没看到弹窗？去开权限'));
+  assert.ok(screen.includes('openShortcutSettings'));
+  const moduleKt = read(android + 'AgentModule.kt');
+  assert.ok(moduleKt.includes('openShortcutPermissionSettings'));
+  assert.ok(moduleKt.includes('"openShortcutSettings"'));
+});
+
+test('R27.28 continue-edit routes to source session when alive, creates dedicated session when deleted or legacy', () => {
+  const sessions = [
+    {id: 'sess_current', buddyId: null},
+    {id: 'sess_creator', buddyId: 'buddy_rurea'},
+  ];
+
+  // 1. Original session exists and differs from active -> switchSession
+  assert.deepEqual(
+    resolveMiniAppEditSessionRoute({
+      sourceSessionId: 'sess_creator',
+      activeSessionId: 'sess_current',
+      sessions,
+      miniAppName: '四级背词机',
+    }),
+    {action: 'switch', targetSessionId: 'sess_creator'},
+  );
+
+  // 2. Original session is already active -> keep
+  assert.deepEqual(
+    resolveMiniAppEditSessionRoute({
+      sourceSessionId: 'sess_creator',
+      activeSessionId: 'sess_creator',
+      sessions,
+      miniAppName: '四级背词机',
+    }),
+    {action: 'keep', targetSessionId: 'sess_creator'},
+  );
+
+  // 3. Original session was deleted -> createSession with descriptive title
+  assert.deepEqual(
+    resolveMiniAppEditSessionRoute({
+      sourceSessionId: 'sess_deleted',
+      activeSessionId: 'sess_current',
+      sessions,
+      miniAppName: '四级背词机',
+    }),
+    {action: 'create', newSessionTitle: '小工具 · 四级背词机'},
+  );
+
+  // 4. Legacy mini app without sourceSessionId -> createSession
+  assert.deepEqual(
+    resolveMiniAppEditSessionRoute({
+      sourceSessionId: null,
+      activeSessionId: 'sess_current',
+      sessions,
+      miniAppName: '极简记账',
+    }),
+    {action: 'create', newSessionTitle: '小工具 · 极简记账'},
+  );
+
+  // Pending intent pub/sub & backward compatibility with setPendingSkillDraft
+  let notified = 0;
+  const unsub = subscribePendingComposerIntent(() => { notified += 1; });
+  setPendingMiniAppIntent({
+    draft: '请修改小工具',
+    mode: 'edit',
+    miniAppId: 'cet4',
+    miniAppName: '四级背词机',
+    sourceSessionId: 'sess_creator',
+  });
+  assert.equal(notified, 1);
+  const consumed = consumePendingComposerIntent();
+  assert.equal(consumed?.mode, 'edit');
+  assert.equal(consumed?.sourceSessionId, 'sess_creator');
+  assert.equal(consumePendingComposerIntent(), null);
+
+  setPendingSkillDraft('传统技能草稿');
+  assert.equal(notified, 2);
+  assert.equal(consumePendingSkillDraft(), '传统技能草稿');
+  unsub();
+
+  // Cross-layer wiring checks
+  const intake = read('src/screens/useAgentButlerIntake.ts');
+  assert.ok(intake.includes('resolveMiniAppEditSessionRoute'));
+  assert.ok(intake.includes('agentClient.switchSession'));
+  assert.ok(intake.includes('agentClient.createSession'));
+  assert.ok(intake.includes('subscribePendingComposerIntent'));
+  const runtimeKt = read(android + 'AgentRuntime.kt');
+  assert.ok(runtimeKt.includes('sourceSessionId = targetSessionId'));
 });

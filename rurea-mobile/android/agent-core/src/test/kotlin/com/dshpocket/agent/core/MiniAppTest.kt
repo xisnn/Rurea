@@ -433,4 +433,63 @@ class MiniAppTest {
         s.delete("dog_vocab")
         assertNull(s.resolvePhoto("dog_vocab", secondIconId))
     }
+
+    @Test fun sourceSessionMetadataPersistsPreservesOnUpdateAndStaysCompatibleWithLegacyDefinitions() {
+        val root = tmp.newFolder().toPath()
+        val s = MiniAppStore(root)
+
+        // 1. Legacy definition without sourceSessionId / sourceBuddyId loads and exports cleanly.
+        s.define(def("legacy_app"), false)
+        assertNull(s.export("legacy_app")["sourceSessionId"])
+        assertNull(s.list().first { it.jsonObject["id"]?.jsonPrimitive?.content == "legacy_app" }.jsonObject["sourceSessionId"])
+
+        // 2. miniapp_create in a chat session records sourceSessionId & sourceBuddyId into definition and list summary.
+        val toolsSession1 = miniAppTools(s, sourceSessionId = "sess_alpha", sourceBuddyId = "buddy_rurea").associateBy { it.spec.name }
+        val createArgs = mapOf(
+            "miniappId" to "vocab_tracker",
+            "name" to "四级背词机",
+            "icon" to "词",
+            "description" to "带会话溯源的背词机",
+            "html" to "<main>v1</main>",
+        )
+        val created = Json.parseToJsonElement(
+            toolsSession1.getValue("miniapp_create").execute(ToolCall("c1", "miniapp_create", createArgs)).content,
+        ).jsonObject
+        assertEquals("sess_alpha", created.getValue("sourceSessionId").jsonPrimitive.content)
+        assertEquals("buddy_rurea", created.getValue("sourceBuddyId").jsonPrimitive.content)
+
+        // Persists across reload and appears in list() summary.
+        val reloaded = MiniAppStore(root)
+        val summary = reloaded.list().first { it.jsonObject["id"]?.jsonPrimitive?.content == "vocab_tracker" }.jsonObject
+        assertEquals("sess_alpha", summary.getValue("sourceSessionId").jsonPrimitive.content)
+        assertEquals("buddy_rurea", summary.getValue("sourceBuddyId").jsonPrimitive.content)
+
+        // 3. Updating without session metadata preserves existing sourceSessionId & sourceBuddyId.
+        reloaded.define(def("vocab_tracker"), update = true)
+        assertEquals("sess_alpha", reloaded.export("vocab_tracker").getValue("sourceSessionId").jsonPrimitive.content)
+        assertEquals("buddy_rurea", reloaded.export("vocab_tracker").getValue("sourceBuddyId").jsonPrimitive.content)
+
+        // 4. Updating from a new session updates sourceSessionId to the latest editing session.
+        val toolsSession2 = miniAppTools(reloaded, sourceSessionId = "sess_beta", sourceBuddyId = "buddy_hotaru").associateBy { it.spec.name }
+        toolsSession2.getValue("miniapp_update").execute(ToolCall("u1", "miniapp_update", createArgs + ("html" to "<main>v2</main>")))
+        assertEquals("sess_beta", reloaded.export("vocab_tracker").getValue("sourceSessionId").jsonPrimitive.content)
+        assertEquals("buddy_hotaru", reloaded.export("vocab_tracker").getValue("sourceBuddyId").jsonPrimitive.content)
+    }
+
+    @Test fun miuiShortcutPermissionPolicyClassifiesModesAndXiaomiRomsAccurately() {
+        assertTrue(MiniAppShortcutPermissionPolicy.isXiaomiRom("Xiaomi", "Redmi", ""))
+        assertTrue(MiniAppShortcutPermissionPolicy.isXiaomiRom("xiaomi", "Xiaomi", null))
+        assertTrue(MiniAppShortcutPermissionPolicy.isXiaomiRom("POCO", "poco", null))
+        assertTrue(MiniAppShortcutPermissionPolicy.isXiaomiRom("Other", "Other", "V816"))
+        assertFalse(MiniAppShortcutPermissionPolicy.isXiaomiRom("Google", "google", ""))
+        assertFalse(MiniAppShortcutPermissionPolicy.isXiaomiRom("samsung", "samsung", null))
+
+        assertEquals(ShortcutPinPermission.ALLOWED, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(MiniAppShortcutPermissionPolicy.APP_OPS_MODE_ALLOWED))
+        assertEquals(ShortcutPinPermission.DENIED, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(MiniAppShortcutPermissionPolicy.APP_OPS_MODE_IGNORED))
+        assertEquals(ShortcutPinPermission.DENIED, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(MiniAppShortcutPermissionPolicy.APP_OPS_MODE_ERRORED))
+        assertEquals(ShortcutPinPermission.ASK, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(MiniAppShortcutPermissionPolicy.APP_OPS_MODE_ASK))
+        assertEquals(ShortcutPinPermission.UNKNOWN, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(MiniAppShortcutPermissionPolicy.APP_OPS_MODE_DEFAULT))
+        assertEquals(ShortcutPinPermission.UNKNOWN, MiniAppShortcutPermissionPolicy.classifyMiuiOpMode(null))
+        assertEquals(10017, MiniAppShortcutPermissionPolicy.MIUI_OP_INSTALL_SHORTCUT)
+    }
 }
