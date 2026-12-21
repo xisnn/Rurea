@@ -84,6 +84,153 @@ export const DIRECT_CHECK_TIMEOUT_MS = 7_000;
 export const MIRROR_CHECK_TIMEOUT_MS = 9_000;
 export const DIRECT_DOWNLOAD_TIMEOUT_MS = 8_000;
 export const MIRROR_DOWNLOAD_TIMEOUT_MS = 15_000;
+/** 落盘下载首字节 watchdog：避免 OkHttp readTimeout=0 时建连后一直卡 0% 不回退镜像。 */
+export const DOWNLOAD_FIRST_BYTE_TIMEOUT_MS = 12_000;
+/** 落盘下载停滞 watchdog：连续无字节增长超过该时长则取消并切换下一通道。 */
+export const DOWNLOAD_STALL_TIMEOUT_MS = 15_000;
+
+export class DownloadCancelledError extends Error {
+  constructor(message = '已取消下载') {
+    super(message);
+    this.name = 'DownloadCancelledError';
+  }
+}
+
+export interface MonitoredDownloadTaskLike<T> extends PromiseLike<T> {
+  cancel?: () => unknown;
+  progress?: (
+    config: { interval: number },
+    callback: (received: number | string, total: number | string) => void,
+  ) => unknown;
+}
+
+export interface DownloadAbortSignalLike {
+  readonly aborted: boolean;
+  addEventListener?: (type: 'abort', listener: () => void) => void;
+  removeEventListener?: (type: 'abort', listener: () => void) => void;
+}
+
+/**
+ * 监控落盘下载任务：提供首字节超时、传输停滞 watchdog 与外部手动取消能力。
+ * 一旦建连后长时间无首字节或中途停滞无进展，主动 `task.cancel()` 并抛超时错，
+ * 让多通道循环在十几秒内自动切换至国内加速镜像，而不是永远卡在 0%。
+ */
+export function runMonitoredDownloadTask<T>(params: {
+  task: MonitoredDownloadTaskLike<T>;
+  firstByteTimeoutMs?: number;
+  stallTimeoutMs?: number;
+  signal?: DownloadAbortSignalLike;
+  onProgress?: (received: number, total: number) => void;
+}): Promise<T> {
+  const {
+    task,
+    firstByteTimeoutMs = DOWNLOAD_FIRST_BYTE_TIMEOUT_MS,
+    stallTimeoutMs = DOWNLOAD_STALL_TIMEOUT_MS,
+    signal,
+    onProgress,
+  } = params;
+
+  const cancelTaskSafe = () => {
+    try {
+      const maybe = task.cancel?.();
+      if (maybe && typeof (maybe as PromiseLike<unknown>).then === 'function') {
+        void (maybe as PromiseLike<unknown>).then(undefined, () => undefined);
+      }
+    } catch {
+      // 忽略底层取消时的竞态异常
+    }
+  };
+
+  if (signal?.aborted) {
+    cancelTaskSafe();
+    return Promise.reject(new DownloadCancelledError());
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastReceived = 0;
+    let gotFirstByte = false;
+
+    const clearWatchdog = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const cleanup = () => {
+      clearWatchdog();
+      if (signal?.removeEventListener) {
+        try {
+          signal.removeEventListener('abort', handleAbort);
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const finishReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const finishResolve = (value: T) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const armWatchdog = (ms: number, reason: string) => {
+      clearWatchdog();
+      if (!ms || ms <= 0) return;
+      timer = setTimeout(() => {
+        if (settled) return;
+        cancelTaskSafe();
+        finishReject(new Error(reason));
+      }, ms);
+    };
+
+    const handleAbort = () => {
+      if (settled) return;
+      cancelTaskSafe();
+      finishReject(new DownloadCancelledError());
+    };
+
+    if (signal?.addEventListener) {
+      signal.addEventListener('abort', handleAbort);
+    }
+
+    armWatchdog(firstByteTimeoutMs, '连接响应超时（未收到安装包数据）');
+
+    if (typeof task.progress === 'function') {
+      try {
+        task.progress({ interval: 200 }, (receivedRaw, totalRaw) => {
+          if (settled) return;
+          const rx = Number(receivedRaw);
+          const tt = Number(totalRaw);
+          const safeRx = Number.isFinite(rx) && rx > 0 ? rx : 0;
+          const safeTt = Number.isFinite(tt) && tt > 0 ? tt : 0;
+          onProgress?.(safeRx, safeTt);
+          if (safeRx > lastReceived) {
+            lastReceived = safeRx;
+            gotFirstByte = true;
+            armWatchdog(stallTimeoutMs, '下载停滞超时');
+          } else if (gotFirstByte && safeRx === lastReceived) {
+            // 无新增字节，不续期停滞计时器
+          }
+        });
+      } catch {
+        // 某些 mock task 可能无 progress 实现，仍保留首字节 watchdog
+      }
+    }
+
+    Promise.resolve(task).then(finishResolve, finishReject);
+  });
+}
 
 export function normalizeUpdateChannel(raw: string | null | undefined): UpdateChannelMode {
   if (raw === 'mirror' || raw === 'direct' || raw === 'auto') return raw;
@@ -436,8 +583,17 @@ export function summarizeReleaseNotes(notes: string, maxLines = 5): string {
 }
 
 export function formatUpdateError(err: unknown): string {
+  if (err instanceof DownloadCancelledError) {
+    return '已取消下载';
+  }
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const lower = raw.toLowerCase();
+  if (raw.includes('下载停滞超时')) {
+    return '下载停滞超时';
+  }
+  if (raw.includes('连接响应超时')) {
+    return '连接响应超时';
+  }
   if (lower.includes('abort') || lower.includes('timeout') || lower.includes('timed out')) {
     return '连接超时';
   }

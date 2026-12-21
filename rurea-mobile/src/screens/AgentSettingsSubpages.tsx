@@ -30,6 +30,7 @@ import { settingsText } from '../core/settingsStrings';
 import {
   checkForUpdateDetailed,
   downloadAndInstall,
+  DownloadCancelledError,
   formatBytes,
   InstallPermissionError,
   openInstallPermissionSettings,
@@ -599,6 +600,15 @@ export function SettingsAboutPage({
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const checkingRef = useRef(false);
+  const downloadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      downloadAbortRef.current?.abort();
+      downloadAbortRef.current = null;
+    },
+    [],
+  );
 
   // 若后台静默检查刚刚发现了新版本，且当前页仍是初始空闲态，同步展示出来
   useEffect(() => {
@@ -651,10 +661,18 @@ export function SettingsAboutPage({
     });
   }, [onOpenReleaseOverride, showDialog]);
 
+  const handleCancelDownload = useCallback(() => {
+    haptic('tick');
+    downloadAbortRef.current?.abort();
+    downloadAbortRef.current = null;
+  }, []);
+
   const handleDownloadAndInstall = useCallback(
     async (release: ReleaseInfo) => {
       if (downloading) return;
       haptic('confirm');
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      downloadAbortRef.current = controller;
       setDownloading(true);
       setDownloadError(null);
       setProgress({
@@ -665,9 +683,17 @@ export function SettingsAboutPage({
         stage: 'downloading',
       });
       try {
-        const fn = onDownloadOverride ?? downloadAndInstall;
-        await fn(release, (p) => setProgress(p), channel);
+        if (onDownloadOverride) {
+          await onDownloadOverride(release, (p) => setProgress(p), channel);
+        } else {
+          await downloadAndInstall(release, (p) => setProgress(p), channel, {
+            signal: controller?.signal,
+          });
+        }
       } catch (err) {
+        if (err instanceof DownloadCancelledError) {
+          return;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         setDownloadError(msg);
         if (err instanceof SignatureMismatchError) {
@@ -687,6 +713,9 @@ export function SettingsAboutPage({
           ]);
         }
       } finally {
+        if (downloadAbortRef.current === controller) {
+          downloadAbortRef.current = null;
+        }
         setDownloading(false);
       }
     },
@@ -732,7 +761,7 @@ export function SettingsAboutPage({
         ? '校验通过，正在唤起系统安装器…'
         : `正在通过${progress.via ?? updateChannelLabel(channel)}下载 · ${progressPct}%` +
           (progress.total > 0
-            ? `（${formatBytes(progress.received)} / ${formatBytes(progress.total)}）`
+            ? `（${progress.received > 0 ? formatBytes(progress.received) : '0 B'} / ${formatBytes(progress.total)}）`
             : '');
 
   return (
@@ -847,6 +876,24 @@ export function SettingsAboutPage({
                     : '下载并安装'}
               </Text>
             </Pressable>
+            {downloading && progress?.stage === 'downloading' ? (
+              <Pressable
+                onPress={handleCancelDownload}
+                accessibilityRole="button"
+                accessibilityLabel="取消下载"
+                testID="about-download-cancel-btn"
+                style={{
+                  minHeight: 44,
+                  borderRadius: tv.radius.md,
+                  backgroundColor: tv.colors.fillControl,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 14,
+                }}
+              >
+                <Text style={{ color: tv.colors.text, fontSize: tv.type.sm, fontWeight: '600' }}>取消</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleOpenRelease}
               accessibilityRole="button"
