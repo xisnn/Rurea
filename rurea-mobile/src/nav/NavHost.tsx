@@ -173,6 +173,15 @@ interface NavEntry {
   uiOffset?: UiMotionScalar;
 }
 
+interface UiDragState {
+  canEdgeBack: UiMotionScalar;
+  /** 1 = 顶页正跟着手指走；JS 侧打断导航时置 0，本次触摸剩余的位移随即作废。 */
+  dragging: UiMotionScalar;
+  paneWidth: UiMotionScalar;
+  touchStartX: UiMotionScalar;
+  touchStartY: UiMotionScalar;
+}
+
 interface CachedPaneRecord {
   screen: Screen;
   active: boolean;
@@ -252,20 +261,24 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
   const motionToken = useRef(0);
   const paneCacheRef = useRef(new Map<number, CachedPaneRecord>());
 
-  const uiDragState = UI_THREAD_NAV
+  // 整个对象必须跨渲染稳定：updateMoving / interrupt 依赖它，而 interrupt 一变，
+  // 下方按 [width, reduceMotion] 复位的 effect 就会重跑，把正在播放的转场和拖动全部打断。
+  const uiDragStateRef = useRef<UiDragState | null>(null);
+  const nextUiDragState = UI_THREAD_NAV
     ? {
         canEdgeBack: REANIMATED!.useSharedValue(0),
+        dragging: REANIMATED!.useSharedValue(0),
         paneWidth: REANIMATED!.useSharedValue(paneWidth),
-        reduced: REANIMATED!.useSharedValue(reduceMotion ? 1 : 0),
         touchStartX: REANIMATED!.useSharedValue(0),
         touchStartY: REANIMATED!.useSharedValue(0),
       }
     : null;
+  uiDragStateRef.current ??= nextUiDragState;
+  const uiDragState = uiDragStateRef.current;
 
   if (uiDragState) {
     uiDragState.canEdgeBack.value = !moving && !columns && entries.length > 1 ? 1 : 0;
     uiDragState.paneWidth.value = Math.max(1, paneWidth);
-    uiDragState.reduced.value = reduceMotion ? 1 : 0;
   }
 
   const updateEntries = useCallback((next: NavEntry[]) => {
@@ -288,6 +301,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
     pendingPop.current = null;
     pendingEnter.current = null;
     committed.current = false;
+    if (uiDragState) uiDragState.dragging.value = 0;
     const current = entriesRef.current;
     const top = current[current.length - 1];
     stopEntryMotion(top);
@@ -297,7 +311,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
       setEntryOffsetImmediate(top, 0);
     }
     updateMoving(false);
-  }, [updateEntries, updateMoving]);
+  }, [uiDragState, updateEntries, updateMoving]);
 
   const play = useCallback((entry: NavEntry, destination: 0 | 1, done: () => void, duration?: number) => {
     const token = ++motionToken.current;
@@ -452,10 +466,14 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
   }, [interrupt, play]);
 
   const beginUiEdgeDrag = useCallback(() => {
-    if (movingRef.current || columnsRef.current || entriesRef.current.length <= 1) return;
+    // 手势在 UI 线程先行激活，JS 可能刚开始另一次导航：立即落定，不能让顶页停在半路。
+    if (movingRef.current || columnsRef.current || entriesRef.current.length <= 1) {
+      interrupt();
+      return;
+    }
     committed.current = true;
     updateMoving(true);
-  }, [updateMoving]);
+  }, [interrupt, updateMoving]);
 
   const finishUiEdgeDrag = useCallback((shouldPop: boolean) => {
     if (!committed.current) return;
@@ -474,6 +492,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
     const runOnJS = uiRunOnJS;
     const cancelAnim = uiCancelAnimation;
     const canEdge = uiDragState.canEdgeBack;
+    const dragging = uiDragState.dragging;
     const paneW = uiDragState.paneWidth;
     const startX = uiDragState.touchStartX;
     const startY = uiDragState.touchStartY;
@@ -481,11 +500,15 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
     const edgeW = EDGE_WIDTH;
     const dismissRatio = DISMISS_RATIO;
     const flingVel = FLING_VELOCITY;
+    const activeState = RNGH!.State.ACTIVE;
 
+    // 激活后触摸回调仍会继续触发，而此时 canEdge 已随 moving 归零；
+    // 起手判定只在激活前有效，否则会把进行中的拖动自己掐断。
     return RNGH!.Gesture.Pan()
       .manualActivation(true)
       .onTouchesDown((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (!canEdge.value || e.numberOfTouches !== 1) {
           manager.fail();
           return;
@@ -500,6 +523,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
       })
       .onTouchesMove((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (!canEdge.value) {
           manager.fail();
           return;
@@ -518,31 +542,29 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
       })
       .onStart(() => {
         'worklet';
+        dragging.value = 1;
         if (cancelAnim) cancelAnim(activeOffset as never);
         if (schedule) schedule(beginUiEdgeDrag);
         else if (runOnJS) runOnJS(beginUiEdgeDrag)();
       })
       .onUpdate((e) => {
         'worklet';
+        if (!dragging.value) return;
         const w = paneW.value > 1 ? paneW.value : 1;
         const dx = e.translationX > 0 ? e.translationX : 0;
         activeOffset.value = dx / w;
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
         'worklet';
+        if (!dragging.value) return;
+        dragging.value = 0;
         const dx = e.translationX;
         const vx = e.velocityX / 1000;
         const w = paneW.value > 1 ? paneW.value : 1;
-        const shouldPop = dx > 0 && (vx > flingVel || dx > w * dismissRatio);
+        // 激活后被系统取消也会进 onEnd（success=false）：只回弹，绝不返回。
+        const shouldPop = success && dx > 0 && (vx > flingVel || dx > w * dismissRatio);
         if (schedule) schedule(finishUiEdgeDrag, shouldPop);
         else if (runOnJS) runOnJS(finishUiEdgeDrag)(shouldPop);
-      })
-      .onFinalize((_e, success) => {
-        'worklet';
-        if (!success) {
-          if (schedule) schedule(finishUiEdgeDrag, false);
-          else if (runOnJS) runOnJS(finishUiEdgeDrag)(false);
-        }
       });
   }, [beginUiEdgeDrag, finishUiEdgeDrag, topUiOffset, uiDragState]);
 

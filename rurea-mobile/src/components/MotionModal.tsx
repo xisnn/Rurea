@@ -383,11 +383,14 @@ function UiThreadSheetPanel({
     const dismissVel = SHEET_DISMISS_VELOCITY;
     const dismissRatio = SHEET_DISMISS_RATIO;
     const sheetExitMs = MOTION.sheetExit;
+    const activeState = RNGH!.State.ACTIVE;
 
     return RNGH!.Gesture.Pan()
       .manualActivation(true)
       .onTouchesDown((e, manager) => {
         'worklet';
+        // 激活后触摸回调仍会触发；起手判定只在激活前有效，否则拖动中手指一偏就会被掐断。
+        if (e.state === activeState) return;
         if (e.numberOfTouches !== 1) {
           manager.fail();
           return;
@@ -404,6 +407,7 @@ function UiThreadSheetPanel({
       })
       .onTouchesMove((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         const t = e.allTouches[0];
         if (!t) return;
         const dx = t.absoluteX - touchStartX.value;
@@ -455,13 +459,15 @@ function UiThreadSheetPanel({
         const scrim = offset <= 0 ? 1 : Math.max(0, Math.min(1, 1 - offset / span));
         uiScrimFactor.value = scrim;
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
         'worklet';
         const h = sheetHeight.value > 0 ? sheetHeight.value : 360;
-        const dy = uiDragY.value;
+        // 减弱动效时面板不位移（uiDragY 恒为 0），关闭判定必须看手指位移。
+        const dy = e.translationY;
         const vy = e.velocityY / 1000;
         const threshold = Math.max(72, Math.min(160, h * dismissRatio));
-        const shouldClose = dy > 0 && ((vy >= dismissVel && dy > 18) || dy >= threshold);
+        // 被系统取消（success=false）的拖动只回弹，绝不关闭。
+        const shouldClose = success && dy > 0 && ((vy >= dismissVel && dy > 18) || dy >= threshold);
         if (shouldClose) {
           if (schedule) schedule(triggerDismissHaptic);
           else if (runOnJS) runOnJS(triggerDismissHaptic)();
@@ -485,7 +491,7 @@ function UiThreadSheetPanel({
           ) as unknown as number;
           return;
         }
-        if (reducedFlag.value || Math.abs(dy) < 0.5) {
+        if (reducedFlag.value || Math.abs(uiDragY.value) < 0.5) {
           uiDragY.value = 0;
           uiScrimFactor.value = 1;
           return;
@@ -497,18 +503,6 @@ function UiThreadSheetPanel({
           overshootClamping: true,
         }) as unknown as number;
         uiScrimFactor.value = withTiming(1, { duration: 160 }) as unknown as number;
-      })
-      .onFinalize((_e, success) => {
-        'worklet';
-        if (!success && uiDragY.value !== 0) {
-          uiDragY.value = withSpring(0, {
-            stiffness: 360,
-            damping: 34,
-            mass: 0.85,
-            overshootClamping: true,
-          }) as unknown as number;
-          uiScrimFactor.value = withTiming(1, { duration: 160 }) as unknown as number;
-        }
       });
   }, [
     inHandle,
@@ -666,12 +660,15 @@ function UiThreadSheetScrollPanel({
     const dismissVel = SHEET_DISMISS_VELOCITY;
     const dismissRatio = SHEET_DISMISS_RATIO;
     const sheetExitMs = MOTION.sheetExit;
+    const activeState = RNGH!.State.ACTIVE;
 
     const nativeScroll = RNGH!.Gesture.Native();
     const pan = RNGH!.Gesture.Pan()
       .manualActivation(true)
       .onTouchesDown((e, manager) => {
         'worklet';
+        // 激活后触摸回调仍会触发；起手判定只在激活前有效，否则拖动中手指一偏就会被掐断。
+        if (e.state === activeState) return;
         if (e.numberOfTouches !== 1) {
           manager.fail();
           return;
@@ -686,6 +683,7 @@ function UiThreadSheetScrollPanel({
       })
       .onTouchesMove((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (uiScrollY.value > 1) {
           manager.fail();
           return;
@@ -722,13 +720,15 @@ function UiThreadSheetScrollPanel({
         const span = h > 240 ? h : 240;
         uiScrimFactor.value = offset <= 0 ? 1 : Math.max(0, Math.min(1, 1 - offset / span));
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
         'worklet';
         const h = sheetHeight.value > 0 ? sheetHeight.value : 360;
-        const dy = uiDragY.value;
+        // 减弱动效时面板不位移（uiDragY 恒为 0），关闭判定必须看手指位移。
+        const dy = e.translationY;
         const vy = e.velocityY / 1000;
         const threshold = Math.max(72, Math.min(160, h * dismissRatio));
-        const shouldClose = dy > 0 && ((vy >= dismissVel && dy > 18) || dy >= threshold);
+        // 被系统取消（success=false）的拖动只回弹，绝不关闭。
+        const shouldClose = success && dy > 0 && ((vy >= dismissVel && dy > 18) || dy >= threshold);
         if (shouldClose) {
           if (schedule) schedule(triggerDismissHaptic);
           else if (runOnJS) runOnJS(triggerDismissHaptic)();
@@ -752,7 +752,7 @@ function UiThreadSheetScrollPanel({
           ) as unknown as number;
           return;
         }
-        if (reducedFlag.value || Math.abs(dy) < 0.5) {
+        if (reducedFlag.value || Math.abs(uiDragY.value) < 0.5) {
           uiDragY.value = 0;
           uiScrimFactor.value = 1;
           return;

@@ -4,12 +4,13 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 
 // Exercise the real components with deterministic hooks/Animated, without RN's
 // native runtime. Late completion callbacks deliberately remain callable so races
 // between an interrupted pop, a new push and unmount are covered.
 const require = createRequire(import.meta.url);
-function fixture() {
+function fixture({ uiThread = false } = {}) {
   const env = { reduced: false, width: 400, height: 800, fontScale: 1, keyboard: {}, animations: [], back: null };
   let owner;
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -118,6 +119,9 @@ function fixture() {
     '../design/haptics': { haptic() {} },
     '../design/theme': { useTheme: () => ({ colors: {}, type: {}, weight: {} }) },
   };
+  // 默认走 Node 回退分支；uiThread 打开后走真机的 Reanimated + RNGH 分支。
+  const ui = uiThread ? createUiThreadMock(react.useRef) : null;
+  if (ui) Object.assign(modules, ui.modules);
   function load(path) {
     const src = readFileSync(new URL(path, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(src, {
@@ -167,15 +171,20 @@ function fixture() {
   function host(render = (screen) => screen.name, rootIsList = false) {
     const result = mount(nav.NavHost, { initial: { name: 'Home' }, render, rootIsList });
     result.render();
-    const paneContainer = () => result.tree.props.children.find(child => child?.props?.onPanResponderMove || child?.type === 'View');
+    const paneContainer = () => {
+      const root = result.tree.props.children.find(child =>
+        child?.props?.onPanResponderMove || child?.type === 'View' || child?.type === 'GestureDetector');
+      return root.type === 'GestureDetector' ? root.props.children : root;
+    };
     Object.defineProperties(result, {
       nav: { get: () => result.tree.props.value },
       panes: { get: () => paneContainer().props.children },
       gesture: { get: () => paneContainer().props },
+      edgeGesture: { get: () => result.tree.props.children.find(child => child?.type === 'GestureDetector').props.gesture },
     });
     return result;
   }
-  return { env, load, mount, host };
+  return { env, ui, load, mount, host };
 }
 
 const names = (host) => Array.from(host.nav.stack, (screen) => screen.name);
@@ -573,5 +582,101 @@ test('NavHost caches inactive underlay panes and avoids re-rendering them during
   assert.equal(counts.Home, 2);
   assert.equal(counts.Settings, 2);
   assert.equal(counts.About, 1);
+  h.unmount();
+});
+
+// ── 真机分支：Reanimated + RNGH ─────────────────────────────────────────────
+function uiHost() {
+  const f = fixture({ uiThread: true });
+  const h = f.host();
+  // 真机上状态变化必然带来重渲染；每一步都多渲染几次，专门暴露「渲染打断动画」的问题。
+  const settle = () => { for (let i = 0; i < 3; i += 1) { f.ui.flush(); h.render(); } };
+  const finishMotion = () => { f.ui.animations.at(-1).finish(); settle(); };
+  const push = (name) => { h.nav.push(name); settle(); finishMotion(); };
+  const topOffset = () => h.panes.at(-1).props.uiOffset.value;
+  settle();
+  return { f, h, settle, finishMotion, push, topOffset, finger: () => f.ui.finger(() => h.edgeGesture, settle) };
+}
+
+test('UI thread: push and pop transitions survive the re-renders they trigger', () => {
+  const { f, h, settle, finishMotion } = uiHost();
+  h.nav.push('Settings'); settle();
+  const enter = f.ui.animations.at(-1);
+  assert.equal(enter.toValue, 0);
+  assert.equal(enter.live, true, 're-rendering must not cancel the enter transition');
+  finishMotion();
+  assert.equal(h.panes.at(-1).props.active, true);
+
+  h.nav.pop(); settle();
+  const exit = f.ui.animations.at(-1);
+  assert.equal(exit.toValue, 1);
+  assert.equal(exit.live, true, 're-rendering must not cancel the exit transition');
+  assert.deepEqual(names(h), ['Home', 'Settings'], 'the page leaves only after its exit transition');
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+  h.unmount();
+});
+
+test('UI thread: edge drag follows the finger to the end, then dismisses or springs back', () => {
+  const { h, push, finger, finishMotion, topOffset } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(20).move(100).move(240);
+  assert.equal(drag.active, true, 'the drag must stay active after React learns about it');
+  assert.equal(topOffset(), 235 / 400);
+  drag.up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+
+  push('About');
+  finger().down(5, 300).move(20).move(60).up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'About']);
+  assert.equal(topOffset(), 0);
+  assert.equal(h.panes.at(-1).props.active, true, 'input returns after the spring back');
+  h.unmount();
+});
+
+test('UI thread: an active edge drag tolerates vertical drift and a second finger', () => {
+  const { h, push, finger, finishMotion } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(40).move(60, 420).secondFinger().move(260, 420);
+  assert.equal(drag.active, true);
+  drag.up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+  h.unmount();
+});
+
+test('UI thread: a drag cancelled by the system never navigates back', () => {
+  const { h, push, finger, finishMotion, topOffset } = uiHost();
+  push('Settings');
+  finger().down(5, 300).move(20).move(300).cancel();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'Settings']);
+  assert.equal(topOffset(), 0);
+  h.unmount();
+});
+
+test('UI thread: navigating mid-drag resets the dragged page and ignores the rest of that drag', () => {
+  const { h, push, finger, settle, finishMotion } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(20).move(200);
+  const dragged = h.panes.at(-1).props.uiOffset;
+  h.nav.push('About'); settle();
+  drag.move(260).up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'Settings', 'About']);
+  assert.equal(dragged.value, 0, 'the page underneath must not stay displaced');
+  h.unmount();
+});
+
+test('UI thread: touches away from the edge or on the root page never start a drag', () => {
+  const { h, push, finger, topOffset } = uiHost();
+  assert.equal(finger().down(5, 300).move(200).up().active, false);
+  push('Settings');
+  assert.equal(finger().down(120, 300).move(320).up().active, false);
+  assert.equal(finger().down(5, 300).move(8, 360).move(200, 380).up().active, false, 'vertical intent yields to scrolling');
+  assert.equal(topOffset(), 0);
+  assert.deepEqual(names(h), ['Home', 'Settings']);
   h.unmount();
 });

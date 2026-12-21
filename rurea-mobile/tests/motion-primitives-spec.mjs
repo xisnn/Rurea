@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 
 test('a sheet yields to a nested list until its scroll offset returns to the top', () => {
   const f = fixture();
@@ -78,7 +79,7 @@ test('all scrolling SheetPanel callers register their offset with the shared han
   }
 });
 
-function fixture() {
+function fixture({ uiThread = false } = {}) {
   const slots = [], pending = [], animations = [];
   let cursor = 0, unmounted = false;
   const env = { reduced: false, listener: null, removed: false, initial: null, acceptsNavigationInput: true };
@@ -116,6 +117,8 @@ function fixture() {
       addEventListener(_event,listener){env.listener=listener;return {remove(){env.removed=true;}};},
     },
   };
+  // uiThread 打开后走真机的 Reanimated + RNGH 分支，默认仍是 Node 回退分支。
+  const ui = uiThread ? createUiThreadMock(react.useRef) : null;
   function load(file,extra='') {
     const source=fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
     const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2021}}).outputText;
@@ -123,6 +126,7 @@ function fixture() {
     vm.runInNewContext(code+extra,{exports,require(name){
       if(name==='react')return {...react,default:react};
       if(name==='react-native')return native;
+      if(ui&&name in ui.modules)return ui.modules[name];
       if(name==='../design/haptics')return {haptic() {}};
       if(name==='../nav/NavigationPane')return {useNavigationInput:()=>()=>env.acceptsNavigationInput};
       if(name==='../design/higLayout')return {};
@@ -134,7 +138,7 @@ function fixture() {
     }});
     return exports;
   }
-  return {env,native,animations,load,render(Component,props){cursor=0;const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const slot of slots)slot?.cleanup?.();}};
+  return {env,ui,native,animations,load,render(Component,props){cursor=0;const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const slot of slots)slot?.cleanup?.();}};
 }
 
 test('handle zone claims the sheet at any content offset while content still yields', () => {
@@ -431,3 +435,67 @@ test('MotionPressable fast-paths avoid Animated.Value and flatten for none/reduc
   hRow.render(RowMP, { feedback: 'row', onPress() {}, children: 'row item' });
   assert.equal(rowInterpolates, 0, 'row feedback must not build unused scale/opacity interpolations');
 });
+
+// ── 真机分支：底部弹层的 UI 线程手势 ─────────────────────────────────────────
+function uiSheet(exportName, { reduced = false } = {}) {
+  const f = fixture({ uiThread: true });
+  f.env.reduced = reduced;
+  const mod = f.load('components/MotionModal.tsx', 'exports.dragContext = SheetDragContext;');
+  const shared = f.ui.modules['react-native-reanimated'].makeMutable;
+  const drag = {
+    dragY: new f.native.Animated.Value(0), scrimFactor: new f.native.Animated.Value(1),
+    uiProgress: shared(1), uiDragY: shared(0), uiScrimFactor: shared(1),
+    closed: 0, requestClose() { drag.closed += 1; },
+  };
+  mod.dragContext.value = drag;
+  // SheetPanel 自身不占 hook 槽位，直接渲染它返回的 UI 线程面板。
+  const outer = f.render(mod[exportName], {});
+  const detector = f.render(outer.type, { ...outer.props, children: outer.children });
+  detector.children[0].props.onLayout({ nativeEvent: { layout: { height: 400, width: 400, y: 0 } } });
+  const gesture = detector.props.gesture;
+  const pan = gesture.gestures?.find(item => item.handlers) ?? gesture;
+  const settle = () => {
+    f.ui.flush();
+    for (const animation of f.ui.animations) if (animation.live) animation.finish();
+    f.ui.flush();
+  };
+  return { drag, settle, finger: () => f.ui.finger(() => pan) };
+}
+
+for (const panel of ['SheetPanel', 'SheetScrollPanel']) {
+  test(`UI thread ${panel}: an active pull survives sideways drift and closes past the threshold`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    const pull = finger().down(200, 150).move(200, 180).move(260, 185).secondFinger().move(260, 330);
+    assert.equal(pull.active, true, 'intent checks only apply before activation');
+    pull.up(); settle();
+    assert.equal(drag.closed, 1);
+  });
+
+  test(`UI thread ${panel}: a pull cancelled by the system springs back instead of closing`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    finger().down(200, 150).move(200, 180).move(200, 340).cancel(); settle();
+    assert.equal(drag.closed, 0);
+    assert.equal(drag.uiDragY.value, 0);
+    assert.equal(drag.uiScrimFactor.value, 1);
+  });
+
+  test(`UI thread ${panel}: a stray tap while the sheet slides out does not bring it back`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    finger().down(200, 150).move(200, 180).move(200, 340).up();
+    finger().down(200, 200).up(); settle();
+    assert.equal(drag.closed, 1);
+  });
+
+  test(`UI thread ${panel}: reduced motion still closes on a long pull and restores the scrim otherwise`, () => {
+    const long = uiSheet(panel, { reduced: true });
+    long.finger().down(200, 150).move(200, 180).move(200, 340).up(); long.settle();
+    assert.equal(long.drag.closed, 1);
+
+    for (const end of ['up', 'cancel']) {
+      const short = uiSheet(panel, { reduced: true });
+      short.finger().down(200, 150).move(200, 180).move(200, 200)[end](); short.settle();
+      assert.equal(short.drag.closed, 0);
+      assert.equal(short.drag.uiScrimFactor.value, 1, `scrim must recover after ${end}`);
+    }
+  });
+}

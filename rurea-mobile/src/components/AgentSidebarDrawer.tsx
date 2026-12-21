@@ -453,11 +453,14 @@ export function useSidebarGesture({
     const openDxMin = SIDEBAR_OPEN_DX_MIN;
     const flingVel = SIDEBAR_FLING_VELOCITY;
     const openThreshold = SIDEBAR_OPEN_THRESHOLD;
+    const activeState = RNGH!.State.ACTIVE;
 
     return RNGH!.Gesture.Pan()
       .manualActivation(true)
       .onTouchesDown((e, manager) => {
         'worklet';
+        // 激活后触摸回调仍会触发；起手判定只在激活前有效，否则拖动中手指一偏就会被掐断。
+        if (e.state === activeState) return;
         uiYieldChild.value = 0;
         if (!uiEnabledFlag.value || uiOpenFlag.value || e.numberOfTouches !== 1) {
           manager.fail();
@@ -479,6 +482,7 @@ export function useSidebarGesture({
       })
       .onTouchesMove((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (!uiEnabledFlag.value || uiOpenFlag.value) {
           manager.fail();
           return;
@@ -516,8 +520,10 @@ export function useSidebarGesture({
         const next = Math.max(0, Math.min(1, uiOrigin.value + e.translationX / dw));
         uiProgress.value = next;
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
         'worklet';
+        // 被系统取消时也会先进 onEnd，交给 onFinalize 回到起始状态。
+        if (!success) return;
         const vxPxMs = e.velocityX / 1000;
         const p = uiProgress.value;
         const willOpen = vxPxMs >= flingVel ? true : vxPxMs <= -flingVel ? false : p >= openThreshold;
@@ -555,11 +561,13 @@ export function useSidebarGesture({
     const closeDxMin = SIDEBAR_CLOSE_DX_MIN;
     const flingVel = SIDEBAR_FLING_VELOCITY;
     const keepThreshold = SIDEBAR_CLOSE_KEEP_THRESHOLD;
+    const activeState = RNGH!.State.ACTIVE;
 
     return RNGH!.Gesture.Pan()
       .manualActivation(true)
       .onTouchesDown((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (!uiOpenFlag.value || e.numberOfTouches !== 1) {
           manager.fail();
           return;
@@ -574,6 +582,7 @@ export function useSidebarGesture({
       })
       .onTouchesMove((e, manager) => {
         'worklet';
+        if (e.state === activeState) return;
         if (!uiOpenFlag.value) {
           manager.fail();
           return;
@@ -603,8 +612,10 @@ export function useSidebarGesture({
         const next = Math.max(0, Math.min(1, uiOrigin.value + e.translationX / dw));
         uiProgress.value = next;
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
         'worklet';
+        // 被系统取消时也会先进 onEnd，交给 onFinalize 回到起始状态。
+        if (!success) return;
         const vxPxMs = e.velocityX / 1000;
         const p = uiProgress.value;
         const keepOpen = vxPxMs >= flingVel ? true : vxPxMs <= -flingVel ? false : p > keepThreshold;

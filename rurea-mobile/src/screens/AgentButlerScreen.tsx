@@ -1103,14 +1103,16 @@ export function AgentButlerScreen({
   );
   const hasPendingApprovalRef = useRef(Boolean(pending));
   hasPendingApprovalRef.current = Boolean(pending);
+  // scrollCtrl 每次渲染都是新对象；只依赖其中稳定的成员，否则 AgentButlerOverlays 的 memo 永远失效。
+  const { attentionCardYRef, scrollRef, setFollowing } = scrollCtrl;
   const handleOpenPipAttention = useCallback(() => {
     setPip((prev) => ({ ...prev, mode: 'compact' }));
-    scrollCtrl.setFollowing(false);
-    scrollCtrl.scrollRef.current?.scrollTo({
-      y: scrollCtrl.attentionCardYRef.current[hasPendingApprovalRef.current ? 'approval' : 'handoff'],
+    setFollowing(false);
+    scrollRef.current?.scrollTo({
+      y: attentionCardYRef.current[hasPendingApprovalRef.current ? 'approval' : 'handoff'],
       animated: !reduceMotion,
     });
-  }, [reduceMotion, scrollCtrl]);
+  }, [attentionCardYRef, reduceMotion, scrollRef, setFollowing]);
   const handleOpenBackgroundFullscreen = useCallback(() => {
     setPip((prev) => ({ ...prev, mode: 'compact' }));
     nav.push('BackgroundDisplay', { initialFullscreen: true });
