@@ -149,6 +149,8 @@ export interface AgentStreamEvent {
   phase: AgentPhase;
   step: number;
   threadChanged?: boolean;
+  /** 审批、接管、工具步骤等推送里没带的内容变了，需要重读快照。 */
+  stateChanged?: boolean;
   batchEvent?: AgentRunEvent;
   progressEvent?: AgentRunEvent;
   deliverables?: AgentDeliverable[];

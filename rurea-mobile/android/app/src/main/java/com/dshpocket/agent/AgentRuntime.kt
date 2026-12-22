@@ -516,6 +516,8 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         val retryNotice: String?,
         val immediate: Boolean,
         val threadChanged: Boolean = false,
+        /** 审批、接管、工具步骤等只在快照里的内容变了，界面应立即重读快照。 */
+        val stateChanged: Boolean = false,
         val batchEvent: JSONObject? = null,
         val progressEvent: JSONObject? = null,
         val deliverables: List<OfficeDeliverable> = emptyList(),
@@ -598,6 +600,11 @@ class AgentRuntime private constructor(private val process: Process, val threadI
 
     private fun emitStream(update: StreamUpdate?) {
         if (update != null) process.streamListener?.invoke(update)
+    }
+
+    /** 界面的轮询只做兜底：快照独有的状态一变就要调用，否则审批卡最多会晚一个轮询周期。 */
+    private fun emitStateChanged() {
+        emitStream(lock.withLock { buildStreamUpdateLocked(immediate = true) }.copy(stateChanged = true))
     }
 
     private fun notifyParent() {
@@ -2404,6 +2411,8 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         } finally {
             lock.unlock()
         }
+        // 这两类进度由调用方连同事件本身一起推送，不必再读快照。
+        if (type != "sandbox_progress" && type != "batch_progress") emitStateChanged()
         if (targetRunId != null && !isStorageDowngradeBlocked()) {
             runCatching { runs.recordEvent(targetRunId, record) }
         }
@@ -3871,6 +3880,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         } finally {
             lock.unlock()
         }
+        emitStateChanged()
         return snapshot()
     }
 
@@ -3884,6 +3894,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         } finally {
             lock.unlock()
         }
+        emitStateChanged()
         return snapshot()
     }
 
@@ -4292,6 +4303,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
             }
             fallbackPhase = RunPhase.WAITING_USER.name.lowercase()
             approvalChanged.signalAll()
+            emitStateChanged()
             var deadlineHit = false
             while (decision == null && !stopped && !steerInbox.hasPending()) {
                 val now = System.currentTimeMillis()
@@ -4326,7 +4338,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         if (expired) {
             appendEvent(activeId, "approval_expired", request.call.name, "DENIED", "approval expired after TTL")
         }
-        emitStream(update)
+        emitStream(update?.copy(stateChanged = true))
         return result
     }
 
@@ -4372,7 +4384,10 @@ class AgentRuntime private constructor(private val process: Process, val threadI
                 }
                 if (scheduler.owns(runId) && PhoneBridge.runBackgroundLost()) {
                     if (activeUnattended) return true
-                    backgroundLost = true
+                    if (!backgroundLost) {
+                        backgroundLost = true
+                        emitStateChanged()
+                    }
                     updateQuickPassRunLocked()
                     // Let an in-flight display tool return its pre-approval error before pausing.
                     if (reportBackgroundLoss) return true
@@ -4380,7 +4395,10 @@ class AgentRuntime private constructor(private val process: Process, val threadI
                     controlChanged.await(rem, TimeUnit.MILLISECONDS)
                     continue
                 }
-                backgroundLost = false
+                if (backgroundLost) {
+                    backgroundLost = false
+                    emitStateChanged()
+                }
                 updateQuickPassRunLocked()
                 return true
             }
@@ -4430,6 +4448,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
             }
             fallbackPhase = RunPhase.WAITING_USER.name.lowercase()
             approvalChanged.signalAll()
+            emitStateChanged()
             while (handoffResume == null && !stopped) {
                 if (browserTab == null && scheduler.owns(runId) && PhoneBridge.runBackgroundLost()) {
                     update = stopInternalLocked("BACKGROUND_DISPLAY_LOST")
@@ -4458,6 +4477,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         } finally {
             lock.unlock()
             emitStream(update)
+            emitStateChanged()
         }
     }
 

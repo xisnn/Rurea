@@ -2986,6 +2986,7 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                 update.batchEvent?.let { put("batchEvent", it) }
                 update.progressEvent?.let { put("progressEvent", it) }
                 if (update.threadChanged) put("threadChanged", true)
+                if (update.stateChanged) put("stateChanged", true)
             }
             .toString()
         runCatching {

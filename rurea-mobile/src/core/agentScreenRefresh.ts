@@ -1,5 +1,5 @@
 import type { AgentPhase, AgentReminder, AgentThreadMessage, BackgroundDisplayStatus } from './agent';
-import { isActiveAgentPhase, snapshotPollIntervalMs } from './agentStream';
+import { isActiveAgentPhase, STREAM_POLL_MS } from './agentStream';
 
 function sameFields<T extends object>(previous: T, next: T): boolean {
   const keys = Object.keys(previous) as Array<keyof T>;
@@ -46,7 +46,7 @@ export function agentScreenPollIntervals(
   const working = isActiveAgentPhase(phase) || phase === 'stopping' || hasWorkQueued;
   const connecting = backgroundBusy || ['starting', 'binding', 'retrying'].includes(background?.state ?? '');
   return {
-    snapshotMs: working ? snapshotPollIntervalMs(phase) : 5_000,
+    snapshotMs: working ? STREAM_POLL_MS : 5_000,
     backgroundMs: working || connecting ? 1_500 : 15_000,
   };
 }

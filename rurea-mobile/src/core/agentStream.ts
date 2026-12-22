@@ -1,7 +1,7 @@
 /**
  * Rurea C1 流式 UX 纯逻辑（零原生依赖，可完整单测）：
  *
- * 1. 自适应轮询节拍（运行/停止中高频兜底，空闲低频省电），与 native `agentStream` 推送互补；
+ * 1. 快照以 native `agentStream` 推送为主，轮询只做兜底；
  * 2. 平滑打字机增量推进（含代理对安全切片，不把 emoji 截成乱码；尊重 reduceMotion）；
  * 3. `agentStream` 推送事件合并（不回退终态、不串老 runId、不覆盖等待审批状态）；
  * 4. 零闪烁收尾视图模型（streaming → stopping → completed 落盘前无缝衔接，直到 thread 同步完成）。
@@ -14,10 +14,11 @@ import type {
   AgentThreadMessage,
 } from './agent';
 
-/** 运行/中断中的快照兜底轮询间隔（配合 native 40ms 推送） */
-export const STREAM_POLL_ACTIVE_MS = 180;
-/** 空闲或等待用户交互时的快照轮询间隔 */
-export const STREAM_POLL_IDLE_MS = 700;
+/**
+ * 有任务时的快照兜底轮询间隔。文本由 native 每 40ms 推送，审批、接管、工具步骤由
+ * `stateChanged` 推送触发重读，所以这里只负责补上漏掉的推送，不必更快。
+ */
+export const STREAM_POLL_MS = 1_000;
 /** 打字机增量逐帧推进间隔（仅在待显示缓冲 > 0 时运行） */
 export const TYPEWRITER_TICK_MS = 24;
 
@@ -47,11 +48,9 @@ export function isTerminalAgentPhase(phase: AgentPhase): boolean {
   return phase === 'completed' || phase === 'failed' || phase === 'interrupted';
 }
 
-/** 运行/中断期间提高快照轮询频次，保证状态与增量文本低延迟可见 */
-export function snapshotPollIntervalMs(phase: AgentPhase): number {
-  return phase === 'queued' || phase === 'preparing' || phase === 'running' || phase === 'stopping'
-    ? STREAM_POLL_ACTIVE_MS
-    : STREAM_POLL_IDLE_MS;
+/** 推送已带的内容直接合并；这几种情况还要重读权威快照。 */
+export function streamEventNeedsSnapshot(event: AgentStreamEvent): boolean {
+  return Boolean(event.threadChanged || event.stateChanged) || isTerminalAgentPhase(event.phase);
 }
 
 /**

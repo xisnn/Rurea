@@ -13,16 +13,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { hookHarness } from './support/hook-harness.mjs';
 
 const agentStream = loadSource('core/agentStream.ts');
 const {
-  STREAM_POLL_ACTIVE_MS,
-  STREAM_POLL_IDLE_MS,
+  STREAM_POLL_MS,
   advanceRevealedLength,
   applyStreamEvent,
   resolveStreamingBubble,
   safeSlice,
-  snapshotPollIntervalMs,
 } = agentStream;
 
 function makeSnapshot(overrides = {}) {
@@ -189,18 +188,78 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(schedules, /if \(!visible\) return;[\s\S]*clearTimeout\(timer\)/);
 });
 
-test('snapshotPollIntervalMs speeds up during active/stopping phases and relaxes when idle', () => {
-  assert.equal(snapshotPollIntervalMs('queued'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('preparing'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('running'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('stopping'), STREAM_POLL_ACTIVE_MS);
-  assert.ok(STREAM_POLL_ACTIVE_MS < STREAM_POLL_IDLE_MS);
+test('snapshot polling is a slow fallback while pushes carry the live state', () => {
+  assert.ok(STREAM_POLL_MS >= 1_000, 'pushes deliver text and state; polling must not run several times a second');
+  for (const phase of ['queued', 'preparing', 'running', 'waiting_user', 'waiting_phone_seat', 'stopping']) {
+    assert.equal(agentScreenPollIntervals(phase, false, null, false).snapshotMs, STREAM_POLL_MS);
+  }
+  assert.equal(agentScreenPollIntervals('completed', true, null, false).snapshotMs, STREAM_POLL_MS, 'queued work keeps polling');
+  assert.ok(agentScreenPollIntervals('idle', false, null, false).snapshotMs > STREAM_POLL_MS);
+});
 
-  assert.equal(snapshotPollIntervalMs('idle'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('waiting_user'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('completed'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('failed'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('interrupted'), STREAM_POLL_IDLE_MS);
+test('the chat screen re-reads the snapshot as soon as pushed state needs it', async () => {
+  const calls = { refresh: 0, refreshThread: 0, refreshSessions: 0 };
+  const count = (name) => async () => { calls[name] += 1; };
+  const noop = async () => undefined;
+  let push;
+  let snapshot = makeSnapshot({ threadId: 'main' });
+  // 与推送无关的依赖一律给空实现：subscribe* 返回退订函数，其余返回空的异步结果。
+  const stub = (extra = {}) => new Proxy(extra, {
+    get: (target, key) => target[key] ?? (String(key).startsWith('subscribe') ? () => () => {} : noop),
+  });
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerIntake.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+      DeviceEventEmitter: { addListener: () => ({ remove() {} }) },
+      PermissionsAndroid: {}, Platform: { OS: 'android', Version: 35 },
+    },
+    '../core/agentStream': agentStream,
+    '../core/agent': { agentClient: stub({ subscribeStream: (listener) => { push = listener; return () => {}; } }) },
+    '../core/agentCapabilities': stub(), '../core/agentStore': stub(), '../core/agentSkills': stub(),
+    '../core/miniApps': stub({ miniApps: stub() }), '../core/capsuleDraft': stub(), '../core/draftStore': stub(),
+    '../core/onboarding': stub({ initialOnboardingState: () => ({}), wizardResume: () => 'done', phoneOperationReady: () => false, modelConnectionReady: () => false }),
+    '../core/rureaR21': { rureaR21: stub() }, '../core/shareIntake': stub(), '../core/voiceHold': stub(),
+  }).useAgentButlerIntake, {
+    active: true, visible: true, foreground: true, reduceMotion: true, maxDraft: 1_000, maxStagedAttachments: 4,
+    draft: '', stagedAttachments: [], snapshot, settings: null, modelConnection: null, connectionLoaded: false,
+    phone: null, background: null, overlayAttention: false,
+    liveComposerRef: { current: { text: '', files: [] } }, selectedThreadRef: { current: 'main' }, autoStartRef: { current: false },
+    scrollRef: { current: null }, attentionCardYRef: { current: { approval: 0, handoff: 0 } }, nav: { push() {}, popToRoot() {} },
+    setSnapshot: (next) => { snapshot = typeof next === 'function' ? next(snapshot) : next; },
+    ...Object.fromEntries(['setForeground', 'setDraft', 'setStagedAttachments', 'patchUi', 'bumpComposerFocus', 'setFollowing',
+      'persistCurrentDraft', 'acceptStaged', 'showSession', 'handleDraftChange', 'voiceResult', 'openVoiceCall', 'reportError', 'showDialog',
+      'refreshSettings', 'refreshStorage', 'refreshPhone', 'refreshBackground', 'checkPendingSkillLaunch', 'ensureAutoStart'].map((name) => [name, noop])),
+    refresh: count('refresh'), refreshThread: count('refreshThread'), refreshSessions: count('refreshSessions'),
+  });
+  await new Promise(setImmediate);
+  const event = (extra) => ({ threadId: 'main', runId: 'run-1', phase: 'running', step: 1, streamText: null, ...extra });
+  const reads = (extra) => {
+    Object.keys(calls).forEach((name) => { calls[name] = 0; });
+    push(event(extra));
+    return { ...calls };
+  };
+
+  assert.deepEqual(reads({ streamText: '你好' }), { refresh: 0, refreshThread: 0, refreshSessions: 0 }, 'text deltas are merged, not re-read');
+  assert.equal(snapshot.streamText, '你好');
+  assert.equal(reads({ phase: 'waiting_user', stateChanged: true }).refresh, 1, 'an approval or handoff shows without waiting for a poll');
+  assert.equal(reads({ stateChanged: true }).refresh, 1, 'a finished tool step shows without waiting for a poll');
+  assert.deepEqual(reads({ threadChanged: true }), { refresh: 1, refreshThread: 1, refreshSessions: 1 });
+  assert.equal(reads({ phase: 'completed' }).refresh, 1);
+  assert.equal(reads({ threadId: 'other', stateChanged: true }).refresh, 0, 'another conversation does not reload this one');
+  h.unmount();
+});
+
+// AgentRuntime 依赖 Android 框架，JVM 单测跑不了；这里只守住"先推送、再等待"的顺序。
+test('native pushes approval and handoff state before it starts waiting for the user', () => {
+  const runtime = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url), 'utf8');
+  const body = (name) => runtime.slice(runtime.indexOf(`private fun ${name}(`), runtime.indexOf('\n    }\n', runtime.indexOf(`private fun ${name}(`)));
+  for (const [name, state] of [['awaitApproval', 'pending = request'], ['awaitHandoff', 'pendingHandoff = reason']]) {
+    const code = body(name);
+    const set = code.indexOf(state), pushed = code.indexOf('emitStateChanged()'), wait = code.indexOf('while (');
+    assert.ok(set >= 0 && set < pushed && pushed < wait, `${name} must push between setting the state and waiting`);
+  }
+  assert.match(body('appendEvent'), /emitStateChanged\(\)/, 'tool steps are pushed');
 });
 
 test('advanceRevealedLength paces typewriter smoothly, catches up on bursts, and honors reduceMotion', () => {

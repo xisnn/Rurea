@@ -19,7 +19,7 @@ import {
   setModelSettingsLocal,
   setPhoneCapabilitiesLocal,
 } from '../core/agentStore';
-import { applyStreamEvent, isTerminalAgentPhase } from '../core/agentStream';
+import { applyStreamEvent, isTerminalAgentPhase, streamEventNeedsSnapshot } from '../core/agentStream';
 import {
   consumePendingComposerIntent,
   subscribePendingComposerIntent,
@@ -274,11 +274,9 @@ export function useAgentButlerIntake(params: {
       setSnapshot((prev) => applyStreamEvent(prev, event));
       if (event.threadChanged) {
         void refreshThread();
-        void refresh();
         void refreshSessions();
-      } else if (isTerminalAgentPhase(event.phase)) {
-        void refresh();
       }
+      if (streamEventNeedsSnapshot(event)) void refresh();
     });
     const unsubscribeCapabilities = subscribeLivePhoneCapabilities({
       onUpdate: (cap) => {
