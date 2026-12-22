@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { AgentRecoveryCard } from '../components/AgentRecoveryCard';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { CollapsibleDrawer } from '../components/CollapsibleDrawer';
+import { readTextFromClipboard } from '../components/clipboard';
 import { SlideSegmented } from '../components/SlideSegmented';
 import { SectionLabel } from '../components/ui';
 import {
@@ -31,7 +32,9 @@ import {
   setModelProfilesLocal,
   setModelSettingsLocal,
 } from '../core/agentStore';
+import { cleanApiKey, maskApiKey, recognizeApiKey, type FoundApiKey } from '../core/apiKeys';
 import {
+  chooseDefaultModel,
   detectProviderPreset,
   MODEL_PROVIDER_PRESETS,
   WEB_SEARCH_MODE_OPTIONS,
@@ -115,6 +118,8 @@ export function AgentSettingsModelPage({
   const [baseUrl, setBaseUrl] = useState(PROTOCOL_DEFAULT_BASE.OPENAI_COMPAT);
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [foundKey, setFoundKey] = useState<FoundApiKey | null>(null);
+  const keyTrip = useRef(false);
   const [showDraftKey, setShowDraftKey] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [customHeaders, setCustomHeaders] = useState('');
@@ -604,7 +609,7 @@ export function AgentSettingsModelPage({
       setError('请先拉取可用模型或手动填写模型名');
       return;
     }
-    if (!effectiveHasKey && !apiKey.trim()) {
+    if (!effectiveHasKey && !cleanApiKey(apiKey)) {
       setError('请填写 API Key');
       return;
     }
@@ -628,7 +633,7 @@ export function AgentSettingsModelPage({
         protocol: effectiveProtocol,
         baseUrl: url,
         model: name,
-        apiKey: apiKey.trim() || null,
+        apiKey: cleanApiKey(apiKey) || null,
         customHeaders: customHeaders.trim() || null,
         thinkingEffort,
         activate: true,
@@ -654,7 +659,7 @@ export function AgentSettingsModelPage({
       setApiKey('');
       setCustomHeaders('');
       setShowDraftKey(false);
-      if (effectiveHasKey && !apiKey.trim() && !savedHasKey) {
+      if (effectiveHasKey && !cleanApiKey(apiKey) && !savedHasKey) {
         setError('服务商地址已变更，原 API Key 已清除；请重新填写后再运行云端任务');
         setSaved(false);
       } else {
@@ -695,7 +700,7 @@ export function AgentSettingsModelPage({
       setError('服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1');
       return;
     }
-    if (!effectiveHasKey && !apiKey.trim()) {
+    if (!effectiveHasKey && !cleanApiKey(apiKey)) {
       setError('请先填写 API Key');
       return;
     }
@@ -709,7 +714,7 @@ export function AgentSettingsModelPage({
         profileId: editingProfileId,
         protocol: effectiveProtocol,
         baseUrl: url,
-        apiKey: apiKey.trim() || null,
+        apiKey: cleanApiKey(apiKey) || null,
         customHeaders: customHeaders.trim() || null,
       });
       if (!res.ok || res.models.length === 0) {
@@ -718,10 +723,7 @@ export function AgentSettingsModelPage({
         return;
       }
       const allIds = res.models.map((item) => item.id);
-      const preferred =
-        (effectiveModel.trim() && allIds.includes(effectiveModel.trim()) ? effectiveModel.trim() : null) ??
-        (activePreset.defaultModel && allIds.includes(activePreset.defaultModel) ? activePreset.defaultModel : null) ??
-        allIds[0];
+      const preferred = chooseDefaultModel(activePreset, allIds, effectiveModel);
       const displayLabel =
         profileName.trim() && profileName !== '默认方案' && profileName !== '新服务商'
           ? profileName.trim()
@@ -732,7 +734,7 @@ export function AgentSettingsModelPage({
         protocol: effectiveProtocol,
         baseUrl: url,
         model: preferred,
-        apiKey: apiKey.trim() || null,
+        apiKey: cleanApiKey(apiKey) || null,
         customHeaders: customHeaders.trim() || null,
         thinkingEffort,
         activate: true,
@@ -767,7 +769,9 @@ export function AgentSettingsModelPage({
         if (onModelVerified) {
           const probe = await probeAndRecord(effectiveProtocol, url, preferred, savedProfile.id, null);
           if (probe.ok) onModelVerified();
-          else setCatalogNotice('模型列表已保存，但连接测试未通过，请检查密钥与模型权限后重试');
+          else setCatalogNotice(probe.errorCode === 'http-402'
+            ? '密钥没问题，但账户余额不足。到服务商官网充值后，再点一次连接。'
+            : '模型列表已保存，但连接测试未通过，请检查密钥与模型权限后重试');
         } else {
           void probeAndRecord(effectiveProtocol, url, preferred, savedProfile.id, null);
         }
@@ -779,9 +783,7 @@ export function AgentSettingsModelPage({
       setFetchingCatalog(false);
     }
   }, [
-    activePreset.defaultModel,
-    activePreset.id,
-    activePreset.name,
+    activePreset,
     apiKey,
     customHeaders,
     editingProfileId,
@@ -881,7 +883,7 @@ export function AgentSettingsModelPage({
       setError('请先填写模型名后再测试连接');
       return;
     }
-    await probeAndRecord(effectiveProtocol, url, name, editingProfileId ?? null, apiKey.trim() || null);
+    await probeAndRecord(effectiveProtocol, url, name, editingProfileId ?? null, cleanApiKey(apiKey) || null);
   }, [apiKey, editingProfileId, effectiveBaseUrl, effectiveModel, effectiveProtocol, probeAndRecord]);
 
   const probeFailurePlan = useMemo(() => {
@@ -939,8 +941,49 @@ export function AgentSettingsModelPage({
     );
   }, [clear, showDialog]);
 
-  const visiblePreset = (preset: ModelProviderPreset, i: number) =>
-    !guided || i < 2 || preset.id === activePresetId || preset.id === 'custom';
+  const fillKey = (found: FoundApiKey) => {
+    const owner = MODEL_PROVIDER_PRESETS.find(item => item.id === found.providerId);
+    if (owner && activePresetId !== 'custom' && owner.id !== activePresetId) selectPreset(owner);
+    setApiKey(found.key);
+    setFoundKey(null);
+    setSaved(false);
+    setError(null);
+    setProbeResult(null);
+  };
+  const otherProvider = foundKey && activePresetId !== 'custom' && foundKey.providerId !== activePresetId
+    ? MODEL_PROVIDER_PRESETS.find(item => item.id === foundKey.providerId)
+    : undefined;
+  const pasteKey = async () => {
+    const text = await readTextFromClipboard();
+    const found = recognizeApiKey(text) ?? (/^\S{8,300}$/.test(cleanApiKey(text)) ? { key: cleanApiKey(text), providerId: null } : null);
+    if (!found) setError('剪贴板里没有找到 API Key，请先在服务商官网复制');
+    else if (found.providerId && activePresetId !== 'custom' && found.providerId !== activePresetId) setFoundKey(found);
+    else fillKey(found);
+  };
+  const openKeyPage = async (url: string) => {
+    setError(null);
+    keyTrip.current = true;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      keyTrip.current = false;
+      setError(`打不开浏览器，请手动访问 ${url}`);
+    }
+  };
+  // The clipboard is only looked at on the way back from the provider's key page.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active' || !keyTrip.current) return;
+      keyTrip.current = false;
+      // Android hands out the clipboard only once the window has focus again.
+      timer = setTimeout(() => void readTextFromClipboard().then(text => setFoundKey(recognizeApiKey(text))), 400);
+    });
+    return () => { subscription.remove(); clearTimeout(timer); };
+  }, []);
+
+  const visiblePreset = (preset: ModelProviderPreset) =>
+    !guided || preset.id === 'deepseek' || preset.id === 'qwen' || preset.id === activePresetId || preset.id === 'custom';
   const renderPreset = (preset: ModelProviderPreset) => {
     const selected = activePresetId === preset.id;
     return (
@@ -1053,7 +1096,7 @@ export function AgentSettingsModelPage({
           <CollapsibleDrawer title="更多服务商" open={showProviders} onToggle={() => setShowProviders(value => !value)}
             style={[styles.advancedToggle, styles.advancedToggleBottom]}>
             <View style={[styles.presetGrid, styles.advancedBox]}>
-              {MODEL_PROVIDER_PRESETS.filter((preset, i) => !visiblePreset(preset, i)).map(renderPreset)}
+              {MODEL_PROVIDER_PRESETS.filter(preset => !visiblePreset(preset)).map(renderPreset)}
             </View>
           </CollapsibleDrawer>
         ) : (
@@ -1098,6 +1141,28 @@ export function AgentSettingsModelPage({
             </Text>
           </View>
         </View>
+        {activePreset.keyUrl ? (
+          <Pressable
+            onPress={() => void openKeyPage(activePreset.keyUrl!)}
+            accessibilityRole="link"
+            accessibilityLabel={`去 ${activePreset.name} 官网领取 API Key`}
+            style={styles.keyGuide}
+          >
+            <Text style={styles.keyGuideTitle}>{effectiveHasKey ? '管理 Key 或充值' : '还没有 Key？去官网领取'}  ›</Text>
+            <Text style={styles.keyGuideText}>{activePreset.keySteps}，回到这里会自动识别。</Text>
+          </Pressable>
+        ) : null}
+        {foundKey ? (
+          <View style={styles.keyFound}>
+            <Text style={styles.keyFoundText}>
+              剪贴板里有一个{otherProvider ? ` ${otherProvider.name} 的` : ''} Key：{maskApiKey(foundKey.key)}
+            </Text>
+            <Pressable onPress={() => fillKey(foundKey)} accessibilityRole="button"
+              accessibilityLabel={otherProvider ? `切换到 ${otherProvider.name} 并填入` : '填入剪贴板里的 Key'} style={styles.eyeBtn}>
+              <Text style={styles.eyeText}>{otherProvider ? '切换并填入' : '填入'}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <View style={styles.keyInputWrap}>
           <TextInput
             style={styles.keyInput}
@@ -1123,7 +1188,11 @@ export function AgentSettingsModelPage({
             >
               <Text style={styles.eyeText}>{showDraftKey ? '隐藏' : '显示'}</Text>
             </Pressable>
-          ) : null}
+          ) : (
+            <Pressable onPress={() => void pasteKey()} accessibilityRole="button" accessibilityLabel="粘贴 API Key" style={styles.eyeBtn}>
+              <Text style={styles.eyeText}>粘贴</Text>
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.connectActionRow}>
@@ -1319,7 +1388,7 @@ export function AgentSettingsModelPage({
                   setSaved(false);
                   setProbeResult(null);
                 }}
-                placeholder={activePreset.defaultModel || '例如 deepseek-chat'}
+                placeholder={activePreset.defaultModel || '例如 deepseek-flash'}
                 placeholderTextColor={tv.colors.textFaint}
                 autoCapitalize="none"
                 autoCorrect={false}

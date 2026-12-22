@@ -50,6 +50,12 @@ function normalizedModel(raw: string | null | undefined): string {
   return slash >= 0 ? clean.slice(slash + 1) : clean;
 }
 
+/** `[major, minor]` of `claude-sonnet-5-6` or `claude-sonnet-5.6`; a date is not a minor version. */
+function claudeVersion(m: string): readonly [number, number] | null {
+  const found = /^claude-[a-z]+-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?/.exec(m);
+  return found ? [Number(found[1]), Number(found[2] ?? 0)] : null;
+}
+
 export function getModelThinkingSpec(
   protocol: AgentProtocol | null | undefined,
   model: string | null | undefined,
@@ -57,6 +63,15 @@ export function getModelThinkingSpec(
   const m = normalizedModel(model);
   if (!m) {
     return { mode: 'none', tiers: [], label: '', hint: '' };
+  }
+
+  if (/^deepseek-(?:flash|pro|v(?:[4-9]|\d\d))(?:$|[-.])/.test(m)) {
+    return {
+      mode: 'effort',
+      tiers: ['auto', 'low', 'high'],
+      label: '思考强度',
+      hint: '自动：直接回答，反应最快；轻度和深度会先思考再回答',
+    };
   }
 
   if (
@@ -100,6 +115,17 @@ export function getModelThinkingSpec(
     };
   }
 
+  const claude = claudeVersion(m);
+  if (claude && (claude[0] >= 5 || (claude[0] === 4 && claude[1] >= 6))) {
+    const canSwitchOff = protocol === 'ANTHROPIC' && claude[0] < 5;
+    return {
+      mode: canSwitchOff ? 'effort_with_off' : 'effort',
+      tiers: canSwitchOff ? ['auto', 'off', 'low', 'medium', 'high'] : ['auto', 'low', 'medium', 'high'],
+      label: '思考强度',
+      hint: '由 Claude 自己决定何时思考，档位越高想得越深',
+    };
+  }
+
   if (
     m === 'claude' ||
     m.startsWith('claude-3-7') ||
@@ -123,7 +149,11 @@ export function getModelThinkingSpec(
     };
   }
 
-  if (m.startsWith('gemini-2.5-pro') || m.startsWith('gemini-3') || m.startsWith('gemini-2.0-flash-thinking')) {
+  if (
+    m.startsWith('gemini-2.5-pro') ||
+    m.startsWith('gemini-2.0-flash-thinking') ||
+    (m.startsWith('gemini-') && !/^gemini-[12]/.test(m) && m !== 'gemini-pro')
+  ) {
     return {
       mode: protocol === 'GEMINI' ? 'budget_no_off' : 'effort',
       tiers: ['auto', 'low', 'medium', 'high'],

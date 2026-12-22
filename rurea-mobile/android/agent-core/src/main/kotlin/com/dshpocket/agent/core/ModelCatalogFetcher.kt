@@ -64,6 +64,7 @@ object ModelCatalogFetcher {
     /** Providers answer with raw English JSON: say what to do instead, keep their text only when unsure. */
     internal fun explainStatus(status: Int, detail: String): String = when (status) {
         401 -> "API Key 不正确或已失效，请核对后重试"
+        402 -> "账户余额不足，请到服务商官网充值后再试"
         403 -> "服务商拒绝了这个 API Key，请确认它有访问权限"
         404, 405 -> "这个地址没有提供模型列表，请核对服务地址，或手动填写模型名"
         429 -> "请求太频繁或额度不足，请稍后再试"

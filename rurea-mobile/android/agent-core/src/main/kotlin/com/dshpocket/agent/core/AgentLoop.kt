@@ -287,7 +287,7 @@ class AgentLoop(
                         store.transition(spec.id, RunPhase.FAILED, "empty-tool-calls")
                         return RunResult(spec.id, RunPhase.FAILED, null, "empty-tool-calls", messages.toList(), toolResults.toList())
                     }
-                    messages += AgentMessage.Assistant(reply.text, reply.calls)
+                    messages += AgentMessage.Assistant(reply.text, reply.calls, carry = reply.carry)
                     for (call in reply.calls) {
                         if (!control.beforeTool(call)) {
                             return interrupted(

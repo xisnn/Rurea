@@ -133,7 +133,7 @@ class CloudModelClient(
         if (config.maxOutputTokens < 1024) return config.maxOutputTokens
         if (config.protocol == ModelProtocol.OPENAI_COMPAT && isDirectDeepSeekHost(config.baseUrl)) {
             val lower = config.model.lowercase()
-            val directDefault = if ("reasoner" in lower || "r1" in lower) 65_536 else 8_192
+            val directDefault = if ("reasoner" in lower || "r1" in lower || ThinkingEffortPolicy.switchesDeepSeekThinking(lower)) 65_536 else 8_192
             val resolved = maxOf(config.maxOutputTokens, directDefault)
             return downgradedMaxTokens?.let { minOf(resolved, it) } ?: resolved
         }
@@ -156,8 +156,7 @@ class CloudModelClient(
         val wired = effective?.let { ThinkingEffortPolicy.openAiEffortWireValue(config.model, it) }
         if (wired != null) return wired
         if (request.thinkingEffortOverride == ThinkingEffort.OFF) {
-            val m = config.model.trim().lowercase().substringAfterLast('/')
-            return if (m.startsWith("gpt-5") || m.startsWith("codex")) "minimal" else "none"
+            return ThinkingEffortPolicy.lightestOpenAiEffort(config.model)
         }
         return null
     }
@@ -204,19 +203,29 @@ class CloudModelClient(
             }
             put("stream_options", buildJsonObject { put("include_usage", true) })
             optionalMaxOutputTokens(config)?.let { put("max_tokens", it) }
-            openAiWireEffort(request)?.let { put("reasoning_effort", it) }
+            if (isDirectDeepSeekHost(config.baseUrl) && ThinkingEffortPolicy.switchesDeepSeekThinking(config.model)) {
+                // Thinking is on unless told otherwise, and far slower: "auto" answers directly, as deepseek-chat did.
+                val effort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, effectiveThinkingEffort(request))
+                put("thinking", buildJsonObject { put("type", if (effort == null) "disabled" else "enabled") })
+                effort?.let { put("reasoning_effort", it.name.lowercase()) }
+            } else {
+                openAiWireEffort(request)?.let { put("reasoning_effort", it) }
+            }
             if (request.tools.isNotEmpty()) {
                 put("tools", openAiTools(request.tools))
                 put("tool_choice", "auto")
             }
-            put("messages", openAiMessages(request.messages))
+            put("messages", openAiMessages(request.messages, thinkingEcho(config.model)))
         }
         val response = streamCompatible("/chat/completions", body) { event ->
             openAiTextDelta(event)?.let(onText)
             openAiThinkingDelta(event)?.let(onThinking)
         }
         httpFailure(response)?.let { return it }
-        return parseOpenAiResponse(response.body)
+        val reply = parseOpenAiResponse(response.body)
+        val thinking = (reply as? ModelReply.Calls)?.thinking ?: return reply
+        if (thinkingEcho(config.model) == ThinkingEcho.NONE) return reply
+        return reply.copy(carry = ModelCarry(ModelProtocol.OPENAI_COMPAT, thinking))
     }
 
     private inner class WireCall {
@@ -271,7 +280,14 @@ class CloudModelClient(
             .joinToString("\n\n") { it.text }
             .takeIf { it.isNotBlank() }
         val effectiveEffort = ThinkingEffortPolicy.effectiveForWire(config.protocol, config.model, effectiveThinkingEffort(request))
-        val thinkingBudget = when (effectiveEffort) {
+        val usesEffort = ThinkingEffortPolicy.usesClaudeEffort(config.model)
+        val claudeEffort = when {
+            !usesEffort -> null
+            effectiveEffort in setOf(ThinkingEffort.LOW, ThinkingEffort.MEDIUM, ThinkingEffort.HIGH) -> effectiveEffort
+            request.thinkingEffortOverride == ThinkingEffort.OFF && effectiveEffort == null -> ThinkingEffort.LOW
+            else -> null
+        }
+        val thinkingBudget = if (usesEffort) null else when (effectiveEffort) {
             ThinkingEffort.LOW -> 1024
             ThinkingEffort.MEDIUM -> 2048
             ThinkingEffort.HIGH -> 4096
@@ -300,7 +316,12 @@ class CloudModelClient(
                 if (system != null) put("system", buildJsonArray {
                     add(buildJsonObject { put("type", "text"); put("text", system) }.cacheBreakpoint())
                 })
-                when (effectiveEffort) {
+                // The history sent back leaves all thinking blocks out: Claude allows that, while a kept
+                // block is refused as soon as an older screenshot or the tool list has changed.
+                if (claudeEffort != null) {
+                    put("thinking", buildJsonObject { put("type", "adaptive") })
+                    put("output_config", buildJsonObject { put("effort", claudeEffort.name.lowercase()) })
+                } else when (effectiveEffort) {
                     ThinkingEffort.LOW, ThinkingEffort.MEDIUM, ThinkingEffort.HIGH -> put(
                         "thinking",
                         buildJsonObject {
@@ -400,7 +421,7 @@ class CloudModelClient(
                         }
                     },
                 )
-                put("contents", geminiContents(request.messages))
+                put("contents", geminiContents(request.messages, ThinkingEffortPolicy.usesGeminiThinkingLevel(model)))
             }.toString()
             var started = false
             val response = stream(HttpRequest(url = endpointUrl, headers = headers, body = body)) { event ->
@@ -449,6 +470,12 @@ class CloudModelClient(
             val error = parseObject(response.body)?.get("error") as? JsonObject
             val detail = (error?.string("message") ?: response.body).lowercase()
             val code = error?.string("code")
+            if ("reasoning_content" in detail && (fields["thinking"] as? JsonObject)?.string("type") == "enabled") {
+                // An answer from an older conversation has no thinking to send back: go on without it.
+                finish(errorUsage(response))
+                fields = fields - "reasoning_effort" + ("thinking" to buildJsonObject { put("type", "disabled") })
+                continue
+            }
             if (code !in setOf("unsupported_parameter", "unknown_parameter", "unrecognized_parameter", "invalid_value") &&
                 listOf("unsupported", "not supported", "does not support", "unknown", "unrecognized", "unrecognised", "not permitted", "extra_forbidden", "unexpected", "invalid").none(detail::contains)) return response
             val param = error?.string("param") ?: detail
@@ -538,7 +565,19 @@ private fun geminiEndpoint(baseUrl: String, model: String): String {
 // OpenAI Chat Completions
 // ---------------------------------------------------------------------------
 
-private fun openAiMessages(messages: List<AgentMessage>): JsonArray = buildJsonArray {
+private enum class ThinkingEcho { NONE, WHEN_PRESENT, ALWAYS }
+
+/** Which OpenAI-compatible models want their thinking back with later steps. Others may refuse the field. */
+private fun thinkingEcho(model: String): ThinkingEcho {
+    val m = model.trim().lowercase().substringAfterLast('/')
+    return when {
+        ThinkingEffortPolicy.switchesDeepSeekThinking(m) -> ThinkingEcho.ALWAYS
+        Regex("""^(?:glm-(?:4\.[7-9]|[5-9])|minimax-m)""").containsMatchIn(m) -> ThinkingEcho.WHEN_PRESENT
+        else -> ThinkingEcho.NONE
+    }
+}
+
+private fun openAiMessages(messages: List<AgentMessage>, echo: ThinkingEcho): JsonArray = buildJsonArray {
     var index = 0
     while (index < messages.size) {
         when (val message = messages[index]) {
@@ -591,6 +630,10 @@ private fun openAiMessages(messages: List<AgentMessage>): JsonArray = buildJsonA
                     buildJsonObject {
                         put("role", "assistant")
                         if (message.text.isNullOrEmpty()) put("content", JsonNull) else put("content", message.text)
+                        val thinking = message.carry?.takeIf { it.protocol == ModelProtocol.OPENAI_COMPAT }?.value
+                        if (echo == ThinkingEcho.ALWAYS || echo == ThinkingEcho.WHEN_PRESENT && thinking != null) {
+                            put("reasoning_content", thinking.orEmpty())
+                        }
                         if (message.calls.isNotEmpty()) {
                             put(
                                 "tool_calls",
@@ -1382,7 +1425,10 @@ private fun parseAnthropicResponse(body: String): ModelReply {
 // Gemini generateContent
 // ---------------------------------------------------------------------------
 
-private fun geminiContents(messages: List<AgentMessage>): JsonArray = buildJsonArray {
+/** Google's own placeholder for a call that has no signature, such as one from before an update. */
+private const val GEMINI_NO_SIGNATURE = "skip_thought_signature_validator"
+
+private fun geminiContents(messages: List<AgentMessage>, signed: Boolean): JsonArray = buildJsonArray {
     var index = 0
     while (index < messages.size) {
         when (val message = messages[index]) {
@@ -1422,9 +1468,13 @@ private fun geminiContents(messages: List<AgentMessage>): JsonArray = buildJsonA
                     if (!message.text.isNullOrEmpty()) {
                         add(buildJsonObject { put("text", message.text) })
                     }
-                    for (call in message.calls) {
+                    val signature = message.carry?.takeIf { it.protocol == ModelProtocol.GEMINI }?.value
+                        ?: GEMINI_NO_SIGNATURE.takeIf { signed }
+                    for ((position, call) in message.calls.withIndex()) {
                         add(
                             buildJsonObject {
+                                // Parallel calls carry one signature, on the first.
+                                if (position == 0 && signature != null) put("thoughtSignature", signature)
                                 put(
                                     "functionCall",
                                     buildJsonObject {
@@ -1524,13 +1574,15 @@ private fun parseGeminiResponse(body: String): ModelReply {
     val text = StringBuilder()
     val thinking = StringBuilder()
     val calls = mutableListOf<ToolCall>()
+    var signature: String? = null
+    val onSignature = { value: String -> if (signature == null) signature = value }
     var finishReason: String? = null
     var blockReason: String? = null
     var usage: TokenUsage? = null
     val events = parseSse(body)
     if (events.isEmpty()) {
         val root = parseObject(body) ?: return ModelReply.Failure("protocol-error", "invalid JSON from provider")
-        parseGeminiRoot(root, text, thinking, calls)?.let { return it }
+        parseGeminiRoot(root, text, thinking, calls, onSignature)?.let { return it }
         blockReason = root.geminiBlockReason()
         usage = parseGeminiUsage(root) ?: usage
     } else {
@@ -1540,14 +1592,16 @@ private fun parseGeminiResponse(body: String): ModelReply {
             if (event.event == "error") return ModelReply.Failure("provider-error", providerMessage(data))
             val root = parseObject(data) ?: return ModelReply.Failure("protocol-error", "invalid SSE JSON from provider")
             providerError(root)?.let { return it }
-            parseGeminiRoot(root, text, thinking, calls)?.let { return it }
+            parseGeminiRoot(root, text, thinking, calls, onSignature)?.let { return it }
             blockReason = root.geminiBlockReason() ?: blockReason
             finishReason = root.geminiFinishReason() ?: finishReason
             parseGeminiUsage(root)?.let { usage = it }
         }
     }
     val finalThinking = thinking.toString().ifBlank { null }
-    if (calls.isNotEmpty()) return ModelReply.Calls(calls, text.toString().ifBlank { null }, finalThinking, usage)
+    if (calls.isNotEmpty()) {
+        return ModelReply.Calls(calls, text.toString().ifBlank { null }, finalThinking, usage, signature?.let { ModelCarry(ModelProtocol.GEMINI, it) })
+    }
     if (text.isNotBlank()) return ModelReply.Text(text.toString(), finalThinking, usage)
     if (blockReason != null) {
         return ModelReply.Failure("provider-blocked", "provider stopped the response: $blockReason", usage)
@@ -1563,6 +1617,7 @@ private fun parseGeminiRoot(
     text: StringBuilder,
     thinking: StringBuilder,
     calls: MutableList<ToolCall>,
+    onSignature: (String) -> Unit,
 ): ModelReply? {
     val candidates = root["candidates"] as? JsonArray ?: return null
     for (candidateElement in candidates) {
@@ -1580,6 +1635,7 @@ private fun parseGeminiRoot(
             val name = functionCall.string("name")
                 ?: return ModelReply.Failure("protocol-error", "Gemini functionCall without name")
             val args = (functionCall["args"] as? JsonObject)?.toPlainMap() ?: emptyMap()
+            part.string("thoughtSignature")?.let(onSignature)
             calls += ToolCall(syntheticCallId("gemini"), name, args)
         }
     }

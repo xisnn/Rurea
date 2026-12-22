@@ -43,7 +43,7 @@ object ModelCapabilityProbe {
     private fun safeError(failure: ModelReply.Failure): String = when {
         failure.message.contains("timed out", true) || failure.message.contains("timeout", true) ||
             failure.code in setOf("http-408", "http-504") -> "timeout"
-        failure.code in setOf("http-401", "http-403", "http-429", "missing-key", "missing-model") -> failure.code
+        failure.code in setOf("http-401", "http-402", "http-403", "http-429", "missing-key", "missing-model") -> failure.code
         else -> "model-transport"
     }
 

@@ -75,6 +75,13 @@ data class ModelRequest(
     val thinkingEffortOverride: ThinkingEffort? = null,
 )
 
+/**
+ * What a provider wants to get back unchanged with its own tool calls: DeepSeek, GLM and MiniMax
+ * their thinking text, Gemini its thought signature. DeepSeek and Gemini refuse the next step
+ * without it. Only ever sent to the protocol that produced it.
+ */
+data class ModelCarry(val protocol: ModelProtocol, val value: String)
+
 sealed interface ModelReply {
     val usage: TokenUsage?
     data class Text(
@@ -88,6 +95,7 @@ sealed interface ModelReply {
         val text: String? = null,
         val thinking: String? = null,
         override val usage: TokenUsage? = null,
+        val carry: ModelCarry? = null,
     ) : ModelReply
 
     data class Failure(val code: String, val message: String, override val usage: TokenUsage? = null) : ModelReply

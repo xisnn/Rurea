@@ -56,6 +56,15 @@ object ThinkingEffortPolicy {
             return Spec(SupportMode.NONE, emptyList(), "")
         }
 
+        // DeepSeek V4+: thinking is a switch, and medium means the same as high.
+        if (switchesDeepSeekThinking(m)) {
+            return Spec(
+                SupportMode.EFFORT,
+                listOf(ThinkingEffort.AUTO, ThinkingEffort.LOW, ThinkingEffort.HIGH),
+                "思考强度",
+            )
+        }
+
         // Fixed always-on reasoning models (no external effort knob supported by API).
         if (
             m == "deepseek-reasoner" ||
@@ -95,6 +104,19 @@ object ThinkingEffortPolicy {
             )
         }
 
+        // Claude 4.6+: effort instead of a token budget. Claude 5 refuses to switch thinking off.
+        if (usesClaudeEffort(m)) {
+            val canSwitchOff = protocol == ModelProtocol.ANTHROPIC && !claudeAlwaysThinks(m)
+            return Spec(
+                if (canSwitchOff) SupportMode.EFFORT_WITH_OFF else SupportMode.EFFORT,
+                listOfNotNull(
+                    ThinkingEffort.AUTO, ThinkingEffort.OFF.takeIf { canSwitchOff },
+                    ThinkingEffort.LOW, ThinkingEffort.MEDIUM, ThinkingEffort.HIGH,
+                ),
+                "思考强度",
+            )
+        }
+
         // Anthropic Claude extended thinking (3.7+, 4+, or generic "claude" alias).
         if (
             m == "claude" ||
@@ -120,8 +142,8 @@ object ThinkingEffortPolicy {
             )
         }
 
-        // Gemini 2.5 Pro / Gemini 3 / Gemini 2.0 Thinking: cannot disable thinking to 0.
-        if (m.startsWith("gemini-2.5-pro") || m.startsWith("gemini-3") || m.startsWith("gemini-2.0-flash-thinking")) {
+        // Gemini 2.5 Pro / Gemini 3 and later / Gemini 2.0 Thinking: cannot disable thinking to 0.
+        if (m.startsWith("gemini-2.5-pro") || usesGeminiThinkingLevel(m) || m.startsWith("gemini-2.0-flash-thinking")) {
             val mode = if (protocol == ModelProtocol.GEMINI) SupportMode.BUDGET_NO_OFF else SupportMode.EFFORT
             return Spec(
                 mode,
@@ -172,9 +194,29 @@ object ThinkingEffortPolicy {
         return if (requested in spec.tiers) requested else null
     }
 
-    /** True when Gemini 3 uses thinkingLevel rather than integer thinkingBudget. */
-    fun usesGeminiThinkingLevel(model: String): Boolean =
-        normalizedModelName(model).startsWith("gemini-3")
+    /**
+     * Gemini 3 and later: thinkingLevel instead of an integer thinkingBudget, and a function call
+     * sent back without its thought signature is refused.
+     */
+    fun usesGeminiThinkingLevel(model: String): Boolean {
+        val m = normalizedModelName(model)
+        return m.startsWith("gemini-") && !m.startsWith("gemini-1") && !m.startsWith("gemini-2") && m != "gemini-pro"
+    }
+
+    /** DeepSeek V4 and later think unless told not to; the retired chat and reasoner names do not take the switch. */
+    fun switchesDeepSeekThinking(model: String): Boolean =
+        Regex("""^deepseek-(?:flash|pro|v(?:[4-9]|\d\d))(?:$|[-.])""").containsMatchIn(normalizedModelName(model))
+
+    private fun claudeVersion(model: String): Pair<Int, Int>? =
+        Regex("""^claude-[a-z]+-(\d{1,2})(?!\d)(?:[-.](\d{1,2})(?!\d))?""").find(normalizedModelName(model))
+            ?.let { it.groupValues[1].toInt() to (it.groupValues[2].toIntOrNull() ?: 0) }
+
+    /** Claude 4.6 and later take an effort level; from 4.7 on a token budget is an error. */
+    fun usesClaudeEffort(model: String): Boolean =
+        claudeVersion(model)?.let { (major, minor) -> major >= 5 || major == 4 && minor >= 6 } == true
+
+    /** Claude 5 thinks when it needs to; most of the family answers "disabled" with an error. */
+    fun claudeAlwaysThinks(model: String): Boolean = (claudeVersion(model)?.first ?: 0) >= 5
 
     /** Wire value for OpenAI reasoning effort when OFF is requested on gpt-5*. */
     fun openAiEffortWireValue(model: String, effort: ThinkingEffort): String? {
@@ -185,6 +227,16 @@ object ThinkingEffortPolicy {
             ThinkingEffort.HIGH -> "high"
             ThinkingEffort.OFF -> if (m.startsWith("gpt-5") || m.startsWith("codex")) "minimal" else null
             ThinkingEffort.AUTO -> null
+        }
+    }
+
+    /** The lightest thinking a model accepts, for a retry after thinking used up the whole answer. */
+    fun lightestOpenAiEffort(model: String): String {
+        val m = normalizedModelName(model)
+        return when {
+            m.startsWith("gpt-5") || m.startsWith("codex") -> "minimal"
+            Regex("""^gpt-(?:[6-9]|\d\d)""").containsMatchIn(m) || m.startsWith("minimax-m") -> "low"
+            else -> "none"
         }
     }
 }

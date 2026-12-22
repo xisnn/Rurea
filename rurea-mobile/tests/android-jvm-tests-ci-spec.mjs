@@ -182,7 +182,7 @@ const EXPECTED = {
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
   'BackgroundDirectInputPolicyTest.kt': 8,
   'VerifiedPhoneStepsTest.kt': 8,
-  'R278MinimalConfigAndCardsTest.kt': 8,
+  'R278MinimalConfigAndCardsTest.kt': 10,
   'R2781CapsuleOpticsAndCleanCopyTest.kt': 2,
   'SkillManifestTest.kt': 6,
   'SkillPackageImporterTest.kt': 5,

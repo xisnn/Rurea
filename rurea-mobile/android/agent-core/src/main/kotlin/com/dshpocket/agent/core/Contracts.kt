@@ -92,6 +92,7 @@ sealed interface AgentMessage {
         val text: String?,
         val calls: List<ToolCall> = emptyList(),
         val closesCompactedHistory: Boolean = false,
+        val carry: ModelCarry? = null,
     ) : AgentMessage
     data class Tool(
         val callId: String,
