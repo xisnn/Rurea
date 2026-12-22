@@ -717,6 +717,7 @@ export function AgentSettingsScreen({
             onOpenMcpLog={() => nav.push('McpCallLog')}
             onOpenBrowser={() => nav.push('Browser')}
             onOpenDiagnostics={() => nav.push('BackgroundDisplay', { diagnostics: true })}
+            onOpenCrashLog={() => nav.push('CrashLog')}
           />
         )}
         {renderedPage === 'data' && (

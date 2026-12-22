@@ -422,6 +422,7 @@ export function SettingsAdvancedPage({
   onOpenMcpLog,
   onOpenBrowser,
   onOpenDiagnostics,
+  onOpenCrashLog,
 }: {
   styles: SettingsStyles;
   configured: boolean;
@@ -435,6 +436,7 @@ export function SettingsAdvancedPage({
   onOpenMcpLog: () => void;
   onOpenBrowser: () => void;
   onOpenDiagnostics: () => void;
+  onOpenCrashLog: () => void;
 }) {
   const tv = useTheme();
   return (
@@ -538,13 +540,23 @@ export function SettingsAdvancedPage({
         当前状态：{configured ? `已配置（${modelName}）` : '尚未完成模型与 Key 配置'}。
       </Text>
       <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
-        <SettingsRowHighlight focusKey={FOCUS_KEYS.DIAGNOSTICS} />
+        <View>
+          <SettingsRowHighlight focusKey={FOCUS_KEYS.DIAGNOSTICS} />
+          <SettingsInsetRow
+            icon="▣"
+            title="副屏连接参数与诊断"
+            accessibilityLabel="查看副屏连接参数与诊断"
+            onPress={onOpenDiagnostics}
+            divider={false}
+            styles={styles}
+          />
+        </View>
         <SettingsInsetRow
-          icon="▣"
-          title="副屏连接参数与诊断"
-          accessibilityLabel="查看副屏连接参数与诊断"
-          onPress={onOpenDiagnostics}
-          divider={false}
+          icon="!"
+          title={settingsText('row.crashlog')}
+          accessibilityLabel="查看崩溃记录"
+          onPress={onOpenCrashLog}
+          divider
           styles={styles}
         />
       </View>

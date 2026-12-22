@@ -158,6 +158,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // ── 高级
   pageEntry('advanced', 'advanced', 'row.advanced', [ADVANCED]),
   pageItem('advanced_diagnostics', 'advanced', 'diagnostics', 'item.diagnostics', [ADVANCED, PAGE_ADVANCED]),
+  screen('crashlog', 'row.crashlog', [ADVANCED, PAGE_ADVANCED], 'CrashLog'),
 
   // ── 独立卡
   { id: 'pause', destination: { kind: 'page', page: 'home' }, titleKey: 'row.pause', pathKeys: [] },

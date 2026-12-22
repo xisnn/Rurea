@@ -102,6 +102,10 @@ function renderScreen(screen: Screen, active: boolean) {
       const { McpCallLogScreen } = require('../screens/McpCallLogScreen') as typeof import('../screens/McpCallLogScreen');
       return <McpCallLogScreen active={active} />;
     }
+    case 'CrashLog': {
+      const { CrashLogScreen } = require('../screens/CrashLogScreen') as typeof import('../screens/CrashLogScreen');
+      return <CrashLogScreen active={active} />;
+    }
     case 'AgentNodes': {
       const {AgentNodesScreen} = require('../screens/AgentNodesScreen') as typeof import('../screens/AgentNodesScreen');
       return <AgentNodesScreen active={active} />;
