@@ -39,6 +39,8 @@ data class PhoneScreenshotResult(
     val error: String? = null,
     val displayWidth: Int = 0,
     val displayHeight: Int = 0,
+    /** Only the app itself is in the picture, nothing that floats above it. */
+    val appOnly: Boolean = false,
 )
 
 /**
@@ -688,7 +690,8 @@ object PhoneBridge {
         lastShotAtMs = System.currentTimeMillis()
     }
 
-    fun captureScreenshot(context: Context, recordCoordinates: Boolean = true): PhoneScreenshotResult {
+    /** [windowId]: the app window wanted. Anything above it is left out where Android allows that. */
+    fun captureScreenshot(context: Context, recordCoordinates: Boolean = true, windowId: Int? = null): PhoneScreenshotResult {
         if (runActive && runBackground && activeDisplayId == Display.DEFAULT_DISPLAY) {
             return PhoneScreenshotResult(error = "BACKGROUND_DISPLAY_LOST")
         }
@@ -714,7 +717,8 @@ object PhoneBridge {
                 )
             }
         }
-        val a11yShot = service.captureDisplayJpeg(displayId)
+        val appShot = windowId?.let { service.captureFullScreenApp(displayId, it) }
+        val a11yShot = appShot?.let { Result.success(it) } ?: service.captureDisplayJpeg(displayId)
         return a11yShot.fold(
             onSuccess = { (bytes, dims) ->
                 val dispDims = resolveDisplayDimensions(context, displayId) ?: dims
@@ -726,6 +730,7 @@ object PhoneBridge {
                     displayId = displayId,
                     displayWidth = dispDims.first,
                     displayHeight = dispDims.second,
+                    appOnly = appShot != null,
                 )
             },
             onFailure = { error ->

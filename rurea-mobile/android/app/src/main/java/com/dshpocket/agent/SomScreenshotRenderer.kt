@@ -31,7 +31,13 @@ internal object SomScreenshotRenderer {
     }
 
     /** An unmarked image is still an observation and must carry the same privacy masks. */
-    fun redact(shot: PhoneScreenshotResult, screen: PhoneSnapshot, visible: android.graphics.Rect): PhoneScreenshotResult? {
+    /** [covered]: areas of other content in the picture, such as Rurea's own floating controls. */
+    fun redact(
+        shot: PhoneScreenshotResult,
+        screen: PhoneSnapshot,
+        visible: android.graphics.Rect,
+        covered: List<android.graphics.Rect> = emptyList(),
+    ): PhoneScreenshotResult? {
         if (screen.sensitive || screen.locked || screen.truncated) return null
         val protected = screen.elements.filter { it.masked || it.isPassword }
         if (protected.any { it.bounds.isEmpty }) return null
@@ -44,7 +50,7 @@ internal object SomScreenshotRenderer {
         if (abs(shot.width - shot.height * aspect) > maxOf(2.0, aspect * 2)) return null
         val full = android.graphics.Rect(0, 0, shot.displayWidth, shot.displayHeight)
         if (!full.contains(visible)) return null
-        if (protected.isEmpty() && visible == full) return shot
+        if (protected.isEmpty() && covered.isEmpty() && visible == full) return shot
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inMutable = true }) ?: return null
         return try {
             if (!bitmap.isMutable || bitmap.width != shot.width || bitmap.height != shot.height) return null
@@ -57,8 +63,7 @@ internal object SomScreenshotRenderer {
             canvas.drawRect(0f, kotlin.math.floor(visible.bottom * sy), w, h, paint)
             canvas.drawRect(0f, 0f, kotlin.math.ceil(visible.left * sx), h, paint)
             canvas.drawRect(kotlin.math.floor(visible.right * sx), 0f, w, h, paint)
-            for (element in protected) {
-                val r = element.bounds
+            for (r in protected.map { it.bounds } + covered) {
                 canvas.drawRect(kotlin.math.floor(r.left * sx), kotlin.math.floor(r.top * sy),
                     kotlin.math.ceil(r.right * sx), kotlin.math.ceil(r.bottom * sy), paint)
             }

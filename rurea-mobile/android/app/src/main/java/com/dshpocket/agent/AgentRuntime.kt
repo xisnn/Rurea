@@ -128,6 +128,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val runs = FileRunStore(File(app.filesDir, StorageMigrator.RUNS_DIR).toPath(), storageWritable, thread::safeOutputPath) {
             thread.memoryPolicy().second
         }
+        val unsent = com.dshpocket.agent.core.UnsentMessages(File(app.noBackupFilesDir, "unsent-messages.json").toPath())
         val outputs = com.dshpocket.agent.core.OutputLibrary(workspace, File(app.filesDir, "generated-files.json").toPath()) { runs.list().filterNot { it.sessionId?.startsWith("buddy-") == true || it.sessionId?.startsWith("task-") == true }.flatMap { it.deliverables } }
         val workspaceDocuments = AgentWorkspaceDocuments(app, attachmentStore, outputs)
         val packs = ToolPackStore(app)
@@ -163,6 +164,12 @@ class AgentRuntime private constructor(internal val process: Process, val thread
                     thread.appendToSession(requireNotNull(run.sessionId), "assistant", note, runId = run.id)
                     runs.markInterruptionReported(run.id)
                 }.onFailure { Log.w("Rurea", "Interruption notice pending", it) }
+            }
+            for ((sessionId, messages) in unsent.all()) {
+                runCatching {
+                    com.dshpocket.agent.core.UnsentMessages.note(messages)?.let { thread.appendToSession(sessionId, "assistant", it) }
+                    unsent.save(sessionId, emptyList())
+                }.onFailure { Log.w("Rurea", "Unsent messages pending", it) }
             }
             recovered
         }
@@ -225,7 +232,9 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val appPlaybooks get() = process.appPlaybooks
     internal var recovery by process::recovery
     @Volatile internal var activeUnattended = false
-    internal val steerInbox = com.dshpocket.agent.core.RunSteerInbox(QueuedTask::id, ::signalSteerLocked)
+    internal val steerInbox = com.dshpocket.agent.core.RunSteerInbox(QueuedTask::id, ::signalSteerLocked, ::saveUnsentMessages)
+    /** Taken off the queue by a stop; listed in the closing message of the stopped run. */
+    internal val droppedMessages = mutableListOf<String>()
     @Volatile internal var brief: DataBriefTask? = null
     internal var closingRun = false
     @Volatile internal var claimedRevision = 0L
@@ -407,6 +416,17 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val forwarded: Boolean = false,
         val scheduled: ScheduledTask? = null,
     )
+
+    /** What the chat shows if this message never gets its turn. Null for scheduled work, which has its own record. */
+    internal fun unsentLine(task: QueuedTask): String? =
+        if (task.scheduled != null) null
+        else com.dshpocket.agent.core.UnsentMessages.line(task.goal, task.attachments.map { it.name })
+
+    /** A killed process must not lose messages that still wait. */
+    internal fun saveUnsentMessages(waiting: List<QueuedTask>) {
+        runCatching { process.unsent.save(threadId, droppedMessages + waiting.mapNotNull(::unsentLine)) }
+            .onFailure { Log.w("Rurea", "Waiting messages could not be saved", it) }
+    }
 
     fun setOnFinished(callback: (() -> Unit)?) = lock.withLock {
         finished = callback

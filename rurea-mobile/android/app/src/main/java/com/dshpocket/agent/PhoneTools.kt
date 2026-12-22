@@ -782,7 +782,8 @@ internal class PhoneScreenshotTool(
         val revision = service.captureRevision
         val visible = service.unobscuredBounds(screen.displayId, screen.windowId, false)
             ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
-        val captured = PhoneBridge.captureScreenshot(context, recordCoordinates = false)
+        val floating = service.ownOverlayBounds(display)
+        val captured = PhoneBridge.captureScreenshot(context, recordCoordinates = false, windowId = screen.windowId)
         if (captured.error != null || captured.jpegBytes == null) {
             return ToolOutput(ToolStatus.ERROR, captured.error ?: "SCREENSHOT_EMPTY")
         }
@@ -799,7 +800,8 @@ internal class PhoneScreenshotTool(
         ) {
             return ToolOutput(ToolStatus.ERROR, "SCREEN_CHANGED_DURING_CAPTURE: capture the current display again")
         }
-        val shot = SomScreenshotRenderer.redact(captured, screen, visible) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+        val covered = if (captured.appOnly) emptyList() else floating + service.ownOverlayBounds(display)
+        val shot = SomScreenshotRenderer.redact(captured, screen, visible, covered) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
         fun validate(): ToolOutput? = interrupted() ?: if (service !== OutpostAccessibilityService.instance ||
             revision != service.captureRevision || visible != service.unobscuredBounds(display, screen.windowId, false)) {
             ToolOutput(ToolStatus.DENIED, "SCREEN_CHANGED_DURING_CAPTURE")

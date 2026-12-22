@@ -602,7 +602,12 @@ internal fun AgentRuntime.executeRun(
             }
             val stoppedByUser = lock.withLock {
                 closingRun = true
-                stopped && stopReason == "stopped-by-user"
+                (stopped && stopReason == "stopped-by-user").also { byUser ->
+                    if (byUser) {
+                        droppedMessages += steerInbox.pending().mapNotNull(::unsentLine)
+                        steerInbox.drain()
+                    }
+                }
             }
             if (recordThread && targetSessionId != null) {
                 val answer = if (stoppedByUser) stopSummary.build(currentStep) else result?.finalText
@@ -629,10 +634,16 @@ internal fun AgentRuntime.executeRun(
                     if (result?.phase == RunPhase.COMPLETED && !interruptedByStop && !stopped) liveDeliverables
                     else emptyList<OfficeDeliverable>().also { liveDeliverables = it }
                 }
-                val progress = if (ledger.stopReason() != null) ledger.summary() else ledger.itemSummary() ?: batchSummary
+                val progress = if (ledger.stopReason() != null) ledger.summary().replace(Regex(" ?\\([A-Z]+(?:_[A-Z]+)+\\)"), "")
+                    else ledger.itemSummary() ?: batchSummary
                 val safeAnswer = redactRunText(listOfNotNull(answer, progress).joinToString("\n\n"))
-                thread.appendToSession(targetSessionId, "assistant", safeAnswer, deliverables = documents, runId = id, miniApps = miniAppCards.values.toList(), excludeFromMemory = ledger.isPrivateRun())
+                val unsent = lock.withLock { com.dshpocket.agent.core.UnsentMessages.note(droppedMessages) }
+                thread.appendToSession(targetSessionId, "assistant", listOfNotNull(safeAnswer, unsent).joinToString("\n\n"), deliverables = documents, runId = id, miniApps = miniAppCards.values.toList(), excludeFromMemory = ledger.isPrivateRun())
                 emitThreadChanged()
+                if (unsent != null) lock.withLock {
+                    droppedMessages.clear()
+                    saveUnsentMessages(steerInbox.pending() + steerInbox.queued())
+                }
                 thread.parentOf(targetSessionId)?.let { parent ->
                     thread.appendToSession(parent, "assistant", "后台任务 · " + safeAnswer.take(520), deliverables = documents, runId = id, childId = targetSessionId)
                     process.lanes[parent]?.emitThreadChanged()

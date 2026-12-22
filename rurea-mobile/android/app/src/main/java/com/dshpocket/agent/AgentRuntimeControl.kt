@@ -165,7 +165,10 @@ fun AgentRuntime.resume(): JSONObject {
 internal fun AgentRuntime.stopInternalLocked(reason: String): StreamUpdate {
     runId?.let(scheduler::cancel)
     stopReason = reason
-    if (reason !in setOf("voice-turn-ended", "rurea-paused")) steerInbox.removeQueuedIf { it.scheduled == null }
+    if (reason !in setOf("voice-turn-ended", "rurea-paused")) {
+        droppedMessages += steerInbox.queued().mapNotNull(::unsentLine)
+        steerInbox.removeQueuedIf { it.scheduled == null }
+    }
     stopped = true
     PhoneScreenEvents.signal()
     // R17: cancelling never yanks a handed-over task off the main display.

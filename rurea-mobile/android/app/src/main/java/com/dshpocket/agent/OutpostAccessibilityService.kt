@@ -46,6 +46,7 @@ import com.dshpocket.agent.core.ToolRisk
 import com.dshpocket.agent.core.ApprovalNodeBinding
 import com.dshpocket.agent.core.KeyOutcomeDecision
 import com.dshpocket.agent.core.TypeFallbackDecision
+import com.dshpocket.agent.core.VisibleArea
 import com.dshpocket.agent.core.WeChatFileTransfer
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -1504,19 +1505,23 @@ class OutpostAccessibilityService : AccessibilityService() {
         val windows = windowsOnAllDisplays.get(display) ?: return null
         val target = windows.firstOrNull { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
         if (!bounds.intersect(Rect().also(target::getBoundsInScreen))) return null
-        for (other in windows.filter { it.layer > target.layer }) {
-            val overlap = Rect().also(other::getBoundsInScreen)
-            if (!overlap.intersect(bounds)) continue
-            // System bars may cover app-edge pixels in edge-to-edge apps. Crop those strips.
-            if (other.type != AccessibilityWindowInfo.TYPE_SYSTEM) return null
-            when {
-                overlap.width() == bounds.width() && overlap.top == bounds.top -> bounds.top = overlap.bottom
-                overlap.width() == bounds.width() && overlap.bottom == bounds.bottom -> bounds.bottom = overlap.top
-                else -> return null
-            }
+        val covers = windows.filter { it.layer > target.layer }.map {
+            VisibleArea.Cover(it.box(), it.type == AccessibilityWindowInfo.TYPE_SYSTEM, isOwnOverlay(it))
         }
-        return bounds.takeUnless { it.isEmpty }
+        return VisibleArea.of(VisibleArea.Box(bounds.left, bounds.top, bounds.right, bounds.bottom), covers)
+            ?.let { Rect(it.left, it.top, it.right, it.bottom) }
     }
+
+    private fun AccessibilityWindowInfo.box() = Rect().also(::getBoundsInScreen).let { VisibleArea.Box(it.left, it.top, it.right, it.bottom) }
+
+    /** Rurea's task bar, cards and bubble. A window that does not say whose it is counts as someone else's. */
+    private fun isOwnOverlay(window: AccessibilityWindowInfo): Boolean =
+        window.type in setOf(AccessibilityWindowInfo.TYPE_SYSTEM, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) &&
+            window.root?.packageName?.toString() == packageName
+
+    /** Where Rurea's own floating controls are. A picture of the whole display must be blacked out there. */
+    internal fun ownOverlayBounds(display: Int): List<Rect> =
+        windowsOnAllDisplays.get(display).orEmpty().filter(::isOwnOverlay).map { Rect().also(it::getBoundsInScreen) }
 
     internal fun visibleMainAppPackages(): Set<String>? = runCatching {
         val apps = windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY)?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
@@ -2225,6 +2230,16 @@ class OutpostAccessibilityService : AccessibilityService() {
     internal fun captureCapsuleWindow(windowId: Int): ByteArray? {
         if (Build.VERSION.SDK_INT < 34 || windowId < 0) return null
         return captureDisplayJpegApi30(Display.DEFAULT_DISPLAY, 1280, 3000, windowId).getOrNull()?.first
+    }
+
+    /** A full-screen app without anything that floats above it. Null when only the whole display can be captured. */
+    internal fun captureFullScreenApp(displayId: Int, windowId: Int): Pair<ByteArray, Pair<Int, Int>>? {
+        if (Build.VERSION.SDK_INT < 34) return null
+        val root = rootFor(displayId)?.takeIf { it.windowId == windowId } ?: return null
+        val bounds = Rect().also(root::getBoundsInScreen)
+        val (width, height) = resolveDisplaySize(displayId) ?: return null
+        if (bounds != Rect(0, 0, width, height)) return null
+        return captureDisplayJpegApi30(displayId, 1280, 3_500L, windowId).getOrNull()
     }
 
     internal fun captureOcrWindow(displayId: Int, windowId: Int): Pair<ByteArray, Rect>? {
