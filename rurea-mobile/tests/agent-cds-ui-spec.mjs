@@ -31,6 +31,7 @@ const {
   describeAgentTool,
   detectProviderPreset,
   formatModelBadge,
+  describeApprovalReason,
   summarizeApprovalAction,
   summarizeTimelineSteps,
 } = agentUi;
@@ -130,6 +131,21 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
   assert.equal(formatModelBadge({ model: 'deepseek-chat', hasKey: false }).ready, false);
   assert.equal(formatModelBadge(null).text, '配置模型');
   assert.equal(RUREA_STARTER_PROMPTS.length, 4);
+});
+
+test('every reason to ask for approval is explained in Chinese', () => {
+  const policy = fs.readFileSync(new URL(
+    '../android/agent-core/src/main/kotlin/com/dshpocket/agent/core/ActionSafetyPolicy.kt', import.meta.url), 'utf8');
+  const reasons = [...policy.matchAll(/Tier\.REQUIRE_APPROVAL,\s*"[A-Z_]+",\s*"([^"]+)"/g)].map((found) => found[1]);
+  assert.ok(reasons.length >= 20, `only ${reasons.length} reasons found`);
+  const generic = describeApprovalReason('some reason nobody translated');
+  for (const reason of reasons) {
+    const shown = describeApprovalReason(reason);
+    assert.match(shown, /[\u4e00-\u9fff]/, reason);
+    if (!reason.includes('${')) assert.notEqual(shown, generic, `add a translation for: ${reason}`);
+  }
+  assert.equal(describeApprovalReason('将更改手机系统设置'), '将更改手机系统设置');
+  assert.equal(describeApprovalReason(undefined), '');
 });
 
 test('AgentApprovalCard folds raw parameters/digest by default, disables allow on expiry, and supports all palettes', () => {

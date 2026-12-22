@@ -314,10 +314,39 @@ const RISK_META: Record<
   { label: string; tone: 'accent' | 'warning' | 'danger' }
 > = {
   read: { label: '只读查询', tone: 'accent' },
-  write: { label: '写入文件', tone: 'warning' },
+  write: { label: '写入内容', tone: 'warning' },
   phone: { label: '手机操作', tone: 'warning' },
   dangerous: { label: '高风险操作', tone: 'danger' },
 };
+
+/** The safety policy explains itself to the model in English; these are the same reasons for the user. */
+const APPROVAL_REASONS: Record<string, string> = {
+  'outward or high-risk action requires user approval': '这一步会对外发送内容或风险较高',
+  'outward-sending or destructive action requires user approval': '这一步会对外发送内容，或造成难以撤销的改动',
+  'making workspace content available outside Rurea requires user approval': '内容将离开 Rurea，其他应用可以看到',
+  'WeChat sending requires approval unless the file and sole File Transfer recipient are verified':
+    '即将在微信中发送，请核对文件和收件人',
+  'tap target or screen requires user approval': '无法确认这个按钮或页面是否安全',
+  'tap action requires user approval': '将点击屏幕上的按钮',
+  'coordinate tap on visual/canvas screen requires user approval': '将按坐标点击，无法读出点到的是什么',
+  'touch gesture requires user approval': '将在屏幕上执行手势',
+  'text input requires user approval': '将在应用里输入文字',
+  'unknown key requires approval': '将按下一个不常用的按键',
+  'opening an app shortcut requires user approval': '将打开应用内的快捷入口',
+  'sensitive or invalid package requires approval': '将打开敏感或无法识别的应用',
+  'opening external link requires user approval': '将在其他应用中打开链接',
+  'workspace write requires user approval': '将写入工作区文件',
+  'writing clipboard requires user approval': '将替换手机剪贴板里的内容',
+  'scheduling a phone reminder requires user approval': '将添加一条定时提醒',
+  'changing a schedule requires user approval': '将改动定时任务',
+  'saving phone memory requires user approval': '将保存到长期记忆',
+};
+
+export function describeApprovalReason(reason: string | null | undefined): string {
+  const text = (reason ?? '').trim();
+  if (!text || /[\u4e00-\u9fff]/.test(text)) return text;
+  return APPROVAL_REASONS[text] ?? '这一步需要你确认后才会执行';
+}
 
 export interface ApprovalActionSummary {
   toolTitle: string;

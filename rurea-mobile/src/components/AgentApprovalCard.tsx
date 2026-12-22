@@ -13,7 +13,7 @@ import { continuity, MOTION, useMotionPreference } from '../design/motion';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
 import { useTheme } from '../design/theme';
 import { APPROVAL_BACKGROUND_LOST_TEXT, type AgentApproval } from '../core/agent';
-import { summarizeApprovalAction } from '../core/agentUi';
+import { describeApprovalReason, summarizeApprovalAction } from '../core/agentUi';
 
 export function AgentApprovalCard({
   approval,
@@ -101,7 +101,7 @@ export function AgentApprovalCard({
         </View>
 
         <Text style={styles.headline}>{summary.headline}</Text>
-        {approval.reason ? <Text style={styles.reason}>{approval.reason}</Text> : null}
+        {approval.reason ? <Text style={styles.reason}>{describeApprovalReason(approval.reason)}</Text> : null}
 
         {approval.fileDiff ? <View style={styles.diffBox}>
           <View style={styles.diffHeader}>
