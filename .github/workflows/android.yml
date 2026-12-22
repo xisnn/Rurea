@@ -149,7 +149,7 @@ jobs:
         working-directory: rurea-mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :agent-core:test :adb-pairing:testDebugUnitTest
+          ./gradlew --no-daemon --console=plain :agent-core:test :adb-pairing:testDebugUnitTest :app:testDebugUnitTest
 
       # Validate the reports so a successful Gradle invocation cannot hide an empty suite.
       - name: Validate Android JVM test counts
@@ -160,7 +160,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
 
-          for module, task in [('agent-core', 'test'), ('adb-pairing', 'testDebugUnitTest')]:
+          for module, task in [('agent-core', 'test'), ('adb-pairing', 'testDebugUnitTest'), ('app', 'testDebugUnitTest')]:
               reports = sorted(Path(module, 'build', 'test-results', task).glob('TEST-*.xml'))
               counts = dict.fromkeys(('tests', 'failures', 'errors', 'skipped'), 0)
               for report in reports:
@@ -190,6 +190,8 @@ jobs:
             rurea-mobile/android/agent-core/build/test-results/
             rurea-mobile/android/adb-pairing/build/reports/tests/
             rurea-mobile/android/adb-pairing/build/test-results/
+            rurea-mobile/android/app/build/reports/tests/
+            rurea-mobile/android/app/build/test-results/
           if-no-files-found: ignore
 
   # ══════════════════════════════════════════════════════════════

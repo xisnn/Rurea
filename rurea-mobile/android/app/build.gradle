@@ -93,6 +93,19 @@ android {
     namespace "com.dshpocket"
     compileOptions { coreLibraryDesugaringEnabled true }
     buildFeatures { aidl true }
+    // JVM tests run the real chat store; the android.jar classes it touches must return defaults, not throw.
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+            all {
+                useJUnit()
+                testLogging {
+                    events 'failed', 'skipped'
+                    exceptionFormat 'full'
+                }
+            }
+        }
+    }
     if (project.hasProperty('DSH_TEST_BUILD_TYPE')) {
         def isolatedType = project.property('DSH_TEST_BUILD_TYPE').toString()
         if (!project.hasProperty('DSH_TEST_APPLICATION_ID') || !(isolatedType in ['debug', 'release'])) {
@@ -316,6 +329,10 @@ dependencies {
     implementation "org.conscrypt:conscrypt-android:2.9.0"
     implementation "dev.rikka.shizuku:api:13.1.5"
     implementation "dev.rikka.shizuku:provider:13.1.5"
+
+    // 本机 JVM 单测（不进入正式包）。android.jar 里的 org.json 只是空壳，这里用同源的 Android 实现。
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.vaadin.external.google:android-json:0.0.20131108.vaadin1'
 
     // Android 安全存储验证（只进 androidTest APK，不进入正式包）
     androidTestImplementation("androidx.test:runner:1.6.2")

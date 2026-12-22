@@ -80,7 +80,9 @@ const EXPECTED = {
   'FileRunStoreTest.kt': 20,
   'PublishedWorkspaceTest.kt': 2,
   'RunRecoveryTest.kt': 7,
-  'StorageMigratorTest.kt': 8,
+  'StorageMigratorTest.kt': 10,
+  // 对话归档分块：提交顺序、断电恢复、冲突拒写、清理边界与只读模式。
+  'ThreadArchiveFilesTest.kt': 8,
   // P4-0.1 P0-3 设备控制安全：屏幕生成绑定 + phone_open 预发射拒绝。
   // P4-0.2 新增 4 个 isStaleScreen 安全方向负向测试（10 -> 14）。
   'ScreenGuardTest.kt': 20,
@@ -293,7 +295,7 @@ check(
   'test job runs the standalone Rurea MCP node tests',
 );
 const jvmCode = jobs['jvm-tests']?.code ?? '';
-for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin']) {
+for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin', ':app:testDebugUnitTest']) {
   check(
     jvmCode.split('\n').some((line) => line.includes('gradlew') && line.trim().split(/\s+/).includes(task)),
     `jvm-tests executes ${task}`,
@@ -301,6 +303,7 @@ for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin']
 }
 check(
   /\('adb-pairing', 'testDebugUnitTest'\)/.test(jvmCode) &&
+    /\('app', 'testDebugUnitTest'\)/.test(jvmCode) &&
     /counts\['tests'\] == 0 or counts\['failures'\] or counts\['errors'\]/.test(jvmCode) &&
     /if counts\['skipped'\]:/.test(jvmCode),
   'jvm-tests requires nonempty reports with zero failures, errors and skips',

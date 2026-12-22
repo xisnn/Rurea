@@ -7,12 +7,13 @@ import com.dshpocket.agent.core.FileRunStore
 import com.dshpocket.agent.core.OfficeDeliverable
 import com.dshpocket.agent.core.ResearchCollector
 import com.dshpocket.agent.core.StorageMigrator
+import com.dshpocket.agent.core.ThreadArchiveFiles
 import com.dshpocket.agent.core.ThreadMessageDeletionPolicy
 import com.dshpocket.agent.core.ThreadMessageRef
 import com.dshpocket.agent.core.TokenEstimator
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 data class AgentThreadMessage(
@@ -68,19 +69,28 @@ internal fun deliverablesJson(items: List<OfficeDeliverable>): JSONArray = JSONA
  * Each session holds user goals, assistant final answers, optional rolling
  * compaction summary of older evicted turns, and a preferred model profile id.
  * Persists via fd.sync() atomic swaps without breaking schema v2 compatibility.
+ *
+ * Live messages stay in one small file; messages that left the live list are kept in immutable
+ * chunks per session (see [ThreadArchiveFiles]) and are read only when an operation needs them.
+ * Every operation works on its own copy of the last committed state, so an operation that throws
+ * half way leaves neither the disk nor the next caller with a partial change.
+ *
+ * Use `AgentThreadStore(context)`: it returns the one instance for that data directory, whose
+ * monitor serialises all access. The constructor exists for tests that simulate a new process.
  */
-class AgentThreadStore(context: Context, private val writable: Boolean = true) {
-    private val file = File(context.applicationContext.filesDir, StorageMigrator.THREAD_FILE)
+class AgentThreadStore internal constructor(
+    context: Context,
+    private val writable: Boolean,
+    private val index: ThreadSearchIndex,
+    private val files: ThreadArchiveFiles,
+    private val exclusionSource: () -> List<SearchExclusion>,
+) {
     private val quarantined = LinkedHashSet<String>()
     private val app = context.applicationContext
-    private val index = ChatIndex(app)
-    private val mcpCredentials = AgentMcpStore(app)
-    private val voiceCredentials = VoiceProfileStore(app)
     private var credentialVersion = ""
     private var exclusions: List<String> = emptyList()
 
-    private fun exclusionsMetadata() = (AgentSettingsStore(app).searchExclusions() + mcpCredentials.searchExclusions() +
-        voiceCredentials.searchExclusions()).sortedBy { it.ciphertext }
+    private fun exclusionsMetadata() = exclusionSource().sortedBy { it.ciphertext }
 
     private fun stamp(entries: List<SearchExclusion>): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(entries.joinToString(";") { it.ciphertext }.toByteArray())
@@ -128,6 +138,24 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         return outputPathSearchable(file.relativePath) && searchable(file.name) && searchable(file.summary)
     }
 
+    /** One archive file. [rewritten] holds changed rows that still have to be written to a new file. */
+    private class ArchiveChunk(
+        val file: String,
+        val bytes: Int,
+        /** Run ids of private rows, and of private user rows among them. */
+        val privateRuns: List<String>,
+        val privatePrompts: List<String>,
+        /** Deliverable paths the model may be reminded of, oldest first. */
+        val outputs: List<String>,
+        val rewritten: List<AgentThreadMessage>? = null,
+    )
+
+    /** Messages that left the live list: committed [chunks], then rows [added] since the last commit. */
+    private class Archive(
+        val chunks: List<ArchiveChunk> = emptyList(),
+        val added: MutableList<AgentThreadMessage> = mutableListOf(),
+    )
+
     private data class SessionRecord(
         val id: String,
         var title: String,
@@ -143,17 +171,72 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val parentId: String? = null,
         var avatar: String = "leaf",
         val compactedAttachmentIds: MutableSet<String> = mutableSetOf(),
-        val archived: MutableList<AgentThreadMessage> = mutableListOf(),
+        var archived: Archive = Archive(),
         val systemInbox: Boolean = false,
         val excludeFromMemory: Boolean = false,
-    )
+    ) {
+        fun fork() = copy(messages = messages.toMutableList(), compactedAttachmentIds = compactedAttachmentIds.toMutableSet(),
+            archived = Archive(archived.chunks, archived.added.toMutableList()))
+    }
 
     private data class ThreadState(
         var activeSessionId: String,
         val sessions: MutableList<SessionRecord>,
         var revision: String = "legacy",
         var privacyVersion: String = "",
-    )
+    ) {
+        fun fork() = copy(sessions = sessions.mapTo(mutableListOf()) { it.fork() })
+        fun chunkNames(): Set<String> = sessions.flatMapTo(mutableSetOf()) { session -> session.archived.chunks.map { it.file } }
+    }
+
+    /**
+     * The state on disk as of [stamp], already checked against [credentials]. Never handed out:
+     * callers get a fork. Archived rows are not held here, only the names of their chunks.
+     */
+    private class Committed(val stamp: ThreadArchiveFiles.Stamp?, val credentials: String, val state: ThreadState)
+    private var committed: Committed? = null
+    private var swept = false
+
+    /** Chunks never change under a name, so parsed rows and anchors stay valid as long as they are kept. */
+    private val chunkRows = object : LinkedHashMap<String, List<AgentThreadMessage>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<AgentThreadMessage>>?) = size > CACHED_CHUNKS
+    }
+    private val chunkAnchors = HashMap<String, Set<String>>()
+
+    private fun rows(chunk: ArchiveChunk): List<AgentThreadMessage> = chunk.rewritten ?: chunkRows[chunk.file] ?: run {
+        val text = files.readChunk(chunk.file)
+        val rows = if (text == null) {
+            android.util.Log.w(TAG, "Archived messages are missing")
+            emptyList()
+        } else try {
+            parseMessages(JSONObject(text).getJSONArray("rows"))
+        } catch (_: org.json.JSONException) {
+            files.quarantineChunk(chunk.file)?.let { quarantined += it }
+            emptyList()
+        }
+        chunkRows[chunk.file] = rows
+        rows
+    }
+
+    private fun anchors(chunk: ArchiveChunk): Set<String> =
+        if (chunk.rewritten != null) chunk.rewritten.mapTo(HashSet()) { it.anchor }
+        else chunkAnchors.getOrPut(chunk.file) { rows(chunk).mapTo(HashSet()) { it.anchor } }
+
+    private fun SessionRecord.archivedRows(): Sequence<AgentThreadMessage> =
+        archived.chunks.asSequence().flatMap { rows(it).asSequence() } + archived.added.asSequence()
+
+    private fun SessionRecord.archivedNewestFirst(): Sequence<AgentThreadMessage> =
+        archived.added.asReversed().asSequence() + archived.chunks.asReversed().asSequence().flatMap { rows(it).asReversed().asSequence() }
+
+    /** Looks messages up by anchor, reading only the chunks that contain one of them. */
+    private fun SessionRecord.find(wanted: Set<String>): Map<String, AgentThreadMessage> {
+        val found = HashMap<String, AgentThreadMessage>()
+        fun take(rows: List<AgentThreadMessage>) { for (row in rows) if (row.anchor in wanted) found.putIfAbsent(row.anchor, row) }
+        take(messages)
+        take(archived.added)
+        for (chunk in archived.chunks) if (found.size < wanted.size && anchors(chunk).any { it in wanted && it !in found }) take(rows(chunk))
+        return found
+    }
 
     private var selectedId: String? = null
     private val indexRetry = android.os.Handler(android.os.Looper.getMainLooper())
@@ -231,7 +314,8 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
     @Synchronized
     internal fun hasDeliverable(sessionId: String, relativePath: String): Boolean {
         val session = loadState().sessions.firstOrNull { it.id == sessionId } ?: return false
-        return (session.messages.asSequence() + session.archived.asSequence()).any { message ->
+        if (session.archived.chunks.any { relativePath in it.outputs }) return true
+        return (session.messages.asSequence() + session.archivedRows()).any { message ->
             message.role == "assistant" && message.deliverables.any { it.relativePath == relativePath }
         }
     }
@@ -290,11 +374,15 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val source = childId?.let { child -> state.sessions.singleOrNull { it.id == child && it.parentId == target.id && it.buddyId == target.buddyId } }
         if (childId != null && source == null) return
         val full = AgentThreadMessage(role, clean, now, attachments, files, runId, steerStatus, miniApps, childId = childId, clockLabel = clockLabel, modelContext = modelContext?.takeIf { it.isNotBlank() })
-        val prompts = (target.messages.asReversed().asSequence() + target.archived.asReversed().asSequence()).filter { it.role == "user" }
+        val prompts = (target.messages.asReversed().asSequence() + target.archivedNewestFirst()).filter { it.role == "user" }
         val prompt = if (role == "assistant") (runId?.let { id -> prompts.firstOrNull { it.runId == id } } ?: prompts.firstOrNull()) else null
-        val sensitive = excludeFromMemory || files.any { !outputPathSearchable(it.relativePath) } || fields(target.id, full).filter(String::isNotBlank).any { !searchable(it) } ||
-            (prompt?.excludeFromMemory == true) || (role == "assistant" && runId != null && prompts.any { it.runId == runId && it.excludeFromMemory }) ||
-            (source != null && (source.archived + source.messages).lastOrNull { it.role == "assistant" && it.runId == runId }?.excludeFromMemory != false)
+        val privateTurn = excludeFromMemory || files.any { !outputPathSearchable(it.relativePath) } || fields(target.id, full).filter(String::isNotBlank).any { !searchable(it) } ||
+            (prompt?.excludeFromMemory == true) || (role == "assistant" && runId != null && hasPrivatePrompt(target, runId)) ||
+            (source != null && (source.messages.asReversed().asSequence() + source.archivedNewestFirst())
+                .firstOrNull { it.role == "assistant" && it.runId == runId }?.excludeFromMemory != false)
+        // The model-only text can be private on its own. Check it before it is ever written, not on a later load.
+        val privateContext = !privateTurn && full.modelContext != null && (target.excludeFromMemory || !searchable(full.modelContext))
+        val sensitive = privateTurn || privateContext
         // A private turn must not leave its original prompt, attachment appendix, recalls, or
         // dynamic context in a second plaintext field. Redaction at replay time is too late.
         val message = if (sensitive && childId != null) privateReceipt(full) else full.copy(
@@ -306,6 +394,8 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         target.messages.add(if (end < 0) target.messages.size else end, message)
         trimSessionMessages(target, now)
         target.updatedAt = now
+        // Private model context settles the marks of earlier rows too, in the same commit.
+        if (privateContext) applyPrivacy(state, archiveChecked = true)
         saveState(state)
     }
 
@@ -341,7 +431,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val state = loadState()
         val active = activeSession(state)
         active.messages.clear()
-        active.archived.clear()
+        active.archived = Archive()
         active.compactedAttachmentIds.clear()
         active.compactedSummary = null
         active.compactedCount = 0
@@ -374,7 +464,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
             messages = mutableListOf(), avatar = "inbox", systemInbox = true, excludeFromMemory = true,
         ).also(state.sessions::add)
         if (hasPublication(inbox, message.anchor)) return
-        if (inbox.messages.size >= MAX_MESSAGES) inbox.archived += inbox.messages.removeAt(0)
+        if (inbox.messages.size >= MAX_MESSAGES) inbox.archived.added += inbox.messages.removeAt(0)
         inbox.messages += AgentThreadMessage("assistant", message.text, now, anchor = message.anchor,
             excludeFromMemory = message.excludeFromMemory)
         inbox.updatedAt = now
@@ -382,7 +472,12 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
     }
 
     private fun hasPublication(session: SessionRecord, anchor: String): Boolean =
-        (session.messages.asSequence() + session.archived.asSequence()).any { it.anchor == anchor }
+        session.messages.any { it.anchor == anchor } || session.archived.added.any { it.anchor == anchor } ||
+            session.archived.chunks.any { anchor in anchors(it) }
+
+    private fun hasPrivatePrompt(session: SessionRecord, runId: String): Boolean =
+        (session.messages.asSequence() + session.archived.added.asSequence()).any { it.role == "user" && it.runId == runId && it.excludeFromMemory } ||
+            session.archived.chunks.any { runId in it.privatePrompts }
 
     data class CompactionInput(val sessionId: String, val summary: String?, val messages: List<AgentThreadMessage>, val privacyVersion: String)
 
@@ -407,7 +502,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val dropCount = turns.size - kept
         repeat(turns[dropCount - 1].index + 1) {
             val removed = target.messages.removeAt(0)
-            target.archived += removed
+            target.archived.added += removed
             removed.attachments.mapTo(target.compactedAttachmentIds) { it.id }
         }
         val now = System.currentTimeMillis()
@@ -581,8 +676,8 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val summary = session.compactedSummary?.trim()
         val recentPaths = session.messages.asSequence().filterNot { it.excludeFromMemory }
             .flatMap { it.deliverables.asSequence() }.map { it.relativePath }.toSet()
-        val archivedPaths = session.archived.asReversed().asSequence().filter { it.role == "assistant" && !it.excludeFromMemory && it.childId == null }
-            .flatMap { it.deliverables.asReversed().asSequence() }.map { it.relativePath }.distinct()
+        val archivedPaths = (sequenceOf(shareableOutputs(session.archived.added)) + session.archived.chunks.asReversed().asSequence().map { it.outputs })
+            .flatMap { it.asReversed().asSequence() }.distinct()
             .filterNot { it in recentPaths }.filter { outputPathSearchable(it) && outputAvailable(it) }.take(8).toList()
         if (!summary.isNullOrEmpty() || archivedPaths.isNotEmpty()) {
             val countTag = if (session.compactedCount > 0) "（已归档 ${session.compactedCount} 条）" else ""
@@ -653,6 +748,9 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         }
     }
 
+    private fun shareableOutputs(rows: List<AgentThreadMessage>): List<String> =
+        rows.filter { it.role == "assistant" && !it.excludeFromMemory && it.childId == null }.flatMap { row -> row.deliverables.map { it.relativePath } }
+
     private fun privateReceipt(item: AgentThreadMessage) = item.copy(text = "后台任务已结束，请在该任务中查看详情。",
         attachments = emptyList(), deliverables = emptyList(), miniApps = emptyList(), excludeFromMemory = true, modelContext = null)
 
@@ -677,30 +775,68 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
     }
 
     @Synchronized fun privateRunIds(): Set<String> = loadState().sessions.flatMapTo(mutableSetOf()) { session ->
-        (session.archived.asSequence() + session.messages.asSequence()).filter { it.excludeFromMemory }.mapNotNull { it.runId }.asIterable()
+        session.archived.chunks.flatMap { it.privateRuns } +
+            (session.archived.added + session.messages).filter { it.excludeFromMemory }.mapNotNull { it.runId }
     }
 
     @Synchronized fun repairSearchIndex() { syncIndex(loadState()) }
 
-    private fun syncIndex(state: ThreadState) {
+    private fun syncIndex(state: ThreadState, advance: (String) -> Boolean = { false }) {
         if (!writable) return
         updateExclusions()
-        index.reconcile(state.revision + credentialVersion) { sequence {
-            for (session in state.sessions) {
-                var previousSensitive = false
-                for (message in session.archived.asSequence() + session.messages.asSequence()) {
-                    if (message.role == "voice_marker") continue
-                    val parts = fields(session.id, message).filter { it.isNotBlank() }
-                    if (parts.isEmpty()) continue
-                    val sensitive = message.excludeFromMemory || parts.any { !searchable(it) }
-                    if (parts.isNotEmpty() && message.role != "voice_marker") {
-                        val body = if (sensitive || (message.role == "assistant" && previousSensitive)) null else parts.joinToString("\n")
-                        yield(SearchMessage(session.id, message.anchor, body, session.buddyId.orEmpty(), message.role, message.at, message.text))
-                    }
-                    previousSensitive = sensitive
-                }
-            }
-        } }
+        val revision = state.revision + credentialVersion
+        if (advance(revision)) return
+        index.reconcile(revision) { state.sessions.asSequence().flatMap { searchRows(it, it.archivedRows() + it.messages.asSequence()) } }
+    }
+
+    /**
+     * Index entries for consecutive [rows]. A reply is withheld when the row before it is private;
+     * [before] yields the rows preceding the first one, newest first.
+     */
+    private fun searchRows(session: SessionRecord, rows: Sequence<AgentThreadMessage>,
+                           before: Sequence<AgentThreadMessage> = emptySequence()): Sequence<SearchMessage> = sequence {
+        fun parts(message: AgentThreadMessage) = if (message.role == "voice_marker") emptyList() else fields(session.id, message).filter { it.isNotBlank() }
+        fun sensitive(message: AgentThreadMessage, parts: List<String>) = message.excludeFromMemory || parts.any { !searchable(it) }
+        var previousSensitive: Boolean? = null
+        for (message in rows) {
+            val parts = parts(message)
+            if (parts.isEmpty()) continue
+            val sensitive = sensitive(message, parts)
+            val afterPrivate = message.role == "assistant" && (previousSensitive
+                ?: before.map { it to parts(it) }.firstOrNull { it.second.isNotEmpty() }?.let { sensitive(it.first, it.second) } ?: false)
+            val body = if (sensitive || afterPrivate) null else parts.joinToString("\n")
+            yield(SearchMessage(session.id, message.anchor, body, session.buddyId.orEmpty(), message.role, message.at, message.text))
+            previousSensitive = sensitive
+        }
+    }
+
+    /**
+     * Index work for one save, or null when old archive chunks were replaced and only a rebuild is
+     * exact. Must run before the commit: it may read chunks that the commit deletes.
+     */
+    private fun searchChanges(before: ThreadState, after: ThreadState): List<SearchChange>? {
+        val earlier = before.sessions.associateBy { it.id }
+        val changes = mutableListOf<SearchChange>()
+        for (id in earlier.keys - after.sessions.map { it.id }.toSet()) changes += SearchChange(id, true, emptyList(), emptyList())
+        for (session in after.sessions) {
+            val old = earlier[session.id]
+            val sameChunks = old != null && old.archived.chunks.map { it.file } == session.archived.chunks.map { it.file }
+            if (!sameChunks && session.archived.chunks.isNotEmpty()) return null
+            if (session.archived.chunks.any { it.rewritten != null }) return null
+            // Rows only ever move from the live list to the end of the archive, so both states are the
+            // same chunks followed by a short tail, and only the tail has to be compared.
+            val oldTail = if (old != null && sameChunks) old.archived.added + old.messages else emptyList()
+            val tail = session.archived.added + session.messages
+            var kept = 0
+            while (kept < oldTail.size && kept < tail.size && oldTail[kept] === tail[kept]) kept++
+            if (sameChunks && kept == oldTail.size && kept == tail.size) continue
+            val present = tail.mapTo(HashSet()) { it.anchor }
+            val before = tail.take(kept).asReversed().asSequence() +
+                session.archived.chunks.asReversed().asSequence().flatMap { rows(it).asReversed().asSequence() }
+            changes += SearchChange(session.id, !sameChunks, oldTail.drop(kept).map { it.anchor }.filterNot { it in present },
+                searchRows(session, tail.drop(kept).asSequence(), before).toList())
+        }
+        return changes
     }
 
     @Synchronized fun search(query: String, owner: String?): JSONArray {
@@ -708,9 +844,11 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         syncIndex(state)
         if (exclusions.any(query::contains)) return JSONArray()
         val sessions = state.sessions.associateBy { it.id }
-        return JSONArray(index.search(query, owner.orEmpty()).mapNotNull { (id, anchor) ->
+        val hits = index.search(query, owner.orEmpty())
+        val messages = hits.groupBy({ it.first }, { it.second }).mapValues { (id, anchors) -> sessions[id]?.find(anchors.toSet()).orEmpty() }
+        return JSONArray(hits.mapNotNull { (id, anchor) ->
             val session = sessions[id]?.takeIf { it.buddyId == owner } ?: return@mapNotNull null
-            val message = (session.messages.asSequence() + session.archived.asSequence()).firstOrNull { it.anchor == anchor } ?: return@mapNotNull null
+            val message = messages[id]?.get(anchor) ?: return@mapNotNull null
             val field = fields(id, message).firstOrNull { it.contains(query.trim(), ignoreCase = true) } ?: return@mapNotNull null
             val start = (field.indexOf(query.trim(), ignoreCase = true) - 25).coerceAtLeast(0)
             JSONObject().put("sessionId", id).put("anchor", anchor).put("role", message.role)
@@ -721,7 +859,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
 
     @Synchronized fun anchorWindow(sessionId: String, anchor: String): JSONArray {
         val session = loadState().sessions.firstOrNull { it.id == sessionId } ?: error("SESSION_NOT_FOUND")
-        val messages = session.archived + session.messages
+        val messages = session.archivedRows().toList() + session.messages
         val i = messages.indexOfFirst { it.anchor == anchor }
         require(i >= 0) { "MESSAGE_NOT_FOUND" }
         return JSONArray(messages.subList(maxOf(0, i-4), minOf(messages.size, i+5)).map(::messageJson))
@@ -783,10 +921,18 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
     private fun activeSession(state: ThreadState): SessionRecord =
         state.sessions.firstOrNull { it.id == state.activeSessionId } ?: state.sessions.first()
 
+    /** The caller's own copy of the current state; [saveState] is the only way back to disk. */
     private fun loadState(): ThreadState {
-        val state = readState()
+        if (writable) updateExclusions()
+        committed?.takeIf { it.credentials == credentialVersion && it.stamp == files.stamp() }?.let { current ->
+            remember(current.state)
+            return current.state.fork()
+        }
+        committed = null
+        val credentials = credentialVersion
+        val (state, stamp) = readState()
         var scrubbedModelContext = false
-        for (session in state.sessions) for (rows in listOf(session.archived, session.messages)) {
+        for (session in state.sessions) for (rows in listOf(session.archived.added, session.messages)) {
             for (i in rows.indices) {
                 val item = rows[i]
                 val sensitiveContext = item.modelContext != null &&
@@ -797,44 +943,79 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                 }
             }
         }
-        if (!writable) return state.also(::remember)
-        updateExclusions()
-        val version = "2/" + credentialVersion
-        if (state.privacyVersion != version || scrubbedModelContext) {
-            val withheld = index.withheldAnchors()
-            val replies = mutableMapOf<Pair<String, String?>, Boolean>()
-            for (session in state.sessions.sortedBy { it.parentId == null }) {
-                var privatePrompt = false
-                val promptByRun = mutableMapOf<String, Boolean>()
-                for (rows in listOf(session.archived, session.messages)) for (i in rows.indices) {
+        val version = "2/" + credentials
+        val recheck = writable && (state.privacyVersion != version || scrubbedModelContext)
+        committed = Committed(stamp, credentials, state.fork())
+        if (recheck) {
+            try {
+                applyPrivacy(state, archiveChecked = state.privacyVersion == version)
+                state.privacyVersion = version
+                saveState(state, rebuildIndex = true)
+            } catch (error: Throwable) {
+                committed = null // The rows on disk are still unchecked, so do not serve them from memory.
+                throw error
+            }
+        } else remember(state)
+        return state.fork()
+    }
+
+    /**
+     * Marks every stored message, archived ones included, against the current credentials.
+     * With [archiveChecked] the text of archived rows is known to have passed under these same
+     * credentials, so only marks that follow from other rows or from the index are recomputed.
+     */
+    private fun applyPrivacy(state: ThreadState, archiveChecked: Boolean) {
+        val withheld = index.withheldAnchors()
+        val replies = mutableMapOf<Pair<String, String?>, Boolean>()
+        for (session in state.sessions.sortedBy { it.parentId == null }) {
+            var privatePrompt = false
+            val promptByRun = mutableMapOf<String, Boolean>()
+            fun check(rows: MutableList<AgentThreadMessage>, textChecked: Boolean = false): Boolean {
+                var changed = false
+                for (i in rows.indices) {
                     val item = rows[i]
                     if (item.role == "voice_marker") continue
-                    val sensitive = session.excludeFromMemory || item.excludeFromMemory || item.deliverables.any { !outputPathSearchable(it.relativePath) } || (session.id to item.anchor) in withheld ||
-                        fields(session.id, item).filter(String::isNotBlank).any { !searchable(it) }
+                    val sensitive = session.excludeFromMemory || item.excludeFromMemory || (session.id to item.anchor) in withheld ||
+                        !textChecked && (item.deliverables.any { !outputPathSearchable(it.relativePath) } ||
+                            fields(session.id, item).filter(String::isNotBlank).any { !searchable(it) })
                     if (item.role == "user") {
                         privatePrompt = sensitive
                         item.runId?.let { promptByRun[it] = sensitive || promptByRun[it] == true }
                     }
                     val privateReply = item.role == "assistant" && ((promptByRun[item.runId] == true || privatePrompt) ||
                         (item.childId != null && replies[item.childId to item.runId] != false))
-                    if (sensitive || privateReply) rows[i] = if (item.childId != null) privateReceipt(item) else item.copy(excludeFromMemory = true, modelContext = null)
+                    if (sensitive || privateReply) {
+                        rows[i] = if (item.childId != null) privateReceipt(item) else item.copy(excludeFromMemory = true, modelContext = null)
+                        if (rows[i] != item) changed = true
+                    }
                     if (session.parentId != null && item.role == "assistant") replies[session.id to item.runId] = rows[i].excludeFromMemory
                 }
-                val summary = session.compactedSummary
-                if (summary != null && (!summaryFilter()(summary) || session.archived.any { it.excludeFromMemory })) {
-                    session.compactedSummary = ContextCompactor.summarizeConversationTurns(session.archived.filter {
-                        !it.excludeFromMemory && it.role != "voice_marker"
-                    }.map { it.role to it.text }, maxSummaryChars = MAX_SUMMARY_CHARS).ifBlank { null }
-                }
-                trimSessionMessages(session, System.currentTimeMillis())
+                return changed
             }
-            state.privacyVersion = version
-            saveState(state)
-        } else remember(state)
-        return state
+            val chunks = session.archived.chunks.map { chunk ->
+                val rows = try {
+                    rows(chunk).toMutableList()
+                } catch (_: IOException) {
+                    // Rows that cannot be read cannot be checked either, so they must not come back later.
+                    files.quarantineChunk(chunk.file)?.let { quarantined += it }
+                    return@map chunk
+                }
+                if (check(rows, archiveChecked)) ArchiveChunk(chunk.file, chunk.bytes, chunk.privateRuns, chunk.privatePrompts, chunk.outputs, rows) else chunk
+            }
+            session.archived = Archive(chunks, session.archived.added)
+            check(session.archived.added)
+            check(session.messages)
+            val summary = session.compactedSummary
+            if (summary != null && (!summaryFilter()(summary) || session.archivedRows().any { it.excludeFromMemory })) {
+                session.compactedSummary = ContextCompactor.summarizeConversationTurns(session.archivedRows().filter {
+                    !it.excludeFromMemory && it.role != "voice_marker"
+                }.map { it.role to it.text }.toList(), maxSummaryChars = MAX_SUMMARY_CHARS).ifBlank { null }
+            }
+            trimSessionMessages(session, System.currentTimeMillis())
+        }
     }
 
-    private fun readState(): ThreadState {
+    private fun readState(): Pair<ThreadState, ThreadArchiveFiles.Stamp?> {
         val now = System.currentTimeMillis()
         val defaultOnly = {
             ThreadState(
@@ -844,13 +1025,19 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                 ),
             )
         }
-        if (!file.isFile) return defaultOnly()
-
+        val head = files.readHead()
+        // Without a usable head the archive is set aside with it, instead of being swept later. The empty
+        // state belongs to "no head", never to a head another writer may have created meanwhile.
+        val setAside = {
+            head?.let { files.quarantineHead(it.stamp) }?.let { quarantined += it }
+            files.quarantineArchive()?.let { quarantined += it }
+            defaultOnly() to if (writable) null else head?.stamp
+        }
+        if (head == null) return setAside()
         val root = try {
-            JSONObject(file.readText(Charsets.UTF_8))
-        } catch (_: Exception) {
-            if (writable) quarantineCurrentFile()
-            return defaultOnly()
+            JSONObject(head.text)
+        } catch (_: org.json.JSONException) {
+            return setAside()
         }
 
         val sessionsArray = root.optJSONArray("sessions")
@@ -880,7 +1067,8 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                     project = obj.optString("project").takeIf { it.isNotBlank() },
                     buddyId = obj.optString("buddyId").takeIf { it.isNotBlank() },
                     parentId = obj.optString("parentId").takeIf { it.isNotBlank() }, avatar = obj.optString("avatar", "leaf"),
-                    archived = parseMessages(obj.optJSONArray("archived")),
+                    // "archived" is the layout before chunks; the next save moves those rows out.
+                    archived = Archive(parseChunks(obj.optJSONArray("archive")), parseMessages(obj.optJSONArray("archived"))),
                     systemInbox = id == QUICK_INBOX_ID,
                     excludeFromMemory = obj.optBoolean("excludeFromMemory") || id == QUICK_INBOX_ID,
                 )
@@ -891,18 +1079,20 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                 }
                 sessions += rec
             }
-            if (sessions.isEmpty()) return defaultOnly()
+            if (sessions.isEmpty()) return if (sessionsArray.length() == 0 && !files.hasArchive()) defaultOnly() to head.stamp else setAside()
             val activeId = root.optString("activeSessionId")
                 .takeIf { candidate -> sessions.any { it.id == candidate } }
                 ?: sessions.first().id
-            return ThreadState(activeId, sessions, root.optString("indexRevision", "legacy-${file.lastModified()}-${file.length()}"), root.optString("privacyVersion"))
+            val state = ThreadState(activeId, sessions, root.optString("indexRevision", "legacy-${head.stamp.modified}-${head.stamp.size}"), root.optString("privacyVersion"))
+            if (writable && !swept) {
+                files.sweep(head.stamp, state.chunkNames())
+                swept = true
+            }
+            return state to head.stamp
         }
 
         val rawMessages = root.opt("messages")
-        if (rawMessages != null && rawMessages !is JSONArray) {
-            if (writable) quarantineCurrentFile()
-            return defaultOnly()
-        }
+        if (rawMessages != null && rawMessages !is JSONArray) return setAside()
         val messages = parseMessages(rawMessages as? JSONArray)
         val createdAt = messages.firstOrNull()?.at ?: now
         val updatedAt = messages.lastOrNull()?.at ?: createdAt
@@ -911,7 +1101,66 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         return ThreadState(
             activeSessionId = DEFAULT_SESSION_ID,
             sessions = mutableListOf(legacyRec),
-        )
+        ) to head.stamp
+    }
+
+    private fun strings(array: JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+
+    private fun parseChunks(array: JSONArray?): List<ArchiveChunk> = buildList {
+        for (i in 0 until (array?.length() ?: 0)) {
+            val row = array?.optJSONObject(i) ?: continue
+            val name = row.optString("file").takeIf(ThreadArchiveFiles::isChunkName) ?: continue
+            add(ArchiveChunk(name, row.optInt("bytes"), strings(row.optJSONArray("privateRuns")), strings(row.optJSONArray("privatePrompts")), strings(row.optJSONArray("outputs"))))
+        }
+    }
+
+    private fun chunkJson(chunk: ArchiveChunk) = JSONObject().put("file", chunk.file).put("bytes", chunk.bytes).apply {
+        if (chunk.privateRuns.isNotEmpty()) put("privateRuns", JSONArray(chunk.privateRuns))
+        if (chunk.privatePrompts.isNotEmpty()) put("privatePrompts", JSONArray(chunk.privatePrompts))
+        if (chunk.outputs.isNotEmpty()) put("outputs", JSONArray(chunk.outputs))
+    }
+
+    /**
+     * Turns pending archive rows into chunk files under new names, collected in [writes]. A small
+     * last chunk is merged with new rows, so one eviction writes at most about one chunk.
+     */
+    private fun pack(session: SessionRecord, writes: MutableMap<String, ByteArray>): Archive {
+        val archive = session.archived
+        if (archive.added.isEmpty() && archive.chunks.none { it.rewritten != null }) return archive
+        val packed = mutableListOf<ArchiveChunk>()
+        fun write(rows: List<AgentThreadMessage>) {
+            var part = mutableListOf<AgentThreadMessage>()
+            val json = java.io.ByteArrayOutputStream()
+            fun close() {
+                if (part.isEmpty()) return
+                val name = files.newChunkName()
+                json.write("]}".toByteArray())
+                val bytes = json.toByteArray()
+                writes[name] = bytes
+                val hidden = part.filter { it.excludeFromMemory && it.runId != null }
+                packed += ArchiveChunk(name, bytes.size, hidden.mapNotNull { it.runId }.distinct(),
+                    hidden.filter { it.role == "user" }.mapNotNull { it.runId }.distinct(), shareableOutputs(part))
+                part = mutableListOf()
+                json.reset()
+            }
+            for (row in rows) {
+                val text = messageJson(row).toString().toByteArray(Charsets.UTF_8)
+                if (part.isNotEmpty() && json.size() + text.size > files.chunkBytes) close()
+                json.write((if (part.isEmpty()) "{\"version\":1,\"session\":" + JSONObject.quote(session.id) + ",\"rows\":[" else ",").toByteArray(Charsets.UTF_8))
+                json.write(text)
+                part += row
+            }
+            close()
+        }
+        for (chunk in archive.chunks) if (chunk.rewritten == null) packed += chunk else write(chunk.rewritten)
+        if (archive.added.isNotEmpty()) {
+            val tail = packed.lastOrNull()?.takeIf { it.bytes < files.chunkBytes / 2 && it.file !in writes }
+            val merged = tail?.let { runCatching { rows(it) }.getOrNull() }?.takeIf { it.isNotEmpty() }
+            if (merged != null) packed.removeAt(packed.lastIndex)
+            write(merged.orEmpty() + archive.added)
+        }
+        return Archive(packed)
     }
 
     /**
@@ -972,7 +1221,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         val evicted = mutableListOf<Pair<String, String>>()
         while (rows.isNotEmpty() && (rows.size > MAX_MESSAGES - 8 || total > MAX_CHARS * 3 / 4)) {
             val removed = rows.removeAt(0)
-            session.archived += removed
+            session.archived.added += removed
             removed.attachments.mapTo(session.compactedAttachmentIds) { it.id }
             total -= removed.text.length
             val summaryText = removed.text.ifBlank {
@@ -1000,15 +1249,16 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
         }
     }
 
-    private fun quarantineCurrentFile() {
-        val moved = StorageMigrator.quarantineCorruptFile(file.toPath()) ?: return
-        quarantined += moved.fileName.toString()
-    }
-
-    private fun saveState(state: ThreadState) {
+    private fun saveState(state: ThreadState, rebuildIndex: Boolean = false) {
         check(writable) { "STORAGE_DOWNGRADE_BLOCKED" }
+        val before = checkNotNull(committed)
+        val changes = if (rebuildIndex) null else runCatching { searchChanges(before.state, state) }.getOrNull()
         state.revision = UUID.randomUUID().toString()
-        val payload = JSONObject().put("indexRevision", state.revision).put("privacyVersion", state.privacyVersion)
+        val writes = LinkedHashMap<String, ByteArray>()
+        for (session in state.sessions) session.archived = pack(session, writes)
+        val chunks = state.chunkNames()
+        // indexRevision is written by [ThreadArchiveFiles.commit], as the first key of the file.
+        val payload = JSONObject().put("privacyVersion", state.privacyVersion)
             .put("version", StorageMigrator.CURRENT_SCHEMA_VERSION)
             .put("activeSessionId", state.activeSessionId)
             .put(
@@ -1033,7 +1283,7 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                                     session.compactedAt?.let { put("compactedAt", it) }
                                     session.preferredProfileId?.let { put("preferredProfileId", it) }
                                 }
-                                .put("archived", JSONArray(session.archived.map(::messageJson)))
+                                .apply { if (session.archived.chunks.isNotEmpty()) put("archive", JSONArray(session.archived.chunks.map(::chunkJson))) }
                                 .put(
                                     "messages",
                                     JSONArray().apply {
@@ -1063,30 +1313,52 @@ class AgentThreadStore(context: Context, private val writable: Boolean = true) {
                     }
                 },
             )
-        StorageMigrator.atomicWriteBytes(
-            target = file.toPath(),
-            bytes = payload.toString().toByteArray(Charsets.UTF_8),
-            tempPrefix = ".agent-thread-",
-        )
+        committed = null // Until the commit is known to have succeeded, the next load reads the disk.
+        val stamp = files.commit(before.stamp, state.revision, payload.toString(), writes, before.state.chunkNames() - chunks, chunks.isNotEmpty())
+        committed = Committed(stamp, before.credentials, state.fork())
+        chunkAnchors.keys.retainAll(chunks)
+        chunkRows.keys.retainAll(chunks)
         remember(state)
-        runCatching { syncIndex(state) }.onFailure {
+        val from = before.state.revision + before.credentials
+        runCatching {
+            syncIndex(state) { to -> changes != null && credentialVersion == before.credentials && index.advance(from, to, changes) }
+        }.onFailure {
             android.util.Log.w("ChatIndex", "Index update deferred")
             indexRetry.removeCallbacks(repair)
             indexRetry.postDelayed(repair, 3_000)
         }
     }
 
-    private companion object {
-        const val MAX_SESSIONS = 20
-        const val MAX_MESSAGES = 40
-        const val MAX_CHARS = 24_000
-        const val MAX_SUMMARY_CHARS = 3_200
-        const val MAX_TITLE = 40
-        const val AUTO_TITLE_MAX_CHARS = 24
-        const val DEFAULT_SESSION_ID = "default"
-        const val QUICK_INBOX_ID = ResearchCollector.INBOX_SESSION_ID
-        const val QUICK_INBOX_TITLE = "随手收集箱"
-        const val DEFAULT_SESSION_TITLE = "默认对话"
-        const val NEW_SESSION_TITLE = "新对话"
+    companion object {
+        private val instances = HashMap<Pair<String, Boolean>, AgentThreadStore>()
+
+        /**
+         * The shared store of this data directory. One instance means one monitor and one cache, so
+         * a second caller can neither read a stale state nor interleave with a save.
+         */
+        operator fun invoke(context: Context, writable: Boolean = true): AgentThreadStore = synchronized(instances) {
+            val app = context.applicationContext
+            instances.getOrPut(app.filesDir.absolutePath to writable) {
+                val mcpCredentials = AgentMcpStore(app)
+                val voiceCredentials = VoiceProfileStore(app)
+                AgentThreadStore(app, writable, ChatIndex(app), ThreadArchiveFiles(app.filesDir.toPath(), writable)) {
+                    AgentSettingsStore(app).searchExclusions() + mcpCredentials.searchExclusions() + voiceCredentials.searchExclusions()
+                }
+            }
+        }
+
+        private const val TAG = "AgentThreadStore"
+        private const val CACHED_CHUNKS = 4
+        private const val MAX_SESSIONS = 20
+        private const val MAX_MESSAGES = 40
+        private const val MAX_CHARS = 24_000
+        private const val MAX_SUMMARY_CHARS = 3_200
+        private const val MAX_TITLE = 40
+        private const val AUTO_TITLE_MAX_CHARS = 24
+        private const val DEFAULT_SESSION_ID = "default"
+        private const val QUICK_INBOX_ID = ResearchCollector.INBOX_SESSION_ID
+        private const val QUICK_INBOX_TITLE = "随手收集箱"
+        private const val DEFAULT_SESSION_TITLE = "默认对话"
+        private const val NEW_SESSION_TITLE = "新对话"
     }
 }

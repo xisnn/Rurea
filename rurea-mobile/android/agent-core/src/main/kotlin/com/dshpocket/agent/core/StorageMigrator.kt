@@ -37,9 +37,17 @@ import java.util.stream.Collectors
  */
 object StorageMigrator {
     const val CURRENT_SCHEMA_VERSION = 2
+
+    /**
+     * Manifest version once archived messages live in [THREAD_ARCHIVE_DIR]. Record formats are
+     * unchanged (still [CURRENT_SCHEMA_VERSION]); the higher number only makes older app builds
+     * open this data read-only, because they would drop the archive references on their next save.
+     */
+    const val SPLIT_LAYOUT_VERSION = 3
     const val MANIFEST_FILE = "storage-manifest.json"
     const val MEMORY_FILE = "agent-memory.json"
     const val THREAD_FILE = "agent-thread.json"
+    const val THREAD_ARCHIVE_DIR = "agent-threads"
     const val RUNS_DIR = "agent-runs"
     const val BACKUPS_DIR = "agent-backups"
     const val MAX_BACKUPS = 3
@@ -143,23 +151,23 @@ object StorageMigrator {
                 storedBackupPath = parsedManifest["backupPath"]?.let { elem ->
                     runCatching { elem.jsonPrimitive.contentOrNull }.getOrNull()
                 }
-                if (version > CURRENT_SCHEMA_VERSION) {
+                if (version > SPLIT_LAYOUT_VERSION) {
                     return MigrationReport(
                         status = MigrationStatus.DOWNGRADE_BLOCKED,
                         fromVersion = version,
-                        toVersion = CURRENT_SCHEMA_VERSION,
+                        toVersion = SPLIT_LAYOUT_VERSION,
                         migratedAt = now,
                         backupPath = storedBackupPath,
                         quarantinedFiles = quarantined,
                         warnings = warnings,
-                        error = "STORAGE_DOWNGRADE_BLOCKED: disk schema v$version is newer than app schema v$CURRENT_SCHEMA_VERSION",
+                        error = "STORAGE_DOWNGRADE_BLOCKED: disk schema v$version is newer than app schema v$SPLIT_LAYOUT_VERSION",
                     )
                 }
-                if (version == CURRENT_SCHEMA_VERSION) {
+                if (version >= CURRENT_SCHEMA_VERSION) {
                     return MigrationReport(
                         status = MigrationStatus.UP_TO_DATE,
-                        fromVersion = CURRENT_SCHEMA_VERSION,
-                        toVersion = CURRENT_SCHEMA_VERSION,
+                        fromVersion = version,
+                        toVersion = version,
                         migratedAt = storedMigratedAt,
                         backupPath = storedBackupPath,
                         quarantinedFiles = quarantined,
@@ -171,6 +179,12 @@ object StorageMigrator {
 
         val memoryPath = root.resolve(MEMORY_FILE)
         val threadPath = root.resolve(THREAD_FILE)
+        val archivePath = root.resolve(THREAD_ARCHIVE_DIR)
+        val archiveFiles = if (Files.isDirectory(archivePath)) {
+            Files.newDirectoryStream(archivePath).use { paths -> paths.filter { ThreadArchiveFiles.isChunkName(it.fileName.toString()) } }
+        } else {
+            emptyList()
+        }
         val runsPath = root.resolve(RUNS_DIR)
         val runFiles = if (Files.isDirectory(runsPath)) {
             Files.list(runsPath).use { stream ->
@@ -214,6 +228,9 @@ object StorageMigrator {
             if (Files.isRegularFile(threadPath)) {
                 atomicWriteBytes(backupDir.resolve(THREAD_FILE), Files.readAllBytes(threadPath), ".bak-thr-")
             }
+            for (archived in archiveFiles) {
+                atomicWriteBytes(backupDir.resolve(THREAD_ARCHIVE_DIR).resolve(archived.fileName), Files.readAllBytes(archived), ".bak-thr-")
+            }
             if (runFiles.isNotEmpty()) {
                 val backupRuns = backupDir.resolve(RUNS_DIR)
                 Files.createDirectories(backupRuns)
@@ -245,7 +262,7 @@ object StorageMigrator {
             // Step E: commit v2 manifest last so partial runs remain safely re-entrant.
             writeManifest(
                 manifestPath = manifestPath,
-                schemaVersion = CURRENT_SCHEMA_VERSION,
+                schemaVersion = if (archiveFiles.isEmpty()) CURRENT_SCHEMA_VERSION else SPLIT_LAYOUT_VERSION,
                 fromVersion = fromVersion,
                 migratedAt = now,
                 backupPath = backupRel,
@@ -370,31 +387,11 @@ object StorageMigrator {
             }
             return
         }
-        val existingVersion = intOrNull(obj, "version")
         val existingSessions = obj["sessions"] as? JsonArray
-        if (existingVersion == CURRENT_SCHEMA_VERSION && existingSessions != null && existingSessions.isNotEmpty()) {
-            val normalizedSessions = mutableListOf<JsonObject>()
-            for (elem in existingSessions) {
-                val sess = elem as? JsonObject ?: continue
-                val sid = stringOrNull(sess, "id")?.takeIf { it.isNotBlank() } ?: continue
-                val title = stringOrNull(sess, "title")?.trim()?.takeIf { it.isNotEmpty() } ?: "默认对话"
-                val msgs = normalizeMessages(sess["messages"] as? JsonArray)
-                val createdAt = longOrNull(sess, "createdAt") ?: msgs.firstOrNull()?.let { longOrNull(it, "at") } ?: now
-                val updatedAt = longOrNull(sess, "updatedAt") ?: msgs.lastOrNull()?.let { longOrNull(it, "at") } ?: createdAt
-                normalizedSessions += buildSessionObject(sid, title, createdAt, updatedAt, msgs)
-            }
-            if (normalizedSessions.isNotEmpty()) {
-                val activeId = stringOrNull(obj, "activeSessionId")
-                    ?.takeIf { candidate -> normalizedSessions.any { stringOrNull(it, "id") == candidate } }
-                    ?: stringOrNull(normalizedSessions.first(), "id")!!
-                val upgraded = buildJsonObject {
-                    put("version", JsonPrimitive(CURRENT_SCHEMA_VERSION))
-                    put("activeSessionId", JsonPrimitive(activeId))
-                    put("sessions", buildJsonArray { normalizedSessions.forEach { add(it) } })
-                }
-                atomicWriteBytes(threadPath, upgraded.toString().toByteArray(Charsets.UTF_8), ".mig-thr-")
-                return
-            }
+        if (existingSessions != null && existingSessions.isNotEmpty()) {
+            // Already multi-session: the manifest was lost or never committed. Rewriting it here would
+            // drop everything this migrator does not model (archives, owners, privacy marks, summaries).
+            return
         }
 
         val rawMsgsElem = obj["messages"]
@@ -497,6 +494,23 @@ object StorageMigrator {
         dirs.take(dirs.size - keep).forEach { dir ->
             runCatching { dir.toFile().deleteRecursively() }
         }
+    }
+
+    /** Raises the manifest before the first head that refers to archive chunks is written. */
+    @Synchronized
+    internal fun raiseToSplitLayout(root: Path, now: Long = System.currentTimeMillis()) {
+        val manifestPath = root.resolve(MANIFEST_FILE)
+        val existing = if (Files.isRegularFile(manifestPath)) parseJsonObjectOrNull(manifestPath) else null
+        val version = existing?.let { intOrNull(it, "schemaVersion") } ?: 0
+        check(version <= SPLIT_LAYOUT_VERSION) { "STORAGE_DOWNGRADE_BLOCKED" }
+        if (version == SPLIT_LAYOUT_VERSION) return
+        if (version <= 0) {
+            quarantineCorruptFile(manifestPath, now)
+            writeManifest(manifestPath, SPLIT_LAYOUT_VERSION, CURRENT_SCHEMA_VERSION, now, null, emptyList(), emptyList())
+            return
+        }
+        val raised = JsonObject(existing.orEmpty() + ("schemaVersion" to JsonPrimitive(SPLIT_LAYOUT_VERSION)))
+        atomicWriteBytes(manifestPath, raised.toString().toByteArray(Charsets.UTF_8), ".manifest-")
     }
 
     private fun writeManifest(
