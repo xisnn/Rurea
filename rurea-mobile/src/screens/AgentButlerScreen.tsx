@@ -57,7 +57,6 @@ import {
   isBackgroundFailureState,
   isRecoverableInterruptedReason,
 } from '../core/agentRecovery';
-import { reconcileAgentThread } from '../core/agentScreenRefresh';
 import {
   commitLatestSkillLoad,
   createSkillLoadCoordinator,
@@ -104,6 +103,7 @@ import { AgentButlerTopBar } from './AgentButlerTopBar';
 import { describeBackgroundIssue, useAgentButlerActions } from './useAgentButlerActions';
 import { useAgentButlerIntake } from './useAgentButlerIntake';
 import { useAgentButlerScroll } from './useAgentButlerScroll';
+import { useAgentButlerThread } from './useAgentButlerThread';
 
 const PIP_CORNER_STORAGE_KEY = 'rurea.pipCorner.v2';
 const MAX_DRAFT = 4000;
@@ -190,7 +190,7 @@ export function AgentButlerScreen({
     });
   }, []);
 
-  const [thread, setThread] = useState<AgentThreadMessage[]>([]);
+  const { thread, setThread, threadRead, refreshThread, leaveThread } = useAgentButlerThread();
   const [searchWindow, setSearchWindow] = useState<{
     anchor: string;
     rows: AgentThreadMessage[];
@@ -289,7 +289,6 @@ export function AgentButlerScreen({
   const previousPhase = useRef<string | null>(null);
   const prevBgConnectedRef = useRef(false);
   const snapshotReadId = useRef(0);
-  const threadReadId = useRef(0);
   const backgroundReadId = useRef(0);
   const sessionsReadId = useRef(0);
   const phaseRef = useRef<AgentSnapshot['phase']>('idle');
@@ -433,25 +432,12 @@ export function AgentButlerScreen({
     }
   }, []);
 
-  const refreshThread = useCallback(async () => {
-    const readId = ++threadReadId.current;
-    try {
-      const next = await agentClient.thread();
-      if (readId === threadReadId.current) {
-        setThread((previous) => reconcileAgentThread(previous, next));
-      }
-    } catch {
-      // Live status remains usable even if thread read fails.
-    }
-  }, []);
-
   const showSession = useCallback(
     (next: AgentSessionsState) => {
       ++sessionsReadId.current;
       const incomingId = next.activeSessionId;
       if (selectedThread.current && selectedThread.current !== incomingId) {
         ++snapshotReadId.current;
-        ++threadReadId.current;
         void saveThreadDraft(
           selectedThread.current,
           liveComposer.current.text,
@@ -463,7 +449,7 @@ export function AgentButlerScreen({
         setDraft(saved.text);
         setStagedAttachments(saved.files);
         resetScrollRef.current();
-        setThread([]);
+        leaveThread(next.sessions.find((session) => session.id === incomingId)?.messageCount === 0);
         setSearchWindow(null);
         storeSnapshot(null);
         patchUi({ slashTrayOpen: false, overlayAttention: false });
@@ -494,7 +480,7 @@ export function AgentButlerScreen({
       setSessionsState(next);
       setSessionsLocal(next.sessions);
     },
-    [patchUi],
+    [leaveThread, patchUi],
   );
 
   const refreshSessions = useCallback(async () => {
@@ -708,7 +694,7 @@ export function AgentButlerScreen({
   const liveDeliverableCount = streamingBubble.deliverables?.length ?? 0;
 
   const showWelcome =
-    thread.length === 0 && !running && !pending && !handoff && events.length === 0;
+    threadRead && thread.length === 0 && !running && !pending && !handoff && events.length === 0;
   const showFloatingAvatar = floatingAvatar && !showWelcome && !uiFlags.titleEditing;
   const floatingAvatarInset = showFloatingAvatar
     ? Math.max(FLOATING_AVATAR_SIZE, layout.floatingAvatarHeight) + tv.space.xs
@@ -1259,7 +1245,7 @@ export function AgentButlerScreen({
         runFailurePlan={runFailurePlan}
         actionErrorPlan={actionErrorPlan}
         draftTrimmed={actionErrorPlan ? draft.trim() : ''}
-        showJumpFab={scrollCtrl.scrollUi.showJumpFab}
+        showJumpFab={scrollCtrl.showJumpFab}
         hasNewBelow={scrollCtrl.scrollUi.hasNewBelow}
         jumpFabYield={jumpFabYield}
         markHorizontalChildTouch={markHorizontalChildTouch}

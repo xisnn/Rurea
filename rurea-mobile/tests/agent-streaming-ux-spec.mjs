@@ -607,6 +607,77 @@ test('closing the keyboard leaves a reader where they were instead of following 
   }
 });
 
+test('sending while a search hit is open goes back to the newest messages', () => {
+  let searching = true;
+  const jumps = [];
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+      Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+      Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+    },
+  }).useAgentButlerScroll, {
+    visible: true, reduceMotion: true, hasAndroidImeInsets: true, showWelcome: false,
+    searchWindowActive: searching,
+    clearSearchWindow() { searching = false; }, onKeyboardHeightChange() {}, followDeps: [],
+  });
+  const at = (y) => ({ nativeEvent: {
+    contentSize: { height: 3000 }, contentOffset: { y }, layoutMeasurement: { height: 600 },
+  } });
+  let chat = h.render();
+  chat.scrollRef.current = { scrollToEnd: () => jumps.push('end'), scrollTo: () => jumps.push('to') };
+  chat.handleViewportLayout(600);
+  chat.onContentSizeChange(411, 3000);
+  chat.onScroll(at(2400));
+  assert.deepEqual(jumps, [], 'a search hit stays where it is');
+  assert.equal(h.render().showJumpFab, true, 'the way back is offered even at the end of the old messages');
+
+  h.render().markFollowingStartOfSend();
+  assert.equal(searching, false, 'the message being sent is not among the old ones');
+  chat = h.render({ searchWindowActive: searching });
+  assert.equal(chat.showJumpFab, false);
+  chat.onContentSizeChange(411, 4000);
+  assert.deepEqual(jumps, ['end'], 'the newest messages are in view');
+  h.unmount();
+});
+
+test('a chat that is still loading is not shown as an empty one', async () => {
+  const reads = [];
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerThread.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    '../core/agent': { agentClient: { thread: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) } },
+  }).useAgentButlerThread, {});
+  const message = (text) => ({ role: 'user', text, at: 1 });
+  const settle = () => new Promise(setImmediate);
+  const now = () => { const { thread, threadRead } = h.render(); return [Array.from(thread, (m) => m.text), threadRead]; };
+
+  assert.deepEqual(now(), [[], false], 'nothing is known before the first read');
+  void h.render().refreshThread();
+  await settle();
+  assert.deepEqual(now(), [[], false]);
+  reads[0].resolve([message('旧消息')]);
+  await settle();
+  assert.deepEqual(now(), [['旧消息'], true]);
+
+  // Opening another chat: its messages are unknown again, and a late answer for the old one is dropped.
+  void h.render().refreshThread();
+  h.render().leaveThread(false);
+  reads[1].resolve([message('旧消息'), message('迟到')]);
+  await settle();
+  assert.deepEqual(now(), [[], false]);
+  void h.render().refreshThread();
+  reads[2].reject(new Error('unavailable'));
+  await settle();
+  assert.deepEqual(now(), [[], true], 'a failed read must not leave the page blank for good');
+
+  h.render().leaveThread(true);
+  assert.deepEqual(now(), [[], true], 'a new chat is empty right away');
+  h.unmount();
+  const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /const showWelcome =\s*threadRead && thread\.length === 0/);
+});
+
 test('background streams cannot replace an idle, waiting, or completed conversation', () => {
   for (const phase of ['idle', 'waiting_user', 'completed', 'waiting_phone_seat']) {
     const visible = makeSnapshot({threadId: 'B', phase, text: 'B only'});

@@ -220,6 +220,39 @@ export function formatRunReason(
   return run.phase === 'failed' ? classifyAgentFailure({ source: 'run', raw: reason }).title : null;
 }
 
+/** Failure codes a tool can answer with, in words. The first match wins. */
+const TOOL_FAILURES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/PAYMENT_HARD_DENIED/i, '支付操作已硬禁止'],
+  [/SENSITIVE_SCREEN: DSH Outpost itself/, '当前是 Rurea 自己的页面，不读取也不操作'],
+  [/SENSITIVE_SCREEN|OPEN_SENSITIVE_PACKAGE|PASSWORD_FIELD/i, '敏感页面已拦截，可返回或换应用离开'],
+  [/ACCESSIBILITY_NOT_CONNECTED/i, '无障碍未连接'],
+  [/BACKGROUND_DISPLAY_LOST|BACKGROUND_DISPLAY_UNAVAILABLE/i, '后台屏已断开'],
+  [/STALE_NODE|STALE_SCREEN|SCREEN_CHANGED_DURING_CAPTURE/i, '页面已变化'],
+  [/SCREEN_LOCKED/i, '屏幕已锁定'],
+  [/OPEN_TIMEOUT/i, '打开应用超时'],
+  [/^skipped_for_new_message/i, '收到你的新消息，先不做这一步'],
+  [/^PHONE_SEAT_REQUIRED/, '手机正被另一个任务使用'],
+  [/^SCREEN_REDACTION_UNAVAILABLE|^VISION_FRAME_UNVERIFIABLE/, '画面无法确认安全，没有截图'],
+  [/^APP_BLOCKED/, '你已禁止 Rurea 使用这个应用'],
+  [/^APP_NOT_INSTALLED/, '手机上没有这个应用'],
+  [/^PACK_(OFF|NOT_MOUNTED|UNAVAILABLE)/, '这组工具没有开启'],
+  [/^LOOP_GUARD/, '重复的操作，已跳过'],
+  [/^WEB_URL_BLOCKED/, '这个网址不允许访问'],
+  [/^WEB_FETCH_ERROR|^HTTP_\d+/, '网页打不开'],
+  [/^(FILE|IMAGE|ATTACHMENT)_TOO_LARGE/, '文件太大'],
+  [/^MEDIA_PERMISSION_REQUIRED/, '没有读取照片和视频的权限'],
+  [/CANCELLED/i, '已取消'],
+];
+
+/**
+ * What went wrong, for the user. Tools answer the model with `CODE: text`, which is no help here.
+ * Null when the code has no wording of its own.
+ */
+export function describeToolFailure(detail: string | null | undefined): string | null {
+  const text = detail?.trim() ?? '';
+  return TOOL_FAILURES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+}
+
 /** `toolName` is what the user reads: pass `describeAgentTool(event.toolName).title`. */
 export function formatTimelineEvent(
   event: AgentRunEvent,
@@ -241,33 +274,11 @@ export function formatTimelineEvent(
     if (event.status === 'OK') {
       return { label: `${toolName} · 完成`, tone: 'ok' };
     }
+    const failure = describeToolFailure(detail);
     if (event.status === 'DENIED') {
-      if (/PAYMENT_HARD_DENIED/i.test(detail)) {
-        return { label: `${toolName} · 支付操作已硬禁止`, tone: 'warning' };
-      }
-      if (/SENSITIVE_SCREEN|OPEN_SENSITIVE_PACKAGE|PASSWORD_FIELD/i.test(detail)) {
-        return { label: `${toolName} · 敏感页面已拦截，可返回或换应用离开`, tone: 'warning' };
-      }
-      return { label: `${toolName} · 已拒绝`, tone: 'warning' };
+      return { label: `${toolName} · ${failure ?? '已拒绝'}`, tone: 'warning' };
     }
-    if (/ACCESSIBILITY_NOT_CONNECTED/i.test(detail)) {
-      return { label: `${toolName} · 无障碍未连接`, tone: 'error' };
-    }
-    if (/BACKGROUND_DISPLAY_LOST|BACKGROUND_DISPLAY_UNAVAILABLE/i.test(detail)) {
-      return { label: `${toolName} · 后台屏已断开`, tone: 'error' };
-    }
-    if (/STALE_NODE|STALE_SCREEN/i.test(detail)) {
-      return { label: `${toolName} · 页面已变化`, tone: 'error' };
-    }
-    if (/SCREEN_LOCKED/i.test(detail)) {
-      return { label: `${toolName} · 屏幕已锁定`, tone: 'error' };
-    }
-    if (/OPEN_TIMEOUT/i.test(detail)) {
-      return { label: `${toolName} · 打开应用超时`, tone: 'error' };
-    }
-    if (/CANCELLED/i.test(detail)) {
-      return { label: `${toolName} · 已取消`, tone: 'error' };
-    }
+    if (failure) return { label: `${toolName} · ${failure}`, tone: 'error' };
     return { label: `${toolName} · 执行错误`, tone: 'error' };
   }
   return { label: `${toolName} · ${event.type}`, tone: 'pending' };

@@ -6,8 +6,9 @@
  * - 审批动作摘要、执行步骤时间线摘要与模型胶囊徽标格式化；
  * - 首页空白画布引导示例任务（Starter Prompts）。
  *
- * 严格约束：只能使用 `import type` 引入类型，绝不触发 `react-native` 运行时加载。
+ * 严格约束：只能引入类型和同样零原生依赖的纯 TS 模块，绝不触发 `react-native` 运行时加载。
  */
+import { describeToolFailure } from './agentRecovery';
 import type {
   AgentApproval,
   AgentApprovalRisk,
@@ -474,8 +475,19 @@ function briefToolResult(event: AgentRunEvent, expired: boolean): string {
     return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
   }
   if (event.status === 'OK' && (event.toolName === 'use_pack' || event.toolName === 'drop_pack')) return '';
+  if (event.status !== 'OK') {
+    const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
+    if (coded) {
+      // Advice that names tools is for the model.
+      const forUser = /^[“「\u4e00-\u9fff]/.test(coded[1]) && !/[a-z]+_[a-z]+/.test(coded[1]);
+      return forUser ? normalizeStepSnippet(coded[1]) : describeToolFailure(detail) ?? '';
+    }
+  }
   // Screen reads answer with JSON, sometimes after a readable first line.
-  return normalizeStepSnippet(detail.replace(/(^|\s)[{[]\s*["{[][\s\S]*$/, ''));
+  const text = detail.replace(/(^|\s)[{[]\s*["{[][\s\S]*$/, '');
+  // Phone actions confirm with a code such as "OPENED com.example.app".
+  if (event.status === 'OK' && event.toolName?.startsWith('phone_') && /^[A-Z][A-Z_]+(?![a-z])[^\u4e00-\u9fff]*$/.test(text.trim())) return '';
+  return normalizeStepSnippet(text);
 }
 
 export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTurnStep[] {

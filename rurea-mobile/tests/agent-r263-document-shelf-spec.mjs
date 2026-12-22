@@ -287,6 +287,13 @@ test('title editing survives parent renders and saves the trimmed draft', () => 
   assert.ok(bar.button('当前对话：周末散步，点击修改标题'));
 });
 
+test('the title stays empty until the open chat is known', () => {
+  const { bar } = titleBar();
+  bar.render({ activeSession: null, sessions: [], titleEditing: false });
+  assert.ok(bar.button('正在打开对话'));
+  assert.doesNotMatch(bar.text(), /默认对话/);
+});
+
 test('switching sessions closes title editing once and discards the old draft', () => {
   const { bar, changes, render, input } = titleBar();
   input().props.onChangeText('未提交');

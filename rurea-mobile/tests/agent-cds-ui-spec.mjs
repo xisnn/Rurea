@@ -180,7 +180,23 @@ test('step lines read as sentences: no JSON, no English refusals, no extra step 
     started(3, 'phone_open'), finished(4, 'phone_open', 'OK', 'OPENED com.google.android.deskclock\n{"screenId":9,"windowId":26}'),
     started(5, 'phone_screen'), finished(6, 'phone_screen', 'OK', '{"screenId":17,"elements":[["n1"]]}'),
     started(7, 'web_fetch'), finished(8, 'web_fetch', 'OK', 'Use {braces} freely'),
-  ]), ['完成', '完成 · OPENED com.google.android.deskclock', '完成', '完成 · Use {braces} freely']);
+  ]), ['完成', '完成', '完成', '完成 · Use {braces} freely']);
+
+  // Failure codes are for the model: Chinese after the code stays, known codes get words, others say only "failed".
+  for (const [status, detail, label] of [
+    ['ERROR', 'BACKGROUND_DISPLAY_LOST: 已配对，请先开启系统「无线调试」开关后再启动', '失败 · 已配对，请先开启系统「无线调试」开关后再启动'],
+    ['ERROR', 'BACKGROUND_DISPLAY_LOST', '失败 · 后台屏已断开'],
+    ['ERROR', 'SCREEN_LOCKED: unlock the phone first', '失败 · 屏幕已锁定'],
+    ['ERROR', 'CANCELLED', '失败 · 已取消'],
+    ['ERROR', 'HTTP_404: failed to fetch https://example.com', '失败 · 网页打不开'],
+    ['ERROR', 'INVALID_ELEMENT', '失败'],
+    ['ERROR', 'exit 1: no such file', '失败 · exit 1: no such file'],
+    ['DENIED', 'APP_BLOCKED: com.example.pay is disabled in Rurea App access. Do not retry.', '已拦截 · 你已禁止 Rurea 使用这个应用'],
+    ['DENIED', 'SENSITIVE_SCREEN: DSH Outpost itself; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 当前是 Rurea 自己的页面，不读取也不操作'],
+    ['DENIED', 'SENSITIVE_SCREEN: password field; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 敏感页面已拦截，可返回或换应用离开'],
+    ['DENIED', 'VERIFIED_ROUTE_REQUIRED: 请用带条目和核验条件的 phone_do_steps', '已拦截'],
+    ['DENIED', 'skipped_for_new_message', '已拦截 · 收到你的新消息，先不做这一步'],
+  ]) assert.deepEqual(labels([started(1, 'phone_open'), finished(2, 'phone_open', status, detail)]), [label]);
 
   const refused = [started(1, 'phone_clipboard_write'), finished(3, 'phone_clipboard_write', 'DENIED', 'approval rejected')];
   assert.deepEqual(labels(refused), ['已拦截 · 你没有允许这一步']);

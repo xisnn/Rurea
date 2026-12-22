@@ -476,7 +476,11 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
                   : '任务已暂停在下一步，不会切回主屏继续操作。重试后台屏恢复后可继续。'}
               </Text>
               {background?.error ? (
-                <Text style={styles.systemHint}>可在后台副屏的高级诊断中查看详情。</Text>
+                <Text style={styles.systemHint}>
+                  {/[\u4e00-\u9fff]/.test(background.error)
+                    ? `原因：${background.error}`
+                    : '可在后台副屏的高级诊断中查看详情。'}
+                </Text>
               ) : null}
               <View style={styles.actions}>
                 {background && !background.shizukuRunning && background.installed ? (

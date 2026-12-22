@@ -404,6 +404,7 @@ export function useAgentButlerIntake(params: {
           await Promise.all([refresh(), refreshThread(), refreshSettings()]);
         } else {
           showSession(currentSessions);
+          await refreshThread();
         }
       } catch (failure) {
         reportError('action', failure);

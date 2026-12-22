@@ -92,9 +92,11 @@ export function useAgentButlerScroll(params: {
   }, [setFollowing]);
 
   const markFollowingStartOfSend = useCallback(() => {
+    // A search hit shows a slice of old messages; the one being sent would not be in it.
+    clearSearchWindow();
     setFollowing(true);
     setScrollUi((prev) => ({ ...prev, hasNewBelow: false, showJumpFab: false }));
-  }, [setFollowing]);
+  }, [clearSearchWindow, setFollowing]);
 
   const handleStreamAdvance = useCallback(() => {
     if (!nearBottomRef.current) {
@@ -312,6 +314,8 @@ export function useAgentButlerScroll(params: {
 
   return {
     scrollUi,
+    // A search hit is not the end of the chat, even when scrolled all the way down.
+    showJumpFab: scrollUi.showJumpFab || searchWindowActive,
     scrollRef,
     scrollOffsetRef,
     attentionCardYRef,
