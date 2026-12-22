@@ -298,6 +298,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal var paused = false
     internal var stopped = false
     internal var quickPassRunBackground: Boolean? = null
+    internal var quickPassGoal = ""
     internal var stopReason: String = "stopped-by-user"
     internal var backgroundLost = false
     internal var finalText: String? = null

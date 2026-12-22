@@ -16,6 +16,7 @@ import com.dshpocket.agent.core.PlaybookRunTracker
 import com.dshpocket.agent.core.PhoneCoordinatePolicy
 import com.dshpocket.agent.core.PhoneOpenPolicy
 import com.dshpocket.agent.core.ScreenCapture
+import com.dshpocket.agent.core.ScreenSettle
 import com.dshpocket.agent.core.SensitiveEscapePolicy
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
@@ -371,9 +372,10 @@ private class PhoneOpenTool(
             return ToolOutput(ToolStatus.ERROR, preLaunch)
         }
         if (AppCatalog.isPaymentRestricted(packageName)) return paymentDenied()
+        val marks = PhoneScreenEvents.marks()
         val result = PhoneBridge.openApp(context, packageName)
         if (result != "OK") return navigationError(packageName, result)
-        return openedAppResult(context, handoff, appPlaybooks, packageName, previousBlocked = before.packageName.takeIf { before.sensitiveReason == "APP_BLOCKED" })
+        return openedAppResult(context, handoff, appPlaybooks, packageName, marks = marks, previousPackage = before.packageName, previousBlocked = before.packageName.takeIf { before.sensitiveReason == "APP_BLOCKED" })
     }
 }
 
@@ -489,10 +491,17 @@ private fun openedAppResult(
     shortcutFrom: PhoneSnapshot? = null,
     shortcutHint: PlaybookRunTracker.Hint? = null,
     previousBlocked: String? = null,
+    previousPackage: String? = null,
+    marks: ScreenSettle.Marks? = null,
 ): ToolOutput {
     val previousFingerprint = shortcutFrom?.takeIf { it.packageName == packageName }
         ?.let(OutpostAccessibilityService::fingerprintOf)
-    val screen = PhoneBridge.waitForPackage(packageName, previousFingerprint = previousFingerprint, ownPackage = context.packageName, previousBlocked = previousBlocked)
+    var screen = PhoneBridge.waitForPackage(packageName, previousFingerprint = previousFingerprint, ownPackage = context.packageName, previousBlocked = previousBlocked, previousPackage = previousPackage)
+    // The window is there before its content is. A page with fewer than three texts is a start screen or still empty.
+    if (marks != null && screen.error == null && !screen.locked && !screen.sensitive && screen.packageName == packageName) {
+        if (!PhoneBridge.settle(ScreenSettle.OPEN, marks, labels = 3)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
+        screen = PhoneBridge.stableSnapshot()
+    }
     if (PhoneBridge.isCancelled()) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
     if (shortcutFrom != null && shortcutFrom.displayId != screen.displayId) return ToolOutput(ToolStatus.ERROR, "BACKGROUND_DISPLAY_LOST")
     if (screen.locked) return ToolOutput(ToolStatus.ERROR, "SCREEN_LOCKED: unlock the phone first")
@@ -505,7 +514,8 @@ private fun openedAppResult(
         return ToolOutput(ToolStatus.ERROR, screen.error)
     }
     if (screen.packageName != packageName || screen.error != null) {
-        return navigationError(packageName, "OPEN_TIMEOUT", "$packageName did not become foreground")
+        val front = screen.packageName?.takeIf { screen.error == null && it != packageName }?.let { "; $it is in front, use phone_screen to read it" }.orEmpty()
+        return navigationError(packageName, "OPEN_TIMEOUT", "$packageName did not become foreground$front")
     }
     if (previousFingerprint != null && OutpostAccessibilityService.fingerprintOf(screen) == previousFingerprint) {
         return navigationError(packageName, "SHORTCUT_UNRESOLVED", "target screen did not change; use phone_open and phone_screenshot")
@@ -557,6 +567,7 @@ private class PhoneTapTool(
             ?: return ToolOutput(ToolStatus.ERROR, "INVALID_ELEMENT")
         var navigation: PlaybookObservation.Navigated? = null
         val displayId = PhoneBridge.currentDisplayId()
+        val marks = PhoneScreenEvents.marks()
         val result = OutpostAccessibilityService.instance?.tap(
             element, displayId, autonomous,
             onTouch = { bounds -> recordElementTouch(bounds, displayId) },
@@ -570,7 +581,7 @@ private class PhoneTapTool(
             return ToolOutput(ToolStatus.ERROR, "$result: retry with requireApproval=true if needed")
         }
         if (result != "OK" && result != "OK_GESTURE" && result != "OK_SHELL") return navigationError(before.packageName, result)
-        if (!sleepCancellable(350)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
+        if (!PhoneBridge.settle(ScreenSettle.TAP, marks)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
         return screenOutput("TAPPED $element ($result)", navigation = navigation)
     }
 }
@@ -642,6 +653,7 @@ internal class PhoneScrollTool(private val handoff: HandoffGate, private val sta
         val service = OutpostAccessibilityService.instance ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
         val displayId = PhoneBridge.currentDisplayId()
         val dimensions = service.resolveDisplaySize(displayId)
+        val marks = PhoneScreenEvents.marks()
         val result = service.scroll(direction, displayId) { swipe ->
             dimensions?.let { (width, height) ->
                 AgentTouchFeedbackBridge.record(AgentTouchTelemetry.record(TouchFeedbackKind.SCROLL, displayId,
@@ -653,7 +665,7 @@ internal class PhoneScrollTool(private val handoff: HandoffGate, private val sta
             if (PhoneBridge.isCancelled()) return ToolOutput(ToolStatus.DENIED, "CANCELLED")
             return ToolOutput(ToolStatus.OK, "SCROLLED $direction")
         }
-        if (!sleepCancellable(300)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
+        if (!PhoneBridge.settle(ScreenSettle.SCROLL, marks)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
         return screenOutput(if (result == "OK_GESTURE") "SCROLLED $direction (gesture)" else "SCROLLED $direction")
     }
 }
@@ -692,13 +704,14 @@ private class PhoneKeyTool(private val handoff: HandoffGate) : AgentTool {
         // during the guard snapshot, and -1 fails closed instead of targeting
         // a stale display id.
         val displayId = PhoneBridge.currentDisplayId()
+        val marks = PhoneScreenEvents.marks()
         val result = OutpostAccessibilityService.instance?.key(key, displayId, escape = escape)
             ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
         if (result == "OK_DISPLAY_EMPTY") {
             return ToolOutput(ToolStatus.OK, "KEY $key: display empty after injection")
         }
         if (result != "OK") return ToolOutput(ToolStatus.ERROR, result)
-        if (!sleepCancellable(500)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
+        if (!PhoneBridge.settle(ScreenSettle.KEY, marks)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
         return keyOutput("KEY $key", displayId)
     }
 }
@@ -906,13 +919,14 @@ private class PhoneTapXyTool(
         }
         val rawX = (call.arguments["x"] as Number).toInt()
         val rawY = (call.arguments["y"] as Number).toInt()
+        val marks = PhoneScreenEvents.marks()
         val result = OutpostAccessibilityService.instance?.tapCoordinates(point.displayX, point.displayY, displayId)
             ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
         if (result != "OK_GESTURE") return ToolOutput(phoneFailureStatus(result), result)
         val (width, height) = PhoneBridge.resolveDisplayDimensions(context, displayId) ?: (1 to 1)
         AgentTouchFeedbackBridge.record(AgentTouchTelemetry.record(TouchFeedbackKind.TAP, displayId,
             point.displayX, point.displayY, width, height, label = reason))
-        if (!sleepCancellable(350)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
+        if (!PhoneBridge.settle(ScreenSettle.TAP, marks)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
         val allowEmptyDisplayId = if (PhoneBridge.isBackground() && displayId > 0) displayId else null
         return screenOutput(
             "TAPPED_XY (${point.displayX.toInt()}, ${point.displayY.toInt()}) " +

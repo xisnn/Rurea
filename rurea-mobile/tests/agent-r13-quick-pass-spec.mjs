@@ -6,8 +6,8 @@ import { hookHarness } from './support/hook-harness.mjs';
 
 const theme = loadSource('design/tokens.ts');
 const turn = () => new Promise((resolve) => setImmediate(resolve));
-const templateNames = ['跳过引导', '稍后更新', '青少年与护眼提示'];
-const templateIds = ['generic_skip', 'generic_update_later', 'generic_youth_notice'];
+const templateNames = ['跳过引导', '稍后更新', '青少年与护眼提示', '营销与通知弹窗'];
+const templateIds = ['generic_skip', 'generic_update_later', 'generic_youth_notice', 'generic_promo'];
 const pkg = 'dev.example.fixture';
 
 function nodes(node) {
@@ -98,7 +98,7 @@ async function settled(h) {
   return h.render();
 }
 
-test('defaults to disabled in task scope and independently toggles the three templates', async () => {
+test('shows the stored switch in task scope and independently toggles the four templates', async () => {
   const h = setup();
   let tree = await settled(h);
   assert.equal(control(tree, '启用快捷通过').value, false);

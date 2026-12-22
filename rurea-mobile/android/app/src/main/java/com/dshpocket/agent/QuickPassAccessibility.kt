@@ -131,6 +131,7 @@ internal class QuickPassAccessibility(private val service: OutpostAccessibilityS
         if (poll) return false
         if ("generic_update_later" !in c.disabledTemplates && QuickPassEngine.updateLabels.any(::text)) return true
         if ("generic_youth_notice" !in c.disabledTemplates && QuickPassEngine.youthLabels.any(::text)) return true
+        if ("generic_promo" !in c.disabledTemplates && QuickPassEngine.promoLabels.any(::text)) return true
         return c.customRules.any { it.enabled && (it.packageName == null || it.packageName == w.pkg) &&
             (it.text?.let(::text) == true || it.resourceId?.let(::id) == true) }
     }
@@ -182,7 +183,7 @@ internal class QuickPassAccessibility(private val service: OutpostAccessibilityS
             if (!collect(active, w.pkg, active.windowId, null, nodes, snapshots)) return
             if (held != null && snapshots.none { sameTarget(held.target, it) }) pending.remove(display)
             val values = if (held == null) snapshots else snapshots.map { if (sameTarget(held.target, it)) it.copy(enabled = false) else it }
-            val screen = QuickPassScreen(w.pkg, display, values, rememberedIds = remembered)
+            val screen = QuickPassScreen(w.pkg, display, values, rememberedIds = remembered, goal = w.task?.goal.orEmpty())
             if (verify != null) {
                 review(verify, active, screen, nodes, revision)
                 return

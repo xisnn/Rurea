@@ -86,6 +86,7 @@ internal fun AgentRuntime.executeRun(
     val miniAppCards = linkedMapOf<String, JSONObject>()
     val outwardCalls = mutableSetOf<String>()
     runStartedAt = System.currentTimeMillis()
+    quickPassGoal = goal
     var targetSessionId: String? = null
     var scheduledStarted: ScheduledTask? = null
     var quietScheduleOutcome: Pair<ScheduledOutcome, String>? = null
@@ -474,6 +475,7 @@ internal fun AgentRuntime.executeRun(
                     }
                     val steered = claimed.second.map { task ->
                         val (appendix, images) = attachmentStore.buildModelPayload(task.attachments)
+                        lock.withLock { quickPassGoal += "\n" + task.goal; updateQuickPassRunLocked() }
                         val privateTurn = protectInput(task.goal, appendix, task.attachments)
                         val body = listOf(task.goal, appendix).filter { it.isNotBlank() }.joinToString("\n\n")
                         Triple(task, AgentMessage.User(body, images), privateTurn)

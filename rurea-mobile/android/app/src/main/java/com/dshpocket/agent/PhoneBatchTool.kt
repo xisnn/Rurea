@@ -10,7 +10,12 @@ internal object PhoneScreenEvents {
     private val monitor = Object()
     @Volatile var version = 0L
         private set
+    private var changes = 0L
+    private var pages = 0L
     fun signal() = synchronized(monitor) { version++; monitor.notifyAll() }
+    /** Something moved in the app being operated; Rurea's own capsule and touch marks do not count. */
+    fun moved(newPage: Boolean) = synchronized(monitor) { changes++; if (newPage) pages++ }
+    fun marks() = synchronized(monitor) { ScreenSettle.Marks(changes, pages) }
     fun await(versionSeen: Long, ms: Long) = synchronized(monitor) {
         if (versionSeen == version && ms > 0) monitor.wait(ms)
     }

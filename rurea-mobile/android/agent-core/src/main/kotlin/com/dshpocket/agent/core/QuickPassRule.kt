@@ -24,6 +24,7 @@ data class QuickPassRule(
             QuickPassRule("generic_skip", "跳过引导"),
             QuickPassRule("generic_update_later", "稍后更新"),
             QuickPassRule("generic_youth_notice", "青少年与护眼提示"),
+            QuickPassRule("generic_promo", "营销与通知弹窗"),
         )
 
         private val customId = Regex("[a-zA-Z0-9_-]{1,64}")

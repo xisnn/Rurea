@@ -21,6 +21,7 @@ import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.MainScreenSpillPolicy
 import com.dshpocket.agent.core.ScreenCapture
 import com.dshpocket.agent.core.ScreenGuard
+import com.dshpocket.agent.core.ScreenSettle
 import com.dshpocket.agent.core.PhoneGesture
 import com.dshpocket.agent.core.TouchGesture
 import org.json.JSONArray
@@ -52,6 +53,7 @@ data class PhoneScreenshotResult(
  */
 object PhoneBridge {
     internal const val DEFAULT_APP_LIST_LIMIT = 100
+    private const val HANDED_OVER_MS = 2_000L
 
     @Volatile
     private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
@@ -456,10 +458,14 @@ object PhoneBridge {
         previousFingerprint: String? = null,
         ownPackage: String? = null,
         previousBlocked: String? = null,
+        previousPackage: String? = null,
     ): PhoneSnapshot {
         if (isCancelled()) return cancelledSnapshot()
+        val until = SystemClock.elapsedRealtime() + attempts.coerceAtLeast(0) * delayMs
+        var elsewhereSince: Pair<String, Long>? = null
+        var event = PhoneScreenEvents.version
         var last = snapshot()
-        repeat(attempts.coerceAtLeast(0)) {
+        while (SystemClock.elapsedRealtime() < until) {
             if (isCancelled()) return cancelledSnapshot()
             // During launch Android can still publish the previous blocked window for a few frames.
             val leavingBlocked = last.sensitiveReason == "APP_BLOCKED" && AppAccessPolicy.awaitingDeparture(previousBlocked, last.packageName, packageName)
@@ -469,10 +475,37 @@ object PhoneBridge {
             if (last.error == null && last.packageName == packageName &&
                 (previousFingerprint == null || OutpostAccessibilityService.fingerprintOf(last) != previousFingerprint)
             ) return last
-            if (!sleepCancellable(delayMs)) return cancelledSnapshot()
+            // The app handed over to another one, for example a sign-in page: waiting longer cannot bring it back.
+            val elsewhere = last.packageName?.takeIf { last.error == null && it != packageName && it != ownPackage && it != previousPackage }
+            val now = SystemClock.elapsedRealtime()
+            if (elsewhere == null) elsewhereSince = null
+            else if (elsewhereSince?.first != elsewhere) elsewhereSince = elsewhere to now
+            else if (now - elsewhereSince.second >= HANDED_OVER_MS) return last
+            if (!sleepCancellable(50)) return cancelledSnapshot()
+            if (!awaitScreenEvent(event, delayMs - 50)) return cancelledSnapshot()
+            event = PhoneScreenEvents.version
             last = snapshot()
         }
         return last
+    }
+
+    /** Waits until the screen that an action changed can be read; false when the run was stopped. */
+    fun settle(limits: ScreenSettle.Limits, before: ScreenSettle.Marks, labels: Int = 1): Boolean = ScreenSettle.await(
+        limits, before, PhoneScreenEvents::marks, SystemClock::elapsedRealtime,
+        loaded = {
+            val screen = snapshot()
+            screen.locked || screen.sensitive || screen.error == null &&
+                screen.elements.count { it.text.isNotBlank() || it.description.isNotBlank() || it.hintText.isNotBlank() } >= labels
+        },
+        pause = { ms -> awaitScreenEvent(PhoneScreenEvents.version, ms.coerceAtMost(50L)) },
+    )
+
+    private fun awaitScreenEvent(seen: Long, ms: Long): Boolean = try {
+        PhoneScreenEvents.await(seen, ms)
+        !isCancelled()
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
     }
 
     /**

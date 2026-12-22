@@ -10,7 +10,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 
 internal object AndroidQuickPass {
-    data class Task(val displayId: Int, val packageName: String?)
+    data class Task(val displayId: Int, val packageName: String?, val goal: String = "")
 
     @Volatile var task: Task? = null
         private set
@@ -18,9 +18,9 @@ internal object AndroidQuickPass {
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     @Synchronized
-    fun bindTask(displayId: Int?, packageName: String? = null) {
-        if (task?.displayId == displayId && task?.packageName == packageName) return
-        task = displayId?.let { Task(it, packageName) }
+    fun bindTask(displayId: Int?, packageName: String? = null, goal: String = "") {
+        val next = displayId?.let { Task(it, packageName, goal) }
+        if (task != next) task = next
     }
 
     @Synchronized

@@ -89,6 +89,7 @@ const EXPECTED = {
   // P4-0.1 P0-3 设备控制安全：屏幕生成绑定 + phone_open 预发射拒绝。
   // P4-0.2 新增 4 个 isStaleScreen 安全方向负向测试（10 -> 14）。
   'ScreenGuardTest.kt': 20,
+  'ScreenSettleTest.kt': 6,
   'PhoneOpenPolicyTest.kt': 5,
   // P6-next：审批节点身份绑定（9）+ 自定义输入 guarded fallback 契约（12）。
   'ApprovalNodeBindingTest.kt': 9,
@@ -125,7 +126,7 @@ const EXPECTED = {
   'CollectionBudgetGuardTest.kt': 16,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
-  'QuickPassTest.kt': 8,
+  'QuickPassTest.kt': 10,
   'SplashSkipPolicyTest.kt': 10,
   'MediaPipelineTest.kt': 7,
   'PhoneGestureTest.kt': 3,

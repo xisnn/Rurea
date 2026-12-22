@@ -24,6 +24,7 @@ const descriptions: Record<string, string> = {
   generic_skip: '匹配极短的「跳过」按钮和倒计时。',
   generic_update_later: '页面出现版本更新提示时，选择「暂不更新」或「以后再说」。',
   generic_youth_notice: '页面出现青少年保护或护眼模式提示时，选择「我知道了」。',
+  generic_promo: '弹出会员、红包、评分或开启通知时，选择「暂不开启」或「残忍拒绝」。任务和它有关时不会点。',
 };
 
 function ruleDraft(rule?: QuickPassRule) {
