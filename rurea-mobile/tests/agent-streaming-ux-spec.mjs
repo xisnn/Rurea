@@ -162,7 +162,8 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(screen, /startAgentScreenPoll\(/);
   assert.doesNotMatch(screen, /setInterval|setRevealedLen|setApprovalNow/);
   assert.doesNotMatch(screen, /onSaveToMemory=/);
-  assert.match(screen, /onContentSizeChange[\s\S]{0,160}nearBottomRef\.current[\s\S]{0,60}scrollToEnd/);
+  assert.match(screen, /onContentSizeChange[\s\S]{0,160}nearBottomRef\.current[\s\S]{0,60}scrollToLatest\(false\)/);
+  assert.match(screen, /const scrollToLatest = useCallback\(\(animated: boolean\) => \{[\s\S]{0,200}scrollRef\.current\?\.scrollToEnd\(\{ animated \}\)/);
   for (const component of ['AgentThreadHistory', 'AgentUserBubble', 'AgentAssistantBubble']) {
     assert.match(history, new RegExp(`export const ${component} = React\\.memo\\(function ${component}\\(`));
   }

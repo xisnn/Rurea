@@ -125,6 +125,7 @@ const AndroidChatImeInsets =
         ViewProps & {
           readingScope?: string;
           restInset: number;
+          liftsHistory: boolean;
           onImeOverlapChange: (event: NativeSyntheticEvent<{ bottom: number }>) => void;
         }
       >('RureaChatImeInsets')
@@ -1178,6 +1179,7 @@ export function AgentButlerScreen({
           style={StyleSheet.absoluteFill}
           readingScope={scrollCtrl.scrollUi.reading ? undefined : `${activeSession?.id ?? 'default'}:${thread.length}:${showWelcome ? 1 : 0}`}
           restInset={insets.bottom}
+          liftsHistory={!showWelcome}
           onImeOverlapChange={({ nativeEvent: { bottom } }) => {
             const next = Math.max(0, Math.round(bottom));
             setLayout((prev) => (prev.kbHeight === next ? prev : { ...prev, kbHeight: next }));

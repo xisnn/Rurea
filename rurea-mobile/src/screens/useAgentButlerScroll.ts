@@ -9,7 +9,9 @@ import {
   type ScrollView,
 } from 'react-native';
 import {
+  AUTO_SCROLL_MS,
   computeViewportShrinkScrollAction,
+  followDistance,
   resolveNextNearBottom,
 } from '../core/chatKeyboardLift';
 import {
@@ -66,7 +68,16 @@ export function useAgentButlerScroll(params: {
   const kbLiftTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const attentionCardYRef = useRef({ approval: 0, handoff: 0 });
 
+  const autoScrollUntilRef = useRef(0);
+
+  // Every scroll to the newest message goes through here, so it never counts as scrolling away.
+  const scrollToLatest = useCallback((animated: boolean) => {
+    if (!userDraggingRef.current) autoScrollUntilRef.current = Date.now() + AUTO_SCROLL_MS;
+    scrollRef.current?.scrollToEnd({ animated });
+  }, []);
+
   const setFollowing = useCallback((follow: boolean) => {
+    if (!follow) autoScrollUntilRef.current = 0;
     if (nearBottomRef.current === follow) return;
     nearBottomRef.current = follow;
     setScrollUi((prev) => (prev.reading === !follow ? prev : { ...prev, reading: !follow }));
@@ -99,15 +110,15 @@ export function useAgentButlerScroll(params: {
     clearSearchWindow();
     setFollowing(true);
     setScrollUi((prev) => ({ ...prev, hasNewBelow: false, showJumpFab: false }));
-    if (!searchWindowActive) scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [clearSearchWindow, reduceMotion, searchWindowActive, setFollowing]);
+    if (!searchWindowActive) scrollToLatest(!reduceMotion);
+  }, [clearSearchWindow, reduceMotion, scrollToLatest, searchWindowActive, setFollowing]);
 
   useEffect(() => {
     if (!visible || searchWindowActive) return;
     if (nearBottomRef.current) {
       const timer = setTimeout(() => {
         if (isAppForeground() && nearBottomRef.current) {
-          scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+          scrollToLatest(!reduceMotion);
         }
       }, 60);
       return () => clearTimeout(timer);
@@ -142,11 +153,11 @@ export function useAgentButlerScroll(params: {
         kbLiftTimersRef.current = [
           setTimeout(() => {
             if (alive && nearBottomRef.current) {
-              scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+              scrollToLatest(!reduceMotion);
             }
           }, 40),
           setTimeout(() => {
-            if (alive && nearBottomRef.current) scrollRef.current?.scrollToEnd({ animated: false });
+            if (alive && nearBottomRef.current) scrollToLatest(false);
           }, 150),
         ];
       }
@@ -158,7 +169,7 @@ export function useAgentButlerScroll(params: {
       if (!hasAndroidImeInsets && nearBottomRef.current && !searchWindowActive) {
         kbLiftTimersRef.current = [
           setTimeout(() => {
-            if (alive && nearBottomRef.current) scrollRef.current?.scrollToEnd({ animated: false });
+            if (alive && nearBottomRef.current) scrollToLatest(false);
           }, 40),
         ];
       }
@@ -184,7 +195,7 @@ export function useAgentButlerScroll(params: {
       onHide.remove();
       dimSub?.remove();
     };
-  }, [clearKbLiftTimers, hasAndroidImeInsets, onKeyboardHeightChange, reduceMotion, searchWindowActive, visible]);
+  }, [clearKbLiftTimers, hasAndroidImeInsets, onKeyboardHeightChange, reduceMotion, scrollToLatest, searchWindowActive, visible]);
 
   const handleViewportLayout = useCallback(
     (nextViewportHeight: number) => {
@@ -202,30 +213,23 @@ export function useAgentButlerScroll(params: {
       });
       if (action.kind === 'scrollToEnd') {
         scrollOffsetRef.current = action.targetY;
-        scrollRef.current?.scrollToEnd({ animated: !hasAndroidImeInsets && !reduceMotion });
+        scrollToLatest(!hasAndroidImeInsets && !reduceMotion);
       } else if (action.kind === 'compensate') {
         scrollOffsetRef.current = action.targetY;
         scrollRef.current?.scrollTo({ y: action.targetY, animated: false });
       }
     },
-    [hasAndroidImeInsets, reduceMotion, searchWindowActive, showWelcome],
+    [hasAndroidImeInsets, reduceMotion, scrollToLatest, searchWindowActive, showWelcome],
   );
 
   const onScrollBeginDrag = useCallback(() => {
     userDraggingRef.current = true;
     userMomentumRef.current = false;
-  }, []);
-
-  const onScrollEndDrag = useCallback(() => {
-    userDraggingRef.current = false;
+    autoScrollUntilRef.current = 0;
   }, []);
 
   const onMomentumScrollBegin = useCallback(() => {
     userMomentumRef.current = !nearBottomRef.current;
-  }, []);
-
-  const onMomentumScrollEnd = useCallback(() => {
-    userMomentumRef.current = false;
   }, []);
 
   const onScroll = useCallback(
@@ -237,10 +241,16 @@ export function useAgentButlerScroll(params: {
       scrollOffsetRef.current = contentOffset.y;
       scrollContentHeightRef.current = contentSize.height;
       scrollViewportHeightRef.current = layoutMeasurement.height;
-      const dist = distanceFromBottom({
-        contentHeight: contentSize.height,
-        offsetY: contentOffset.y,
-        viewportHeight: layoutMeasurement.height,
+      const dist = followDistance({
+        distance: distanceFromBottom({
+          contentHeight: contentSize.height,
+          offsetY: contentOffset.y,
+          viewportHeight: layoutMeasurement.height,
+        }),
+        following: nearBottomRef.current,
+        userInteracting: userDraggingRef.current || userMomentumRef.current,
+        now: Date.now(),
+        autoScrollUntil: autoScrollUntilRef.current,
       });
       const nextNearBottom = resolveNextNearBottom({
         distance: dist,
@@ -267,14 +277,31 @@ export function useAgentButlerScroll(params: {
     [setFollowing],
   );
 
+  // The last onScroll of a gesture may have been dropped: read the final position here.
+  const onScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScroll(event);
+      userDraggingRef.current = false;
+    },
+    [onScroll],
+  );
+
+  const onMomentumScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScroll(event);
+      userMomentumRef.current = false;
+    },
+    [onScroll],
+  );
+
   const onContentSizeChange = useCallback(
     (_w: number, contentHeight: number) => {
       scrollContentHeightRef.current = contentHeight;
       if (visible && !searchWindowActive && nearBottomRef.current && isAppForeground()) {
-        scrollRef.current?.scrollToEnd({ animated: false });
+        scrollToLatest(false);
       }
     },
-    [searchWindowActive, visible],
+    [scrollToLatest, searchWindowActive, visible],
   );
 
   return {

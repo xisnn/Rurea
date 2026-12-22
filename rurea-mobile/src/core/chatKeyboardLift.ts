@@ -76,6 +76,27 @@ export function resolveNextNearBottom(params: {
   return distance <= nearBottomThreshold;
 }
 
+/** The system's animated scroll takes 250 ms; the rest covers late events on a busy phone. */
+export const AUTO_SCROLL_MS = 600;
+
+/**
+ * Distance to the newest message, as far as following it is concerned.
+ *
+ * Android reports scroll positions at most every 32 ms and never repeats the last one, so our own
+ * scroll to the end can finish without a report of its arrival. The positions on the way there are
+ * not the user scrolling away: count them as "at the end" until the scroll must be over.
+ */
+export function followDistance(params: {
+  distance: number;
+  following: boolean;
+  userInteracting: boolean;
+  now: number;
+  autoScrollUntil: number;
+}): number {
+  const headingToEnd = params.following && !params.userInteracting && params.now < params.autoScrollUntil;
+  return headingToEnd ? 0 : params.distance;
+}
+
 export function computeComposerBottomPadding(params: {
   keyboardHeight: number;
   safeBottom: number;

@@ -9,7 +9,9 @@ import {
   compactModelLabel,
 } from '../src/core/modelThinking.ts';
 import {
+  AUTO_SCROLL_MS,
   computeViewportShrinkScrollAction,
+  followDistance,
   resolveNextNearBottom,
   computeComposerBottomPadding,
 } from '../src/core/chatKeyboardLift.ts';
@@ -206,4 +208,32 @@ test('layout clamps never opt readers back into following or move the first para
       contentHeight: 24000, offsetY: 500, nearBottom: false, userDragging: false, preserveFirstVisible: true});
     assert.deepEqual(action, {kind: 'none', targetY: 500});
   }
+});
+
+test('our own scroll to the newest message never counts as the user scrolling away', () => {
+  const underway = {distance: 143, following: true, userInteracting: false, now: 1000, autoScrollUntil: 1000 + AUTO_SCROLL_MS};
+  // Android drops the last report, so 143 may be the last distance the page ever hears of.
+  const distance = followDistance(underway);
+  assert.equal(distance, 0);
+  assert.equal(resolveNextNearBottom({distance, nearBottomThreshold: 80, prevNearBottom: true, userInteracting: true}), true);
+  // The user always wins: a finger on the list, or a list that is not following.
+  assert.equal(followDistance({...underway, userInteracting: true}), 143);
+  assert.equal(followDistance({...underway, following: false}), 143);
+  assert.equal(followDistance({...underway, now: underway.autoScrollUntil}), 143);
+
+  const hook = read('src/screens/useAgentButlerScroll.ts');
+  assert.equal(hook.split('scrollToEnd({').length - 1, 1, 'every scroll to the end must go through scrollToLatest');
+  assert.match(hook, /onScrollBeginDrag = useCallback\(\(\) => \{[^}]*autoScrollUntilRef\.current = 0;/);
+  for (const end of ['onScrollEndDrag', 'onMomentumScrollEnd']) {
+    assert.match(hook, new RegExp(`const ${end} = useCallback\\(\\s*\\(event[^)]*\\) => \\{\\s*onScroll\\(event\\);`));
+  }
+});
+
+test('the history rises and falls with the composer, and a clipped anchor never jumps to the oldest message', () => {
+  const view = read('android/app/src/main/java/com/dshpocket/agent/ChatImeInsetsView.kt');
+  assert.match(view, /lift\.onFrame\(laidOutLift, scroll\.scrollY\)/);
+  assert.match(view, /ChatKeyboardLift\.pendingShift\(composerRaise, scroll\.height, rows\.height\)/);
+  assert.match(view, /if \(target == 0\) reportOverlap\(0\)/);
+  assert.doesNotMatch(view, /scrollTo\(0, 0\)/);
+  assert.match(read('src/screens/AgentButlerScreen.tsx'), /liftsHistory=\{!showWelcome\}/);
 });

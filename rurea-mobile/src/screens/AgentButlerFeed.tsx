@@ -128,9 +128,9 @@ export interface AgentButlerFeedProps {
   onFloatingAvatarHeightChange: (height: number) => void;
   onViewportLayout: (height: number) => void;
   onScrollBeginDrag: () => void;
-  onScrollEndDrag: () => void;
+  onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onMomentumScrollBegin: () => void;
-  onMomentumScrollEnd: () => void;
+  onMomentumScrollEnd: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onContentSizeChange: (w: number, h: number) => void;
   onOpenSessionInfo: () => void;
