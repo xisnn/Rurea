@@ -1044,40 +1044,7 @@ class AgentThreadStore internal constructor(
         if (sessionsArray != null) {
             val sessions = mutableListOf<SessionRecord>()
             for (index in 0 until sessionsArray.length()) {
-                val obj = sessionsArray.optJSONObject(index) ?: continue
-                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val title = obj.optString("title").trim().ifEmpty { DEFAULT_SESSION_TITLE }.take(MAX_TITLE)
-                val messages = parseMessages(obj.optJSONArray("messages"))
-                val summary = obj.optString("compactedSummary").trim().takeIf { it.isNotEmpty() }
-                val compactedCount = obj.optInt("compactedCount", 0).coerceAtLeast(0)
-                val compactedAt = obj.optLong("compactedAt", 0L).takeIf { it > 0L }
-                val preferredProfile = obj.optString("preferredProfileId").trim().takeIf { it.isNotEmpty() }
-                val createdAt = obj.optLong("createdAt", messages.firstOrNull()?.at ?: now)
-                val updatedAt = obj.optLong("updatedAt", messages.lastOrNull()?.at ?: createdAt)
-                val rec = SessionRecord(
-                    id = id,
-                    title = title,
-                    createdAt = createdAt,
-                    updatedAt = updatedAt,
-                    messages = messages,
-                    compactedSummary = summary,
-                    compactedCount = compactedCount,
-                    compactedAt = compactedAt,
-                    preferredProfileId = preferredProfile,
-                    project = obj.optString("project").takeIf { it.isNotBlank() },
-                    buddyId = obj.optString("buddyId").takeIf { it.isNotBlank() },
-                    parentId = obj.optString("parentId").takeIf { it.isNotBlank() }, avatar = obj.optString("avatar", "leaf"),
-                    // "archived" is the layout before chunks; the next save moves those rows out.
-                    archived = Archive(parseChunks(obj.optJSONArray("archive")), parseMessages(obj.optJSONArray("archived"))),
-                    systemInbox = id == QUICK_INBOX_ID,
-                    excludeFromMemory = obj.optBoolean("excludeFromMemory") || id == QUICK_INBOX_ID,
-                )
-                obj.optJSONArray("compactedAttachmentIds")?.let { ids ->
-                    for (i in 0 until ids.length()) {
-                        ids.optString(i).takeIf { it.isNotBlank() }?.let { rec.compactedAttachmentIds += it }
-                    }
-                }
-                sessions += rec
+                sessionsArray.optJSONObject(index)?.let { parseSession(it, now) }?.let { sessions += it }
             }
             if (sessions.isEmpty()) return if (sessionsArray.length() == 0 && !files.hasArchive()) defaultOnly() to head.stamp else setAside()
             val activeId = root.optString("activeSessionId")
@@ -1102,6 +1069,30 @@ class AgentThreadStore internal constructor(
             activeSessionId = DEFAULT_SESSION_ID,
             sessions = mutableListOf(legacyRec),
         ) to head.stamp
+    }
+
+    private fun parseSession(obj: JSONObject, now: Long): SessionRecord? {
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val messages = parseMessages(obj.optJSONArray("messages"))
+        val createdAt = obj.optLong("createdAt", messages.firstOrNull()?.at ?: now)
+        return SessionRecord(
+            id = id,
+            title = obj.optString("title").trim().ifEmpty { DEFAULT_SESSION_TITLE }.take(MAX_TITLE),
+            createdAt = createdAt,
+            updatedAt = obj.optLong("updatedAt", messages.lastOrNull()?.at ?: createdAt),
+            messages = messages,
+            compactedSummary = obj.optString("compactedSummary").trim().takeIf { it.isNotEmpty() },
+            compactedCount = obj.optInt("compactedCount", 0).coerceAtLeast(0),
+            compactedAt = obj.optLong("compactedAt", 0L).takeIf { it > 0L },
+            preferredProfileId = obj.optString("preferredProfileId").trim().takeIf { it.isNotEmpty() },
+            project = obj.optString("project").takeIf { it.isNotBlank() },
+            buddyId = obj.optString("buddyId").takeIf { it.isNotBlank() },
+            parentId = obj.optString("parentId").takeIf { it.isNotBlank() }, avatar = obj.optString("avatar", "leaf"),
+            // "archived" is the layout before chunks, and that of a backup; the next save moves those rows out.
+            archived = Archive(parseChunks(obj.optJSONArray("archive")), parseMessages(obj.optJSONArray("archived"))),
+            systemInbox = id == QUICK_INBOX_ID,
+            excludeFromMemory = obj.optBoolean("excludeFromMemory") || id == QUICK_INBOX_ID,
+        ).apply { compactedAttachmentIds += strings(obj.optJSONArray("compactedAttachmentIds")) }
     }
 
     private fun strings(array: JSONArray?): List<String> =
@@ -1249,6 +1240,91 @@ class AgentThreadStore internal constructor(
         }
     }
 
+    private fun sessionJson(session: SessionRecord) = JSONObject()
+        .put("id", session.id).put("buddyId", session.buddyId).put("parentId", session.parentId).put("avatar", session.avatar)
+        .put("project", session.project)
+        .put("systemInbox", session.systemInbox)
+        .put("excludeFromMemory", session.excludeFromMemory)
+        .put("title", session.title)
+        .put("createdAt", session.createdAt)
+        .put("updatedAt", session.updatedAt)
+        .apply {
+            session.compactedSummary?.let { put("compactedSummary", it) }
+            if (session.compactedCount > 0) put("compactedCount", session.compactedCount)
+            if (session.compactedAttachmentIds.isNotEmpty()) put("compactedAttachmentIds", JSONArray(session.compactedAttachmentIds))
+            session.compactedAt?.let { put("compactedAt", it) }
+            session.preferredProfileId?.let { put("preferredProfileId", it) }
+            if (session.archived.chunks.isNotEmpty()) put("archive", JSONArray(session.archived.chunks.map(::chunkJson)))
+        }
+        .put("messages", JSONArray(session.messages.map { item ->
+            JSONObject().put("role", item.role).put("text", item.text).put("at", item.at).apply {
+                if (item.attachments.isNotEmpty()) put("attachments", JSONArray(item.attachments.map { it.toJson() }))
+            }.putDeliveryFields(item).putModelContext(item)
+        }))
+
+    /** Every chat with all of its messages, one document each, in the layout [importChats] reads. */
+    @Synchronized internal fun exportChats(write: (JSONObject) -> Unit) {
+        for (session in loadState().sessions) {
+            val json = sessionJson(session)
+            json.remove("archive")
+            write(json.put("archived", JSONArray(session.archivedRows().map(::messageJson).toList())))
+        }
+    }
+
+    /** Throws unless every document can be added to the chats on this phone. Changes nothing. */
+    @Synchronized internal fun checkChats(chats: List<JSONObject>) {
+        val rows = chats.map { requireNotNull(parseSession(it, 0)) { "备份里有无法识别的聊天" } }
+        require(rows.distinctBy { it.id }.size == rows.size) { "备份里有重复的聊天" }
+        for (row in rows) {
+            require(row.id.length <= 200 && row.archived.chunks.isEmpty()) { "备份里有无法识别的聊天" }
+            require(row.buddyId == null || BUDDY_ID.matches(row.buddyId)) { "备份里有无法识别的伙伴" }
+            require(!hasSession(row.id) || buddyOf(row.id) == row.buddyId && parentOf(row.id) == row.parentId) { "备份里的聊天与本机的对不上" }
+        }
+    }
+
+    /**
+     * Adds the chats of a backup. A chat that is on this phone as well keeps every message of both
+     * sides, so restoring never removes one, and doing it twice changes nothing.
+     */
+    @Synchronized internal fun importChats(chats: List<JSONObject>, knownProfile: (String) -> Boolean) {
+        if (chats.isEmpty()) return
+        checkChats(chats)
+        val state = loadState()
+        for (incoming in chats.mapNotNull { parseSession(it, System.currentTimeMillis()) }) {
+            incoming.preferredProfileId = incoming.preferredProfileId?.takeIf(knownProfile)
+            val at = state.sessions.indexOfFirst { it.id == incoming.id }
+            if (at < 0) state.sessions += incoming else state.sessions[at] = merge(state.sessions[at], incoming)
+        }
+        applyPrivacy(state, archiveChecked = false)
+        state.privacyVersion = "2/$credentialVersion"
+        saveState(state, rebuildIndex = true)
+    }
+
+    private fun merge(local: SessionRecord, backup: SessionRecord): SessionRecord {
+        val here = local.archivedRows() + local.messages
+        val there = backup.archivedRows() + backup.messages
+        val known = here.mapTo(HashSet()) { it.anchor }
+        val missing = there.filter { it.anchor !in known }.toList()
+        if (missing.isEmpty() && known.isNotEmpty()) return local
+        val saved = there.mapTo(HashSet()) { it.anchor }
+        if (known.all { it in saved }) return backup.apply { preferredProfileId = preferredProfileId ?: local.preferredProfileId }
+        // Both sides went on: put the messages in order and keep what either summary already covers out of the live list.
+        val summarised = (local.archivedRows() + backup.archivedRows()).mapTo(HashSet()) { it.anchor }
+        val all = (here + missing).sortedBy { it.at }.toList()
+        val live = all.indexOfLast { it.anchor in summarised } + 1
+        return local.copy(
+            createdAt = minOf(local.createdAt, backup.createdAt),
+            updatedAt = maxOf(local.updatedAt, backup.updatedAt),
+            messages = all.drop(live).toMutableList(),
+            archived = Archive(added = all.take(live).toMutableList()),
+            compactedSummary = listOfNotNull(backup.compactedSummary, local.compactedSummary).distinct().joinToString("\n")
+                .takeLast(MAX_SUMMARY_CHARS).ifBlank { null },
+            compactedCount = live,
+            compactedAt = listOfNotNull(local.compactedAt, backup.compactedAt).maxOrNull(),
+            compactedAttachmentIds = (local.compactedAttachmentIds + backup.compactedAttachmentIds).toMutableSet(),
+        )
+    }
+
     private fun saveState(state: ThreadState, rebuildIndex: Boolean = false) {
         check(writable) { "STORAGE_DOWNGRADE_BLOCKED" }
         val before = checkNotNull(committed)
@@ -1265,51 +1341,7 @@ class AgentThreadStore internal constructor(
                 "sessions",
                 JSONArray().apply {
                     for (session in state.sessions) {
-                        put(
-                            JSONObject()
-                                .put("id", session.id).put("buddyId", session.buddyId).put("parentId", session.parentId).put("avatar", session.avatar)
-                                .put("project", session.project)
-                                .put("systemInbox", session.systemInbox)
-                                .put("excludeFromMemory", session.excludeFromMemory)
-                                .put("title", session.title)
-                                .put("createdAt", session.createdAt)
-                                .put("updatedAt", session.updatedAt)
-                                .apply {
-                                    session.compactedSummary?.let { put("compactedSummary", it) }
-                                    if (session.compactedCount > 0) put("compactedCount", session.compactedCount)
-                                    if (session.compactedAttachmentIds.isNotEmpty()) {
-                                        put("compactedAttachmentIds", JSONArray(session.compactedAttachmentIds))
-                                    }
-                                    session.compactedAt?.let { put("compactedAt", it) }
-                                    session.preferredProfileId?.let { put("preferredProfileId", it) }
-                                }
-                                .apply { if (session.archived.chunks.isNotEmpty()) put("archive", JSONArray(session.archived.chunks.map(::chunkJson))) }
-                                .put(
-                                    "messages",
-                                    JSONArray().apply {
-                                        for (item in session.messages) {
-                                            put(
-                                                JSONObject()
-                                                    .put("role", item.role)
-                                                    .put("text", item.text)
-                                                    .put("at", item.at)
-                                                    .apply {
-                                                        if (item.attachments.isNotEmpty()) {
-                                                            put(
-                                                                "attachments",
-                                                                JSONArray().apply {
-                                                                    for (att in item.attachments) put(att.toJson())
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                    .putDeliveryFields(item)
-                                                    .putModelContext(item),
-                                            )
-                                        }
-                                    },
-                                ),
-                        )
+                        put(sessionJson(session))
                     }
                 },
             )
@@ -1349,6 +1381,7 @@ class AgentThreadStore internal constructor(
 
         private const val TAG = "AgentThreadStore"
         private const val CACHED_CHUNKS = 4
+        private val BUDDY_ID = Regex("buddy-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
         private const val MAX_SESSIONS = 20
         private const val MAX_MESSAGES = 40
         private const val MAX_CHARS = 24_000

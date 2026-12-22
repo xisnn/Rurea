@@ -65,7 +65,7 @@ internal fun AgentRuntime.updateQuickPassRunLocked() {
         !background -> android.view.Display.DEFAULT_DISPLAY
         else -> PhoneBridge.shareDisplayId().takeIf { it > android.view.Display.DEFAULT_DISPLAY }
     }
-    AndroidQuickPass.bindTask(displayId)
+    AndroidQuickPass.bindTask(displayId, goal = quickPassGoal)
 }
 
 internal fun AgentRuntime.bindQuickPassRun(background: Boolean?) = lock.withLock {

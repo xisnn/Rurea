@@ -39,6 +39,10 @@ export interface ModelProviderPreset {
   baseUrl: string;
   defaultModel: string;
   models: readonly string[];
+  /** The everyday line of this provider, to find its newest member once the names above are outdated. */
+  family?: RegExp;
+  keyUrl?: string;
+  keySteps?: string;
   keyPlaceholder: string;
   description: string;
 }
@@ -50,10 +54,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: '性价比推荐',
     protocol: 'OPENAI_COMPAT',
     baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    models: ['deepseek-chat', 'deepseek-reasoner'],
+    defaultModel: 'deepseek-flash',
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
+    family: /^deepseek-(?:flash|v\d[\d.]*-flash)$/,
     keyPlaceholder: 'sk-...',
     description: 'DeepSeek 官方接口（OpenAI 兼容），适合日常手机任务与工具调用',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    keySteps: '登录 → 充值 → 创建 API key → 复制',
   },
   {
     id: 'openai',
@@ -61,10 +68,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: 'Responses',
     protocol: 'OPENAI_RESPONSES',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-5'],
+    defaultModel: 'gpt-6.2-sol',
+    models: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+    family: /^gpt-[\d.]+-sol$/,
     keyPlaceholder: 'sk-proj-...',
     description: 'OpenAI 官方 Responses 接口',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keySteps: '登录 → 充值 → 创建密钥 → 复制（中国大陆通常不能直接访问）',
   },
   {
     id: 'anthropic',
@@ -72,14 +82,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: 'Anthropic',
     protocol: 'ANTHROPIC',
     baseUrl: 'https://api.anthropic.com',
-    defaultModel: 'claude-sonnet-4-20250514',
-    models: [
-      'claude-sonnet-4-20250514',
-      'claude-3-7-sonnet-latest',
-      'claude-3-5-haiku-latest',
-    ],
+    defaultModel: 'claude-sonnet-5-6',
+    models: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
+    family: /^claude-sonnet-[\d-]+$/,
     keyPlaceholder: 'sk-ant-...',
     description: 'Anthropic Messages 原生接口',
+    keyUrl: 'https://platform.claude.com/settings/keys',
+    keySteps: '登录 → 充值 → 创建密钥 → 复制（中国大陆通常不能直接访问）',
   },
   {
     id: 'gemini',
@@ -87,10 +96,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: 'Google',
     protocol: 'GEMINI',
     baseUrl: 'https://generativelanguage.googleapis.com',
-    defaultModel: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
+    defaultModel: 'gemini-3.8-flash',
+    models: ['gemini-3.8-flash', 'gemini-4-neon', 'gemini-4-carbon'],
+    family: /^gemini-[\d.]+-flash$/,
     keyPlaceholder: 'AIza...',
     description: 'Google Gemini generateContent 原生接口',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keySteps: '用 Google 账号登录 → 创建 API 密钥 → 复制（中国大陆通常不能直接访问）',
   },
   {
     id: 'qwen',
@@ -98,10 +110,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: '阿里云',
     protocol: 'OPENAI_COMPAT',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen-plus',
-    models: ['qwen-max', 'qwen-plus', 'qwen-turbo'],
+    defaultModel: 'qwen3.7-plus',
+    models: ['qwen3.7-plus', 'qwen4-max', 'qwen3.8-flash'],
+    family: /^qwen[\d.]+-plus$/,
     keyPlaceholder: 'sk-...',
     description: '阿里云百炼通义千问 OpenAI 兼容端点',
+    keyUrl: 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
+    keySteps: '用阿里云账号登录 → 开通百炼 → 创建 API Key → 复制',
   },
   {
     id: 'zhipu',
@@ -109,21 +124,27 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: 'BigModel',
     protocol: 'OPENAI_COMPAT',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultModel: 'glm-4-plus',
-    models: ['glm-4-plus', 'glm-4-flash'],
+    defaultModel: 'glm-5.3-flash',
+    models: ['glm-5.3-flash', 'glm-5.4'],
+    family: /^glm-[\d.]+-flash$/,
     keyPlaceholder: '输入智谱 API Key',
     description: '智谱开放平台 BigModel V4 接口',
+    keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+    keySteps: '登录 → 添加新的 API Key → 复制',
   },
   {
     id: 'minimax',
     name: 'MiniMax',
     badge: '长文与推理',
     protocol: 'OPENAI_COMPAT',
-    baseUrl: 'https://api.minimax.chat/v1',
-    defaultModel: 'MiniMax-M2.5',
-    models: ['MiniMax-M2.5', 'MiniMax-M1', 'MiniMax-Text-01'],
+    baseUrl: 'https://api.minimax.cn/v1',
+    defaultModel: 'MiniMax-M4',
+    models: ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash'],
+    family: /^MiniMax-M[\d.]+$/,
     keyPlaceholder: '输入 MiniMax API Key',
     description: 'MiniMax 官方接口，支持长文处理与分档思考',
+    keyUrl: 'https://platform.minimax.cn/console/keys',
+    keySteps: '登录 → 创建接口密钥 → 复制',
   },
   {
     id: 'siliconflow',
@@ -131,10 +152,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: '多模型聚合',
     protocol: 'OPENAI_COMPAT',
     baseUrl: 'https://api.siliconflow.cn/v1',
-    defaultModel: 'deepseek-ai/DeepSeek-V3',
-    models: ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-72B-Instruct'],
+    defaultModel: 'deepseek-ai/DeepSeek-V4-Flash',
+    models: ['deepseek-ai/DeepSeek-V4-Flash', 'deepseek-ai/DeepSeek-V4-Flash-0731'],
+    family: /^deepseek-ai\/DeepSeek-V[\d.]+(?:-Flash)?$/,
     keyPlaceholder: 'sk-...',
     description: 'SiliconFlow 多模型推理托管端点',
+    keyUrl: 'https://cloud.siliconflow.cn/account/ak',
+    keySteps: '登录 → 新建 API 密钥 → 复制',
   },
   {
     id: 'openrouter',
@@ -142,10 +166,13 @@ export const MODEL_PROVIDER_PRESETS: readonly ModelProviderPreset[] = [
     badge: '全球路由',
     protocol: 'OPENAI_COMPAT',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'anthropic/claude-sonnet-4',
-    models: ['anthropic/claude-sonnet-4', 'openai/gpt-4o', 'google/gemini-2.5-flash'],
+    defaultModel: 'anthropic/claude-sonnet-5.6',
+    models: ['anthropic/claude-sonnet-5.6', 'openai/gpt-6.2-sol', 'google/gemini-3.8-flash'],
+    family: /^anthropic\/claude-sonnet-[\d.]+$/,
     keyPlaceholder: 'sk-or-v1-...',
     description: 'OpenRouter 统一路由多种海内外大模型',
+    keyUrl: 'https://openrouter.ai/settings/keys',
+    keySteps: '登录 → 充值 → 创建密钥 → 复制（中国大陆通常不能直接访问）',
   },
   {
     id: 'custom',
@@ -164,11 +191,31 @@ function normalizeUrlForMatch(raw: string): string {
   return raw.trim().toLowerCase().replace(/\/+$/, '');
 }
 
+/** The model to start with, from the list the provider just sent. */
+export function chooseDefaultModel(preset: ModelProviderPreset, ids: readonly string[], current: string): string {
+  const known = [current.trim(), preset.defaultModel, ...preset.models].find(id => id && ids.includes(id));
+  if (known) return known;
+  const version = (id: string) => (id.match(/\d+/g) ?? []).map(Number);
+  const newest = ids.filter(id => preset.family?.test(id)).sort((a, b) => {
+    const [x, y] = [version(a), version(b)];
+    const at = x.findIndex((part, i) => part !== y[i]);
+    return at < 0 ? y.length - x.length : (y[at] ?? -1) - x[at];
+  });
+  return newest[0] ?? ids[0];
+}
+
+/** Addresses this provider used before, still saved on some phones. */
+const OLD_HOSTS: Readonly<Record<string, string>> = {
+  'https://api.minimax.chat/v1': 'https://api.minimax.cn/v1',
+  'https://api.minimaxi.com/v1': 'https://api.minimax.cn/v1',
+};
+
 export function detectProviderPreset(
   protocol: AgentProtocol,
   baseUrl: string,
 ): ModelProviderPresetId {
-  const clean = normalizeUrlForMatch(baseUrl);
+  const typed = normalizeUrlForMatch(baseUrl);
+  const clean = OLD_HOSTS[typed] ?? typed;
   if (!clean) return 'custom';
   for (const preset of MODEL_PROVIDER_PRESETS) {
     if (preset.id === 'custom' || !preset.baseUrl) continue;
@@ -243,6 +290,9 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   web_fetch: { title: '读取网页正文', icon: '◪', category: 'other' },
   miniapp_create: { title: '创建离线小工具', icon: '◫', category: 'other' },
   miniapp_update: { title: '更新离线小工具', icon: '◫', category: 'other' },
+  miniapp_read_source: { title: '查看小工具代码', icon: '◫', category: 'other' },
+  miniapp_patch: { title: '修改小工具', icon: '◫', category: 'other' },
+  miniapp_undo: { title: '恢复小工具旧版本', icon: '◫', category: 'other' },
   miniapp_set_icon_from_attachment: { title: '设置小工具图标', icon: '◫', category: 'other' },
   miniapp_list: { title: '查看离线小工具', icon: '◫', category: 'other' },
   miniapp_read_data: { title: '读取小工具数据', icon: '◫', category: 'other' },
@@ -475,13 +525,17 @@ function briefToolResult(event: AgentRunEvent, expired: boolean): string {
     return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
   }
   // What these answer is a note to the model.
-  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot'].includes(event.toolName ?? '')) return '';
+  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot', 'miniapp_read_source'].includes(event.toolName ?? '')) return '';
   if (event.status !== 'OK') {
     const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
     if (coded) {
       // Advice that names tools is for the model.
       const forUser = /^[“「\u4e00-\u9fff]/.test(coded[1]) && !/[a-z]+_[a-z]+/.test(coded[1]);
       return forUser ? normalizeStepSnippet(coded[1]) : describeToolFailure(detail) ?? '';
+    }
+    const plain = /^tool error:\s*([\s\S]+)/.exec(detail.trim());
+    if (plain && /[\u4e00-\u9fff]/.test(plain[1])) {
+      return normalizeStepSnippet(plain[1].replace(/[^。]*[a-z]+_[a-z]+[^。]*。?/g, ''));
     }
   }
   // Screen reads answer with JSON, sometimes after a readable first line.

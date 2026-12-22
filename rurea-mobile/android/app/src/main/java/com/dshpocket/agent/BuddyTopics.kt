@@ -241,6 +241,27 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
             state(db)
         }
     }
+    /** All cards, and how far the chats have been read for them. */
+    fun exportJson(): JSONObject = readableDatabase.let { db ->
+        db.rawQuery("SELECT cursor,anchors FROM journal", null).use { c ->
+            check(c.moveToFirst())
+            JSONObject().put("cards", JSONArray(cards(db))).put("cursor", c.getLong(0)).put("anchors", JSONArray(c.getString(1)))
+        }
+    }
+
+    /** Cards of a backup replace those with the same title; other cards stay. */
+    fun restoreJson(saved: JSONObject) = transaction { db ->
+        for (card in checkBackup(saved)) {
+            db.execSQL("INSERT OR IGNORE INTO card VALUES(?,?,?)", arrayOf(card.getString("title"), "", ""))
+            db.execSQL("UPDATE card SET body=?,pin=? WHERE title=?", arrayOf(card.getString("body"), card.getString("pin"), card.getString("title")))
+        }
+        db.execSQL("UPDATE journal SET cursor=?,anchors=? WHERE cursor<?",
+            arrayOf<Any>(saved.getLong("cursor"), saved.getJSONArray("anchors").toString(), saved.getLong("cursor")))
+        db.execSQL("UPDATE journal SET snapshot=NULL,summary='已从备份恢复主题卡'")
+        db.execSQL("DELETE FROM privacy")
+        refreshPrivacy(db, policy())
+    }
+
     fun undo(): JSONObject = transaction { db ->
         val privacy = policy()
         refreshPrivacy(db, privacy)
@@ -257,5 +278,17 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
         }
         db.execSQL("UPDATE journal SET snapshot=NULL,summary='已恢复整理前的主题卡',cursor=?,anchors=?", arrayOf(snapshot.getLong("cursor"), snapshot.getJSONArray("anchors").toString()))
         state(db)
+    }
+
+    companion object {
+        fun checkBackup(saved: JSONObject): List<JSONObject> {
+            require(saved.getLong("cursor") >= 0 && saved.getJSONArray("anchors").length() <= 10_000)
+            val rows = saved.getJSONArray("cards")
+            return (0 until rows.length()).map(rows::getJSONObject).onEach {
+                val title = it.getString("title"); val body = it.getString("body")
+                require(title.isNotBlank() && title.length <= 48 && title.none(Char::isISOControl) && body.length <= 12000 &&
+                    it.getString("pin").length <= 80 && !SoulPersonaPolicy.reserved(title) && !SoulPersonaPolicy.reserved(body)) { "备份里有无效的主题卡" }
+            }
+        }
     }
 }

@@ -68,7 +68,7 @@ object TokenEstimator {
                 val callTokens = message.calls.sumOf { call ->
                     10 + estimateTextTokens(call.name) + estimateTextTokens(canonical(call.arguments))
                 }
-                base + textTokens + callTokens
+                base + textTokens + callTokens + (message.carry?.let { estimateTextTokens(it.value) } ?: 0)
             }
             is AgentMessage.Tool -> base + estimateTextTokens(message.name) + estimateTextTokens(message.content) + (message.images.size * 765)
         }

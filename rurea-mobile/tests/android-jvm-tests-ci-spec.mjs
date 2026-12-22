@@ -89,6 +89,7 @@ const EXPECTED = {
   // P4-0.1 P0-3 设备控制安全：屏幕生成绑定 + phone_open 预发射拒绝。
   // P4-0.2 新增 4 个 isStaleScreen 安全方向负向测试（10 -> 14）。
   'ScreenGuardTest.kt': 20,
+  'ScreenSettleTest.kt': 6,
   'PhoneOpenPolicyTest.kt': 5,
   // P6-next：审批节点身份绑定（9）+ 自定义输入 guarded fallback 契约（12）。
   'ApprovalNodeBindingTest.kt': 9,
@@ -125,7 +126,7 @@ const EXPECTED = {
   'CollectionBudgetGuardTest.kt': 16,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
-  'QuickPassTest.kt': 8,
+  'QuickPassTest.kt': 10,
   'SplashSkipPolicyTest.kt': 10,
   'MediaPipelineTest.kt': 7,
   'PhoneGestureTest.kt': 3,
@@ -144,7 +145,9 @@ const EXPECTED = {
   'DisplayDialogGuardTest.kt': 8,
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
+  'BackupArchiveTest.kt': 4,
   'MiniAppTest.kt': 16,
+  'MiniAppEditTest.kt': 9,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,
@@ -173,7 +176,7 @@ const EXPECTED = {
   'CapsuleRequestsTest.kt': 5,
   'CapsuleTransitionTest.kt': 3,
   'CaptureTrayTest.kt': 11,
-  'VoiceCallTest.kt': 8,
+  'VoiceCallTest.kt': 11,
   'DuplexVoiceTest.kt': 9,
   'ToolPacksAndHistoryTest.kt': 8,
   'SpeechExtensionTest.kt': 12,
@@ -181,7 +184,7 @@ const EXPECTED = {
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
   'BackgroundDirectInputPolicyTest.kt': 8,
   'VerifiedPhoneStepsTest.kt': 8,
-  'R278MinimalConfigAndCardsTest.kt': 8,
+  'R278MinimalConfigAndCardsTest.kt': 10,
   'R2781CapsuleOpticsAndCleanCopyTest.kt': 2,
   'SkillManifestTest.kt': 6,
   'SkillPackageImporterTest.kt': 5,

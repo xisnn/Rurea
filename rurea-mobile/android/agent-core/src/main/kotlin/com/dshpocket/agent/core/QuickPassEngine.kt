@@ -36,6 +36,8 @@ data class QuickPassScreen(
     val nodes: List<QuickPassNode>,
     val sensitive: Boolean = false,
     val rememberedIds: List<String> = emptyList(),
+    /** What the user asked for in the running task. */
+    val goal: String = "",
 )
 
 class QuickPassEngine {
@@ -44,6 +46,8 @@ class QuickPassEngine {
     companion object {
         val updateLabels = setOf("以后再说", "以後再說", "暂不更新", "暫不更新", "下次再说", "下次再說", "忽略此版本", "not now", "later")
         val youthLabels = setOf("我知道了", "知道了")
+        val promoLabels = setOf("残忍拒绝", "狠心拒绝", "暂不开启", "暂不需要", "暂不领取", "放弃优惠", "稍后再说", "以后再说", "下次再说",
+            "暂时不用", "不用了", "no thanks", "not now", "maybe later")
         fun sensitiveNode(node: QuickPassNode): Boolean = node.password || QuickPassSafety.sensitiveText(node.resourceId.substringAfterLast('/')) || node.labels().any(QuickPassSafety::sensitiveText) ||
             (node.editable && node.labels().any(QuickPassSafety::riskyText))
     }
@@ -55,6 +59,11 @@ class QuickPassEngine {
     private val updateContext = Regex("更新|升级|升級|新版本|\\b(?:update|upgrade|new version)\\b", RegexOption.IGNORE_CASE)
 
     private val youthContext = Regex("青少年模式|未成年人保[护護]|[护護]眼模式")
+
+    private val promoContext = Regex("开启通知|打开通知|消息通知|推送|好评|评分|评价|打分|会员|红包|优惠|福利|特惠|立减|礼包|小组件|桌面" +
+        "|\\b(?:notifications?|rate|rating|review|premium|offer|discount|free trial|widget)\\b", RegexOption.IGNORE_CASE)
+    // A pop-up offers something and lets the user refuse it; a lone "not now" in a page or a chat is not one.
+    private val promoOffer = Regex("^(?:立即|马上|去|现在|开启|打开|领取|添加|好的|给个|五星|turn on|rate|get|try|start|add)", RegexOption.IGNORE_CASE)
 
     @Synchronized
     fun match(config: QuickPassConfig, screen: QuickPassScreen, taskDisplayId: Int?, nowMs: Long): Match? {
@@ -117,6 +126,12 @@ class QuickPassEngine {
             val context: ((String) -> Boolean)? = when (rule.id) {
                 "generic_update_later" -> updateContext::containsMatchIn
                 "generic_youth_notice" -> youthContext::containsMatchIn
+                "generic_promo" -> {
+                    // When the task is about exactly this, such as collecting a coupon, the pop-up belongs to it.
+                    if (promoContext.containsMatchIn(screen.goal)) continue
+                    if (screen.nodes.indices.none { screen.nodes[it].clickable && labels[it].let { text -> text != null && text.length <= 12 && promoOffer.containsMatchIn(text.trim()) } }) continue
+                    promoContext::containsMatchIn
+                }
                 else -> rule.context?.let { required -> { text -> text.contains(required, ignoreCase = true) } }
             }
             // Two distinct context nodes are sufficient to rule out a label matching itself.
@@ -142,6 +157,7 @@ class QuickPassEngine {
 
             "generic_update_later" -> label?.takeIf { it.length <= 8 && it.trim().lowercase() in updateLabels }
             "generic_youth_notice" -> label?.takeIf { it.length <= 8 && it.trim() in youthLabels }
+            "generic_promo" -> label?.takeIf { it.length <= 12 && it.trim().lowercase() in promoLabels }
             else -> {
                 if (rule.text != null) return label?.takeIf { it.equals(rule.text, ignoreCase = true) }
                 if (rule.resourceId != screen.nodes[index].resourceId || rule.resourceId == null ||

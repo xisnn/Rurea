@@ -10,6 +10,7 @@ import {
   higConcentricRadius,
 } from '../design/higLayout';
 import { switchColors } from '../design/switchColors';
+import { backupSummary } from '../core/backupSummary';
 import { localConfiguration as config } from '../core/localConfiguration';
 import type { AgentDeliverable } from '../core/agent';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
@@ -69,8 +70,8 @@ export function LocalConfigurationPanel({
       if (result == null) return;
       if (!save) await config.applyAppearance(tv.setMode);
       dialog(
-        save ? '备份已导出' : '配置已恢复',
-        save ? '请妥善保管备份文件和口令。' : '本机配置已经生效。',
+        save ? '备份已导出' : '备份已恢复',
+        backupSummary(save, result),
       );
     } catch (e) {
       dialog(
@@ -261,7 +262,7 @@ export function LocalConfigurationPanel({
             }}
           >
             <Text style={{ color: colors.textTertiary, fontSize: 13, lineHeight: 19 }}>
-              口令加密打包本机配置与数据，API Key 仅留在当前设备。
+              包含聊天和附件、伙伴、记忆、技能、计划、小工具和设置，用口令加密。不含 API Key 和产出文件。
             </Text>
             <ThemedTextInput
               secureTextEntry
@@ -281,8 +282,8 @@ export function LocalConfigurationPanel({
                 '恢复加密备份',
                 () =>
                   dialog(
-                    '恢复本机配置',
-                    '所选备份将替换本机对应配置。',
+                    '恢复备份',
+                    '设置、记忆、技能、计划和小工具会换成备份里的。聊天会合并，本机的消息都保留。',
                     [
                       { text: '取消', style: 'cancel' },
                       {

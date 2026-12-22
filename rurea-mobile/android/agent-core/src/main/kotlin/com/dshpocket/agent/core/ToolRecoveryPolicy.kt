@@ -89,7 +89,7 @@ object ToolRecoveryPolicy {
             return false
         }
         if (
-            cleanCode in setOf("http-400", "http-401", "http-403", "http-404", "cancelled", "missing-key", "missing-model", "invalid-model", "invalid-base-url", "insecure-base-url")
+            cleanCode in setOf("http-400", "http-401", "http-402", "http-403", "http-404", "cancelled", "missing-key", "missing-model", "invalid-model", "invalid-base-url", "insecure-base-url")
         ) {
             return false
         }

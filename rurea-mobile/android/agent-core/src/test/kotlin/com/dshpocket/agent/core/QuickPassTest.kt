@@ -48,6 +48,39 @@ class QuickPassTest {
         assertNull(rule(label("发现新版本"), button("下次再说并安装")))
     }
 
+    @Test fun promotionsAreRefusedOnlyInARealPopupThatIsNotTheTask() {
+        val offer = button("立即开启")
+        for ((context, refusal) in listOf("开启通知，不错过好友消息" to "暂不开启", "新人专享红包" to "残忍拒绝", "喜欢的话给个好评吧" to "以后再说",
+            "Turn on notifications" to "Not now", "Rate this app" to "No thanks")) {
+            assertEquals(refusal, "generic_promo", rule(label(context), offer, button(refusal)))
+        }
+        // Without an offer next to it, or without a promotion, the same words can be part of a page or a chat.
+        assertNull(rule(label("新人专享红包"), button("以后再说")))
+        assertNull(rule(label("要不要一起吃饭"), offer, button("下次再说")))
+        assertNull(rule(label("新人专享红包"), offer, button("残忍拒绝并取消订阅")))
+        assertNull(rule(label("新人专享红包"), offer, button("暂不需要"), button("不用了")))
+        val popup = screen(label("新人专享红包"), button("立即领取"), button("残忍拒绝"))
+        assertEquals(2, QuickPassEngine().match(enabled, popup.copy(goal = "帮我看看明天的天气"), null, 0)?.clickIndex)
+        for (goal in listOf("帮我领红包", "看看有什么优惠券", "打开通知开关")) {
+            val related = if (goal == "打开通知开关") popup.copy(nodes = listOf(label("打开通知"), offer, button("暂不开启"))) else popup
+            assertNull(goal, QuickPassEngine().match(enabled, related.copy(goal = goal), null, 0))
+        }
+        assertNull(rule(label("允许发送通知吗"), button("允许"), button("暂不开启")))
+        assertNull(rule(label("开通会员需要付款方式"), offer, button("暂不需要")))
+    }
+
+    @Test fun popupsAreClosedDuringTasksUntilTheUserDecidesOtherwise() {
+        val disk = mutableMapOf<String, String>()
+        fun open() = QuickPassStore(disk::get, { key, value -> disk[key] = value })
+        assertTrue(open().config().enabled)
+        assertEquals(QuickPassScope.TASK_ONLY, open().config().scope)
+        assertNull(QuickPassEngine().match(open().config(), screen(button("Skip")), null, 0))
+        open().update(false, QuickPassScope.TASK_ONLY)
+        assertFalse(open().config().enabled)
+        disk["config"] = "broken"
+        assertFalse(open().config().enabled)
+    }
+
     @Test fun sensitivePagesAndUnsafeControlFamiliesCannotClick() {
         val engine = QuickPassEngine()
         for (packageName in listOf("dev.example.bank", "dev.example.wallet", "com.android.systemui", "com.dshpocket")) {

@@ -97,6 +97,9 @@ internal fun AgentRuntime.voiceOrigin(): String = synchronized(attachmentLifecyc
 
 internal fun AgentRuntime.voiceAnswer(origin: String, id: String) = thread.answerIn(origin, id)
 
+/** What the model has written so far in the current step of this run. */
+internal fun AgentRuntime.voiceDraft(id: String): String = lock.withLock { if (active && runId == id && !stopped) liveText.toString() else "" }
+
 internal fun AgentRuntime.voiceMarker(origin: String, text: String, closingRun: String? = null) {
     if (isStorageDowngradeBlocked()) return
     thread.appendToSession(origin, "voice_marker", text, runId = closingRun)

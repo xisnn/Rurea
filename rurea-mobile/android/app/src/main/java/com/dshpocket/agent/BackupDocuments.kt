@@ -2,10 +2,9 @@ package com.dshpocket.agent
 
 import android.app.Activity
 import android.content.Intent
-import com.dshpocket.agent.core.EncryptedConfiguration
 import com.facebook.react.bridge.*
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executor
 
 internal class BackupDocuments(private val react: ReactApplicationContext, private val io: Executor) : BaseActivityEventListener() {
@@ -36,19 +35,21 @@ internal class BackupDocuments(private val react: ReactApplicationContext, priva
                 val uri = react.externalDocument(requireNotNull(data?.data))
                 val runtime = AgentRuntime.get(react)
                 if (task.export) {
-                    val sealed = runtime.exportEncryptedConfiguration(JSONObject(task.style), task.password)
-                    requireNotNull(react.contentResolver.openOutputStream(uri, "wt")).use { it.write(sealed) }
-                    task.promise.resolve("{}")
+                    // Finished here first, so a failure never leaves half a backup where the user keeps it.
+                    val sealed = File.createTempFile("backup-", ".rurea", react.cacheDir)
+                    try {
+                        val counts = runtime.exportBackup(JSONObject(task.style), sealed.outputStream().buffered(), task.password)
+                        requireNotNull(react.contentResolver.openOutputStream(uri, "wt")).use { out -> sealed.inputStream().use { it.copyTo(out) } }
+                        task.promise.resolve(counts.toString())
+                    } finally { sealed.delete() }
                 } else {
-                    val sealed = requireNotNull(react.contentResolver.openInputStream(uri)).use { input ->
-                        val out = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                        while (true) { val count = input.read(buffer); if (count < 0) break
-                            require(out.size() + count <= EncryptedConfiguration.MAX_BYTES) { "备份文件过大" }; out.write(buffer, 0, count) }
-                        out.toByteArray()
-                    }
-                    task.promise.resolve(runtime.restoreEncryptedConfiguration(sealed, task.password).toString())
+                    val counts = requireNotNull(react.contentResolver.openInputStream(uri)).buffered().use { runtime.restoreBackup(it, task.password) }
+                    task.promise.resolve(counts.toString())
                 }
-            } catch (e: Exception) { task.promise.reject("BACKUP_TRANSFER", e.message ?: "无法读取备份", e) }
+            } catch (e: Exception) {
+                val full = e is java.io.IOException && react.filesDir.usableSpace < 64L * 1024 * 1024
+                task.promise.reject("BACKUP_TRANSFER", if (full) "手机存储空间不足，请清理后再试" else e.message ?: "无法读取备份", e)
+            }
             finally { task.password.fill('\u0000') }
         }
         try { io.execute(work) } catch (e: Exception) { task.password.fill('\u0000'); task.promise.reject("BACKUP_CLOSED", e) }

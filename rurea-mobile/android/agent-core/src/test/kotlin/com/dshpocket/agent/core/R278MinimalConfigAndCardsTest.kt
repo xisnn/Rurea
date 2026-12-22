@@ -2,6 +2,7 @@ package com.dshpocket.agent.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -87,6 +88,67 @@ class R278MinimalConfigAndCardsTest {
         CloudModelClient(ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.deepseek.com/v1", "deepseek-reasoner", "k", thinkingEffort = ThinkingEffort.HIGH), tDs).complete(simpleRequest())
         assertEquals(ThinkingEffortPolicy.SupportMode.FIXED_ON, ThinkingEffortPolicy.inspect(ModelProtocol.OPENAI_COMPAT, "deepseek-reasoner").mode)
         assertFalse(Json.parseToJsonElement(tDs.lastPost.body).jsonObject.containsKey("reasoning_effort"))
+    }
+
+    private fun bodyFor(protocol: ModelProtocol, model: String, effort: ThinkingEffort, request: ModelRequest = simpleRequest()) =
+        CaptureTransport(HttpResponse(200, "{}")).let {
+            CloudModelClient(ModelConfig(protocol, ModelConfig.defaultBaseUrl(protocol).takeIf { protocol != ModelProtocol.OPENAI_COMPAT }
+                ?: "https://api.deepseek.com/v1", model, "k", thinkingEffort = effort), it).complete(request)
+            Json.parseToJsonElement(it.lastPost.body).jsonObject
+        }
+
+    @Test
+    fun `current Claude and DeepSeek models get their own thinking switches`() {
+        val claude = bodyFor(ModelProtocol.ANTHROPIC, "claude-sonnet-5-6", ThinkingEffort.HIGH)
+        assertEquals("""{"type":"adaptive"}""", claude["thinking"].toString())
+        assertEquals("""{"effort":"high"}""", claude["output_config"].toString())
+        // A budget and "disabled" are both errors on Claude 5.
+        assertFalse("thinking" in bodyFor(ModelProtocol.ANTHROPIC, "claude-opus-5-6", ThinkingEffort.OFF))
+        assertFalse("thinking" in bodyFor(ModelProtocol.ANTHROPIC, "claude-sonnet-5-6", ThinkingEffort.AUTO))
+        assertEquals("""{"type":"disabled"}""", bodyFor(ModelProtocol.ANTHROPIC, "claude-opus-4-7", ThinkingEffort.OFF)["thinking"].toString())
+        assertFalse("output_config" in bodyFor(ModelProtocol.ANTHROPIC, "claude-sonnet-4-20250514", ThinkingEffort.HIGH))
+
+        val direct = bodyFor(ModelProtocol.OPENAI_COMPAT, "deepseek-flash", ThinkingEffort.AUTO)
+        assertEquals("""{"type":"disabled"}""", direct["thinking"].toString())
+        assertFalse("reasoning_effort" in direct)
+        val deep = bodyFor(ModelProtocol.OPENAI_COMPAT, "deepseek-v4-pro", ThinkingEffort.HIGH)
+        assertEquals("""{"type":"enabled"}""", deep["thinking"].toString())
+        assertEquals("high", deep["reasoning_effort"]!!.jsonPrimitive.content)
+        assertFalse("thinking" in bodyFor(ModelProtocol.OPENAI_COMPAT, "deepseek-chat", ThinkingEffort.AUTO))
+
+        assertTrue(ThinkingEffortPolicy.usesGeminiThinkingLevel("gemini-4-neon"))
+        assertFalse(ThinkingEffortPolicy.usesGeminiThinkingLevel("models/gemini-2.5-flash"))
+    }
+
+    @Test
+    fun `a tool step goes back with what the provider needs to continue`() {
+        fun history(carry: ModelCarry?) = ModelRequest(listOf(
+            AgentMessage.User("hi"),
+            AgentMessage.Assistant(null, listOf(ToolCall("a", "x"), ToolCall("b", "y")), carry = carry),
+            AgentMessage.Tool("a", "x", "1"), AgentMessage.Tool("b", "y", "2"),
+        ), emptyList())
+
+        fun signatures(model: String, carry: ModelCarry?) = bodyFor(ModelProtocol.GEMINI, model, ThinkingEffort.AUTO, history(carry))["contents"]!!
+            .jsonArray[1].jsonObject["parts"]!!.jsonArray.map { it.jsonObject["thoughtSignature"]?.jsonPrimitive?.content }
+        assertEquals(listOf("sig", null), signatures("gemini-4-neon", ModelCarry(ModelProtocol.GEMINI, "sig")))
+        assertEquals(listOf("skip_thought_signature_validator", null), signatures("gemini-4-neon", null))
+        assertEquals(listOf("skip_thought_signature_validator", null), signatures("gemini-4-neon", ModelCarry(ModelProtocol.OPENAI_COMPAT, "words")))
+        assertEquals(listOf(null, null), signatures("gemini-2.5-flash", null))
+
+        fun thinking(model: String, carry: ModelCarry?) = bodyFor(ModelProtocol.OPENAI_COMPAT, model, ThinkingEffort.HIGH, history(carry))["messages"]!!
+            .jsonArray[1].jsonObject["reasoning_content"]?.jsonPrimitive?.content
+        assertEquals("words", thinking("deepseek-flash", ModelCarry(ModelProtocol.OPENAI_COMPAT, "words")))
+        assertEquals("", thinking("deepseek-flash", null))
+        assertEquals("words", thinking("glm-5.4", ModelCarry(ModelProtocol.OPENAI_COMPAT, "words")))
+        assertEquals(null, thinking("glm-5.4", null))
+        assertEquals(null, thinking("qwen3.7-plus", ModelCarry(ModelProtocol.OPENAI_COMPAT, "words")))
+
+        val gemini = CaptureTransport(HttpResponse(200, """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"x","args":{}},"thoughtSignature":"s1"},{"functionCall":{"name":"y","args":{}}}]}}]}"""))
+        val reply = CloudModelClient(ModelConfig(ModelProtocol.GEMINI, "https://generativelanguage.googleapis.com", "gemini-4-neon", "k"), gemini).complete(simpleRequest())
+        assertEquals(ModelCarry(ModelProtocol.GEMINI, "s1"), (reply as ModelReply.Calls).carry)
+        val deepSeek = CaptureTransport(HttpResponse(200, """{"choices":[{"message":{"reasoning_content":"why","tool_calls":[{"id":"a","function":{"name":"x","arguments":"{}"}}]}}]}"""))
+        val call = CloudModelClient(ModelConfig(ModelProtocol.OPENAI_COMPAT, "https://api.deepseek.com/v1", "deepseek-flash", "k"), deepSeek).complete(simpleRequest())
+        assertEquals(ModelCarry(ModelProtocol.OPENAI_COMPAT, "why"), (call as ModelReply.Calls).carry)
     }
 
     @Test

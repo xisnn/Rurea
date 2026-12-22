@@ -17,6 +17,11 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         const val BRIDGE_CALL_BYTES = 8 * 1024 * 1024
         const val MAX_MEDIA_BYTES = 16 * 1024 * 1024
         const val MEDIA_DIR_NAME = "miniapps-media"
+        const val HISTORY_DIR_NAME = "miniapps-history"
+        /** Older versions kept for each app. */
+        const val HISTORY_VERSIONS = 10
+        const val HISTORY_BYTES = 24L * 1024 * 1024
+        const val NOTE_CHARS = 80
         private const val MAX_JSON_DEPTH = 64
 
         private val identifier = Regex("[a-z][a-z0-9_-]{0,47}")
@@ -62,6 +67,9 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         private val optionalDefKeys = setOf("iconMediaId", "sourceSessionId", "sourceBuddyId", "permissions")
         private const val GRANTS_FILE_NAME = "mini-apps-grants.json"
         private const val MAX_GRANTS_BYTES = 1 * 1024 * 1024
+        private val historyFile = Regex("([1-9][0-9]{0,9})\\.json")
+        /** What an update can change and a restore brings back. The photo icon and the data stay as they are. */
+        private val versioned = listOf("name", "icon", "description", "html", "permissions")
         private fun sessionMeta(value: String, field: String): String {
             require(value.isNotBlank() && value.length <= 128 && value.none { it.isISOControl() }) { "字段无效：$field" }
             return value
@@ -144,6 +152,8 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     private val file = directory.resolve("mini-apps.json")
     private val grantsFile = directory.resolve(GRANTS_FILE_NAME)
     private val mediaRoot: Path = directory.resolve(MEDIA_DIR_NAME).normalize()
+    // One small file per version: mini-apps.json is rewritten on every data write and must stay light.
+    private val historyRoot: Path = directory.resolve(HISTORY_DIR_NAME).normalize()
     private var apps = if (Files.exists(file)) {
         val bytes = if (Files.size(file) <= TOTAL_BYTES) Files.readAllBytes(file) else null
         try {
@@ -241,11 +251,87 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         }
     }
 
+    private fun historyDir(appId: String): Path {
+        val dir = historyRoot.resolve(id(appId)).normalize()
+        check(dir.parent == historyRoot) { "非法历史目录" }
+        return dir
+    }
+
+    /** Newest first. A file for the current version is left over from an update that was not saved. */
+    private fun history(appId: String): List<Pair<Long, Path>> {
+        val dir = historyDir(appId)
+        if (!Files.isDirectory(dir)) return emptyList()
+        val current = positive(export(appId), "version")
+        return Files.list(dir).use { files ->
+            files.collect(java.util.stream.Collectors.toList()).mapNotNull { path ->
+                historyFile.matchEntire(path.fileName.toString())?.groupValues?.get(1)?.toLong()?.let { it to path }
+            }
+        }.filter { it.first < current }.sortedByDescending { it.first }
+    }
+
+    private fun readVersion(path: Path): JsonObject? = runCatching {
+        require(Files.size(path) <= PACKAGE_BYTES + 4_096L)
+        val saved = parse(Files.readAllBytes(path).decodeToString(throwOnInvalidSequence = true), PACKAGE_BYTES + 4_096).jsonObject
+        saved.also { definition(it.getValue("definition").jsonObject) }
+    }.getOrNull()
+
+    private fun keepVersion(previous: JsonObject, note: String?, restored: Long?) {
+        val appId = previous.getValue("id").jsonPrimitive.content
+        val dir = historyDir(appId)
+        val bytes = buildJsonObject {
+            put("definition", previous)
+            note?.map { if (it.isISOControl()) ' ' else it }?.joinToString("")?.trim()?.take(NOTE_CHARS)?.takeIf(String::isNotEmpty)?.let { put("note", it) }
+            restored?.let { put("restored", it) }
+        }.toString().toByteArray()
+        Files.createDirectories(dir)
+        StorageMigrator.atomicWriteBytes(dir.resolve("${positive(previous, "version")}.json"), bytes, ".version-", requireAtomicMove = true)
+        var total = bytes.size.toLong()
+        // The file just written is not in history() yet: the app is still on that version.
+        history(appId).forEachIndexed { index, (_, path) ->
+            total += Files.size(path)
+            if (index >= HISTORY_VERSIONS - 1 || total > HISTORY_BYTES) runCatching { Files.deleteIfExists(path) }
+        }
+    }
+
+    /** Older versions, newest first, without their code. [note] says what the change after that version did. */
+    @Synchronized fun versions(appId: String): JsonArray = JsonArray(history(id(appId)).mapNotNull { (version, path) ->
+        val saved = readVersion(path) ?: return@mapNotNull null
+        val def = saved.getValue("definition").jsonObject
+        buildJsonObject {
+            put("version", version); put("name", def.getValue("name")); put("updatedAt", def.getValue("updatedAt"))
+            put("chars", def.getValue("html").jsonPrimitive.content.length)
+            saved["note"]?.let { put("note", it) }
+        }
+    })
+
+    /** The definition fields that bring back [version]. Without one: a step back, and further back after each restore. */
+    @Synchronized fun versionFields(appId: String, version: Long? = null): Pair<Long, JsonObject> {
+        val saved = history(id(appId)).asSequence().mapNotNull { (number, path) -> readVersion(path)?.let { number to it } }.toList()
+        val before = if (version == null) (saved.firstOrNull()?.second?.get("restored") as? JsonPrimitive)?.longOrNull else null
+        val found = saved.firstOrNull { (number, _) -> if (version != null) number == version else before == null || number < before }
+            ?: throw IllegalArgumentException(if (version == null) "没有更早的版本可以恢复了" else "找不到第 $version 版，可能已经太旧被清掉了")
+        return found.first to fieldsOf(found.second.getValue("definition").jsonObject)
+    }
+    private fun fieldsOf(def: JsonObject) = buildJsonObject {
+        put("id", def.getValue("id"))
+        versioned.forEach { put(it, def[it] ?: JsonNull) }
+    }
+    /** The current fields with [changes] on top, ready for [define]. */
+    @Synchronized fun currentFields(appId: String, changes: Map<String, JsonElement> = emptyMap()) = JsonObject(fieldsOf(export(id(appId))) + changes)
+
+    /** Data and the photo icon stay. The version being replaced goes into the history, so this can be undone too. */
+    @Synchronized fun restoreVersion(appId: String, version: Long? = null): JsonObject {
+        val (number, fields) = versionFields(appId, version)
+        return define(fields, true, "恢复到第 $number 版", restored = number)
+    }
+
     @Synchronized fun snapshot() = apps.toString()
     @Synchronized fun restore(raw: String) {
         val validated = validateSnapshot(raw)
         persist(validated)
         leases.clear()
+        // Version numbers now follow the backup, so older local versions no longer line up.
+        deleteDirectoryRecursively(historyRoot)
         if (grants.isNotEmpty()) {
             grants.clear()
             persistGrants()
@@ -265,7 +351,9 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         val entry = it.jsonObject
         val def = entry.getValue("definition").jsonObject
         val appId = def.getValue("id").jsonPrimitive.content
-        summary(def, entry.getValue("data").jsonObject, grants[appId])
+        val older = history(appId).size
+        val row = summary(def, entry.getValue("data").jsonObject, grants[appId])
+        if (older > 0) JsonObject(row + ("olderVersions" to JsonPrimitive(older))) else row
     })
     @Synchronized fun export(appId: String) = row(appId).getValue("definition").jsonObject
     @Synchronized fun data(appId: String) = row(appId).getValue("data").jsonObject
@@ -322,10 +410,12 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         clearGrantLocked(appId)
         return save(definition(normalized), false)
     }
-    @Synchronized fun define(fields: JsonObject, update: Boolean): JsonObject {
+    /** [baseVersion] refuses the update when the app changed since the caller read it. */
+    @Synchronized fun define(fields: JsonObject, update: Boolean, note: String? = null, baseVersion: Long? = null, restored: Long? = null): JsonObject {
         require(fields.keys.containsAll(editable) && (editable + optionalDefKeys).containsAll(fields.keys))
         val appId = id(string(fields, "id", 48))
         val previous = if (update) export(appId) else null
+        check(baseVersion == null || previous != null && positive(previous, "version") == baseVersion) { "小工具刚刚被改过，请重新读取代码再改" }
         val oldDeclared = MiniAppDeclaredPermissions.fromDefinition(previous)
         val now = maxOf(clock(), previous?.let { positive(it, "updatedAt") } ?: 1L)
         val def = buildJsonObject {
@@ -356,6 +446,7 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
             put("version", 1L + (previous?.let { positive(it, "version") } ?: 0L))
         }
         val validated = definition(def)
+        if (previous != null && versioned.any { previous[it] != validated[it] }) keepVersion(previous, note, restored)
         if (update) {
             val newDeclared = MiniAppDeclaredPermissions.fromDefinition(validated)
             val existingGrant = grants[appId] ?: MiniAppPermissionGrant.EMPTY
@@ -392,6 +483,7 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
     private fun save(def: JsonObject, update: Boolean): JsonObject {
         val appId = def.getValue("id").jsonPrimitive.content
         require(update || !apps.containsKey(appId)) { "此 ID 已存在" }
+        if (!update) deleteDirectoryRecursively(historyDir(appId))
         val row = buildJsonObject { put("definition", def); put("data", if (update) data(appId) else emptyData()) }
         persist(JsonObject(apps + (appId to row))); leases.remove(appId)
         return summary(def, grants[appId])
@@ -403,6 +495,7 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         leases.remove(safeId)
         clearGrantLocked(safeId)
         deleteDirectoryRecursively(resolvedAppMediaDir(safeId))
+        deleteDirectoryRecursively(historyDir(safeId))
     }
     private fun setData(appId: String, data: JsonObject) {
         validateData(data)

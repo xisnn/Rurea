@@ -61,6 +61,9 @@ internal class VoiceCallController private constructor(private val app: Context)
 
     private val captions = ArrayDeque<String>()
     private val queue = ArrayDeque<String>()
+    private var feed = VoiceReplyFeed()
+    /** Between two sentences of one reply. The microphone session is kept, so nothing the user says is cut. */
+    private var gap = false
     private var batch = 0L
     private val now get() = SystemClock.elapsedRealtime() + offset
     val id get() = machine.generation
@@ -190,7 +193,7 @@ internal class VoiceCallController private constructor(private val app: Context)
             }
             machine.move(id, Listening); return
         }
-        spokenTurns++; run = result.getString("runId")
+        spokenTurns++; run = result.getString("runId"); feed = VoiceReplyFeed(); gap = false
     }
     private fun caption(line: String) {
         captions.addLast(line); if (captions.size > 32) captions.removeFirst()
@@ -204,31 +207,46 @@ internal class VoiceCallController private constructor(private val app: Context)
                 else -> ""
             }
             status = prompt.ifEmpty { "第 " + snap.optInt("step").coerceAtLeast(1) + " 步 · " + snap.optString("actionLabel") }
-            if (prompt.isNotEmpty() && prompt != attention) { caption(prompt); echo.remember(prompt, now); output?.speak(prompt) { echo.stopped(now) } }
+            // The reply starts to sound with its first finished sentence, while the rest is still being written.
+            val ready = feed.next(runtime.voiceDraft(task))
+            if (prompt.isNotEmpty() && prompt != attention) { caption(prompt); say(ready + prompt) } else say(ready)
             attention = prompt
             return
         }
         val answer = runtime.voiceAnswer(origin, task) ?: return
-        run = null; status = ""; attention = ""; idle.content(now); caption("Rurea · $answer"); speak(answer)
+        run = null; status = ""; attention = ""; idle.content(now); caption("Rurea · $answer")
+        say(feed.finish(answer))
+        // Everything was spoken before the run ended, or there is nothing to say.
+        if (machine.state == Thinking) endPlayback()
     }
-    private fun speak(text: String) {
+    /** Adds sentences to what is being spoken, or starts speaking. */
+    private fun say(lines: List<String>) {
+        if (lines.isEmpty()) return
+        if (machine.state == Speaking) { queue.addAll(lines); return }
         if (!machine.move(id, Speaking)) return
-        stopListening()
-        queue.clear(); queue.addAll(VoiceSentenceSplitter.split(text)); playNext(++batch); listen()
+        if (gap) gap = false else stopListening()
+        queue.clear(); queue.addAll(lines); playNext(++batch); listen()
     }
     private fun playNext(token: Long) {
         if (batch != token || machine.state != Speaking) return
         val line = queue.removeFirstOrNull()
-        if (line == null) { endPlayback(); return }
+        if (line == null) { if (run == null) endPlayback() else awaitMore(); return }
         playbackText = line; spokenLine = if (realtime == null) line else ""
         echo.remember(line, now)
         output?.speak(line) { ok -> if (batch == token) {
             if (mic.localOnly && realtime == null) fixture?.trace("local.playback", "completed=" + ok)
-            if (ok) playNext(token) else { endPlayback(); status = "本句已保留在字幕中，可以继续说话。" }
+            // While the model is still writing, a sentence that failed must not open the microphone for a new task.
+            if (ok || run != null) playNext(token) else { endPlayback(); status = "本句已保留在字幕中，可以继续说话。" }
         } }
+    }
+    /** The voice caught up with the model. Listening goes on, so the user can still interrupt. */
+    private fun awaitMore() {
+        if (!machine.move(id, Thinking)) return
+        gap = true; batch++; echo.stopped(now); playbackText = ""; spokenLine = ""
     }
     private fun endPlayback() {
         if (!machine.move(id, Listening)) return
+        gap = false
         stopListening()
         batch++; queue.clear(); output?.stop(); echo.stopped(now); playbackText = ""; spokenLine = ""
         nextListen = now + if (realtime == null) 1800 else 0
@@ -260,7 +278,7 @@ internal class VoiceCallController private constructor(private val app: Context)
                 run?.let(::updateBrain)
                 when (idle.check(now)) {
                     VoiceCallIdlePolicy.Decision.End -> finish()
-                    VoiceCallIdlePolicy.Decision.Remind -> { val reminder = "还在吗？半分钟后会结束通话。"; caption(reminder); if (machine.state == Listening) speak(reminder) }
+                    VoiceCallIdlePolicy.Decision.Remind -> { val reminder = "还在吗？半分钟后会结束通话。"; caption(reminder); if (machine.state == Listening) say(listOf(reminder)) }
                     VoiceCallIdlePolicy.Decision.Wait -> Unit
                 }
                 if (now >= nextListen) listen()

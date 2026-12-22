@@ -460,4 +460,73 @@ class AgentThreadStoreTest {
         assertEquals(newer, future.head().readText())
         assertNull(open(future, writable = false).answerIn("later", "none"))
     }
+
+    private fun AgentThreadStore.backup() = buildList { exportChats { add(JSONObject(it.toString())) } }
+
+    @Test fun `a backup carries every chat to another phone, archive and partner tasks included`() {
+        val dir = directory()
+        seedInlineArchive(dir)
+        dir.head().writeText(dir.head().readText().replace("buddy-b 第", "小溪 第").replace("buddy-b", PARTNER))
+        val old = open(dir)
+        old.createSession("后台任务", buddyId = PARTNER, parentId = PARTNER, id = "task-7")
+        old.setPreferredProfile("s-a", "profile-old")
+        val chats = old.backup()
+        // Restoring checks privacy afresh, as a new key does: a private task receipt is reduced to its notice.
+        fun saved(store: AgentThreadStore, id: String) = history(store, id, "$id-0").also { assertEquals(98, it.size) }
+            .onEach { if (it.has("childId")) it.put("text", "") }.map(::canonical)
+        val expected = listOf("s-a", PARTNER).associateWith { id -> saved(old, id) }
+
+        val index = MemoryIndex()
+        val phone = directory()
+        val store = open(phone, index)
+        store.append("user", "新手机上的第一句")
+        store.checkChats(chats)
+        assertFalse(store.hasSession("s-a"))
+        store.importChats(chats) { it == "profile-new" }
+        val again = open(phone, index)
+        for ((id, rows) in expected) assertEquals(rows, saved(again, id))
+        assertEquals(PARTNER, again.parentOf("task-7"))
+        assertNull("a model that is not set up here must not stay selected", again.preferredProfileId("s-a"))
+        assertEquals("新手机上的第一句", again.list().single().text)
+        assertTrue(index.search("第 3 段记录", PARTNER).isNotEmpty())
+
+        val before = again.backup().map(::canonical)
+        again.importChats(chats) { false }
+        assertEquals("restoring twice adds nothing", before, again.backup().map(::canonical))
+    }
+
+    @Test fun `restoring onto a phone that went on chatting keeps the messages of both sides`() {
+        val dir = directory()
+        seedInlineArchive(dir)
+        val old = open(dir)
+        val chats = old.backup().filter { it.getString("id") == "s-a" }
+        // The same chat went on elsewhere: later messages here, earlier ones removed there.
+        val other = directory()
+        other.head().writeText(JSONObject().put("version", 2).put("activeSessionId", "s-a").put("sessions", JSONArray().put(
+            JSONObject().put("id", "s-a").put("title", "本机").put("compactedSummary", "本机摘要").put("messages",
+                JSONArray(listOf(90, 200, 201).map { row("s-a", it) })))).toString())
+        val store = open(other)
+        store.importChats(chats) { false }
+        val rows = history(open(other), "s-a", "s-a-0")
+        assertEquals((0 until 98).toList() + listOf(200, 201), rows.map { it.getString("anchor").removePrefix("s-a-").toInt() })
+        val merged = open(other).backup().single { it.getString("id") == "s-a" }
+        assertEquals("the live list starts after everything a summary covers", "s-a-60", merged.getJSONArray("messages").getJSONObject(0).getString("anchor"))
+        assertTrue(merged.getString("compactedSummary").isNotBlank())
+    }
+
+    @Test fun `restored messages are checked against the secrets of this phone`() {
+        val dir = directory()
+        val old = open(dir)
+        old.append("user", "口令是 hunter2-secret")
+        old.append("assistant", "记住了")
+        val chats = old.backup()
+        secrets = listOf("hunter2-secret")
+        val index = MemoryIndex()
+        open(directory(), index).importChats(chats) { false }
+        assertTrue(index.search("hunter2-secret", "").isEmpty())
+        val clash = chats.map { JSONObject(it.toString()).put("buddyId", "../evil") }
+        assertThrows(IllegalArgumentException::class.java) { open(directory()).importChats(clash) { false } }
+    }
+
+    private companion object { const val PARTNER = "buddy-0b3c1a52-7f3e-4d8a-9c55-1f2e3d4c5b6a" }
 }

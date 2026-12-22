@@ -732,6 +732,7 @@ class AgentModule(internal val react: ReactApplicationContext) : ReactContextBas
     @ReactMethod fun setMiniAppPermissions(id: String, grantJson: String, promise: Promise) = miniApps.setMiniAppPermissions(id, grantJson, promise)
     @ReactMethod fun resolveMiniAppPermissionRequest(requestId: String, decisionJson: String, promise: Promise) = miniApps.resolveMiniAppPermissionRequest(requestId, decisionJson, promise)
     @ReactMethod fun manageMiniApp(op: String, id: String, promise: Promise) = miniApps.manageMiniApp(op, id, promise)
+    @ReactMethod fun restoreMiniAppVersion(id: String, version: Double, promise: Promise) = miniApps.restoreMiniAppVersion(id, version, promise)
 }
 
 class AgentPackage : ReactPackage {

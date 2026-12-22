@@ -115,6 +115,13 @@ class AgentSettingsStore private constructor(context: Context) {
         }
         return systemAssistantCustomPackage()
     }
+
+    /** 从备份恢复；缺少的字段保持本机现值。上面的设置方法返回的是新状态，没存上会自己抛错。 */
+    internal fun restoreSystemAssistant(saved: JSONObject) {
+        setSystemAssistantEnabled(saved.optBoolean("enabled", systemAssistantEnabled()))
+        setSystemAssistantForegroundFallback(saved.optBoolean("foregroundFallback", systemAssistantForegroundFallback()))
+        setSystemAssistantCustomPackage(saved.optString("customPackage", systemAssistantCustomPackage()))
+    }
     fun backgroundAutoMuteEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_MUTE, true)
     fun setBackgroundAutoMuteEnabled(value: Boolean) = prefs.edit().putBoolean(KEY_AUTO_MUTE, value).commit()
     fun overlayDataConsent() = prefs.getBoolean("overlayDataConsent", false)

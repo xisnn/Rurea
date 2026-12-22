@@ -598,6 +598,21 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
     });
   }
 
+  if (/http-402|insufficient[_\s-]*balance|payment required|余额不足|欠费/i.test(combined)) {
+    const goalPlan = buildGoalActions(goal, hasSideEffects, false);
+    return finalize({
+      category: 'model_auth',
+      tone: 'warning',
+      title: '模型账户余额不足（402）',
+      hint: 'API Key 是对的，但服务商账户里没有余额了。到服务商官网充值后，回来重试就行。',
+      sideEffectWarning: goalPlan.sideEffectWarning,
+      actions: [
+        { id: 'open_settings', label: '检查模型设置', emphasis: 'primary' },
+        ...goalPlan.actions,
+      ],
+    });
+  }
+
   // 9. Rate limit / quota exhaustion (429)
   if (/http-429|rate[_\s-]*limit|too many requests|insufficient_quota|\bquota\b/i.test(combined)) {
     const goalPlan = buildGoalActions(goal, hasSideEffects, true);

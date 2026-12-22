@@ -40,7 +40,7 @@ export function buildMiniAppCreateDraft(idea: string): string {
 
 export function buildMiniAppEditDraft(app: { id: string; name: string }): string {
   const name = app.name.trim() || app.id;
-  return `请修改小工具「${name}」（miniappId: ${app.id}），调用 miniapp_update 原地热更新，并完整保留原有本地 KV 与 records 数据。\n我想调整：`;
+  return `请修改小工具「${name}」（miniappId: ${app.id}）：先用 miniapp_read_source 看现有代码，再用 miniapp_patch 只改需要改的地方，其余功能、样式和已有数据都保持不变。\n我想调整：`;
 }
 
 export function formatMiniAppBadge(app: { recordCount?: number; kvCount?: number }): string {
@@ -49,6 +49,21 @@ export function formatMiniAppBadge(app: { recordCount?: number; kvCount?: number
   if (records > 0) return `${records} 条记录`;
   if (kv > 0) return `${kv} 项数据`;
   return '离线就绪';
+}
+
+/** One row of the version list: which version it is, when it was made and what was changed after it. */
+export function formatMiniAppVersion(item: { version: number; updatedAt: number; note?: string }): {
+  title: string;
+  detail: string;
+} {
+  const d = new Date(item.updatedAt);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const time = `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const note = item.note?.trim();
+  return {
+    title: `第 ${item.version} 版 · ${time}`,
+    detail: note ? `之后的改动：${note}` : '之后又改过一次',
+  };
 }
 
 export function chunkMiniAppPairs<T>(items: readonly T[]): Array<[T, T | null]> {

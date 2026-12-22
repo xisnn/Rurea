@@ -59,6 +59,14 @@ internal class AgentModuleMiniApps(host: AgentModule) : AgentModulePart(host) {
         } catch (e: Exception) { fail(promise, e) }
     }
 
+    fun restoreMiniAppVersion(id: String, version: Double, promise: Promise) = packageExecutor.execute {
+        try {
+            // A permission question from the page being replaced must not be answered for the restored one.
+            MiniAppPermissionBroker.cancelForApp(id)
+            promise.resolve(AgentRuntime.get(react).miniApps.restoreVersion(id, version.toLong()).toString())
+        } catch (e: Exception) { fail(promise, e) }
+    }
+
     fun manageMiniApp(op: String, id: String, promise: Promise) = packageExecutor.execute {
         try {
             val runtime = AgentRuntime.get(react)
@@ -66,6 +74,7 @@ internal class AgentModuleMiniApps(host: AgentModule) : AgentModulePart(host) {
             val result = when (op) {
                 "list" -> MiniAppShortcuts.enrichListWithIconUris(store, store.list().toString())
                 "data" -> store.data(id).toString()
+                "versions" -> store.versions(id).toString()
                 "getPermissions" -> store.permissionsInfo(id).toString()
                 "clear" -> { store.clear(id); "true" }
                 "delete" -> {

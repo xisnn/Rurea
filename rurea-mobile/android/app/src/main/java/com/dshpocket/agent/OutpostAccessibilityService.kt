@@ -339,6 +339,7 @@ class OutpostAccessibilityService : AccessibilityService() {
                 }
             }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) capsule?.onContentChanged(event.windowId)
+            if (event.packageName?.toString() != packageName) PhoneScreenEvents.moved(newPage = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
             PhoneScreenEvents.signal()
             TeachRureaSession.record(this, event)
         }
@@ -1464,9 +1465,10 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (displayId > Display.DEFAULT_DISPLAY) PhoneBridge.markBackgroundAction(this)
         // R16.1: Back/Home may leave a sensitive page even when no fresh
         // snapshot was published (the sensitive screen is never shown).
-        if (!escape && isStaleScreen(displayId)) return "STALE_SCREEN"
-        if (cancelRequested) return "CANCELLED"
         val normalized = key.lowercase()
+        // Home and recents leave the page whatever it shows, so a page that is still moving does not matter.
+        if (!escape && normalized == "back" && isStaleScreen(displayId)) return "STALE_SCREEN"
+        if (cancelRequested) return "CANCELLED"
         if (normalized !in setOf("back", "home", "recents")) return "INVALID_KEY"
         // P6-next candidate 2: home/recents are display-targeted on the virtual
         // display (Shizuku `input -d <id> keyevent 3/187`); never the main screen.

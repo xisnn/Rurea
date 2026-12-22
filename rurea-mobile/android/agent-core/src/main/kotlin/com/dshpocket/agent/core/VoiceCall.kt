@@ -24,7 +24,8 @@ class VoiceCallMachine {
             VoiceCallState.Connecting -> next == VoiceCallState.Listening
             VoiceCallState.Listening -> next == VoiceCallState.Thinking || next == VoiceCallState.Speaking
             VoiceCallState.Thinking -> next == VoiceCallState.Speaking || next == VoiceCallState.Listening
-            VoiceCallState.Speaking -> next == VoiceCallState.Listening
+            // The reply is still being written and the next sentence is not complete yet.
+            VoiceCallState.Speaking -> next == VoiceCallState.Listening || next == VoiceCallState.Thinking
         }
         if (!allowed && next != VoiceCallState.Ended && next != VoiceCallState.Error) return false
         state = next
@@ -33,17 +34,24 @@ class VoiceCallMachine {
 }
 
 object VoiceSentenceSplitter {
-    fun split(text: String): List<String> = buildList {
+    fun split(text: String): List<String> = sentences(text, finished = true)
+
+    /** The sentences that more text can no longer change. */
+    fun complete(text: String): List<String> = sentences(text, finished = false)
+
+    private fun sentences(text: String, finished: Boolean): List<String> = buildList {
         val buffer = StringBuilder()
-        for (ch in text) {
+        for ((i, ch) in text.withIndex()) {
             buffer.append(ch)
-            if (ch in "。！？；.!?;\n" || buffer.length >= 1000 && !ch.isHighSurrogate()) {
-                buffer.toString().trim().takeIf(String::isNotEmpty)?.let(::add)
-                buffer.clear()
-            }
+            // The dot in "3.5", "1. " or "rurea.app" ends nothing. As the last character it is undecided.
+            val end = if (ch == '.') i + 1 < text.length && !text[i + 1].isLetterOrDigit() && text.getOrNull(i - 1)?.isDigit() != true
+                else ch in "。！？；!?;\n"
+            if (end || buffer.length >= 1000 && !ch.isHighSurrogate()) { spoken(buffer)?.let(::add); buffer.clear() }
         }
-        buffer.toString().trim().takeIf(String::isNotEmpty)?.let(::add)
+        if (finished) spoken(buffer)?.let(::add)
     }
+    /** Punctuation left on its own has no sound. */
+    private fun spoken(part: CharSequence) = part.trim().toString().takeIf { it.any(Char::isLetterOrDigit) }
 }
 
 class VoiceCallEchoGuard {

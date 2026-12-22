@@ -140,7 +140,8 @@ class QuickPassStore(
     }
 
     private fun loadConfig(): QuickPassConfig = runCatching {
-        val value = read(CONFIG_KEY)?.let(::parseObject) ?: return@runCatching QuickPassConfig(excludedPackages = permanent)
+        // On during tasks until the user decides otherwise; settings that cannot be read stay off.
+        val value = read(CONFIG_KEY)?.let(::parseObject) ?: return@runCatching QuickPassConfig(enabled = true, excludedPackages = permanent)
         val disabled = value.array("disabledTemplates").map { it.strictString() }.toSet()
         require(disabled.all { id -> QuickPassRule.templates.any { it.id == id } })
         val exclusions = value.array("excludedPackages").map { it.strictString() }.toSet()
