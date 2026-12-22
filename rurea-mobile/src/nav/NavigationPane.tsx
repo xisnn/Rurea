@@ -40,6 +40,12 @@ export interface NavigationPaneProps {
   width: number;
   offset?: Animated.Value;
   coverOffset?: Animated.Value;
+  /**
+   * Animate on the UI thread. Must not change while the pane is mounted: the two modes render
+   * different component types, so switching would remount the page. Offsets come and go as the
+   * page moves through the stack, so they must not decide the mode.
+   */
+  uiThread?: boolean;
   uiOffset?: UiMotionScalar;
   uiCoverOffset?: UiMotionScalar;
   layoutStyle?: StyleProp<ViewStyle>;
@@ -102,6 +108,7 @@ function NavigationPaneInner({
   width,
   offset,
   coverOffset,
+  uiThread = false,
   uiOffset,
   uiCoverOffset,
   layoutStyle,
@@ -120,7 +127,15 @@ function NavigationPaneInner({
     return current.active && current.parentAcceptsInput() && (current.acceptsInput?.() ?? true);
   }, []);
 
-  if (REANIMATED && (uiOffset || uiCoverOffset)) {
+  const translateX = useMemo(() => {
+    const safeWidth = Math.max(width, 1);
+    if (coverOffset) {
+      return coverOffset.interpolate({ inputRange: [0, 1], outputRange: [-Math.min(safeWidth * 0.08, 24), 0], extrapolate: 'clamp' });
+    }
+    return offset ? offset.interpolate({ inputRange: [0, 1], outputRange: [0, safeWidth] }) : 0;
+  }, [coverOffset, offset, width]);
+
+  if (REANIMATED && uiThread) {
     return (
       <UiThreadNavigationPane
         active={active}
@@ -137,13 +152,6 @@ function NavigationPaneInner({
     );
   }
 
-  const translateX = useMemo(() => {
-    const safeWidth = Math.max(width, 1);
-    if (coverOffset) {
-      return coverOffset.interpolate({ inputRange: [0, 1], outputRange: [-Math.min(safeWidth * 0.08, 24), 0], extrapolate: 'clamp' });
-    }
-    return offset ? offset.interpolate({ inputRange: [0, 1], outputRange: [0, safeWidth] }) : 0;
-  }, [coverOffset, offset, width]);
   return (
     <Animated.View
       style={[StyleSheet.absoluteFillObject, { backgroundColor: tv.colors.bg, transform: [{ translateX }] }, layoutStyle]}

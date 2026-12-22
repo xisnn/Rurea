@@ -553,6 +553,9 @@ function UiThreadSheetPanel({
 export function SheetPanel({ style, onLayout, children, ...props }: ViewProps) {
   const drag = React.useContext(SheetDragContext);
   const reduced = useMotionPreference();
+  const panelStyle = usePanelStyle();
+  const scrollOffset = useRef<number | null>(null);
+  const { panHandlers, onMeasureLayout } = useSheetDragGesture(scrollOffset, true);
   if (UI_THREAD_MODAL && drag?.uiProgress && drag.uiDragY && drag.uiScrimFactor) {
     return (
       <UiThreadSheetPanel style={style} onLayout={onLayout} drag={drag} reduced={reduced} {...props}>
@@ -560,9 +563,6 @@ export function SheetPanel({ style, onLayout, children, ...props }: ViewProps) {
       </UiThreadSheetPanel>
     );
   }
-  const panelStyle = usePanelStyle();
-  const scrollOffset = useRef<number | null>(null);
-  const { panHandlers, onMeasureLayout } = useSheetDragGesture(scrollOffset, true);
   return (
     <Animated.View
       {...props}
@@ -621,10 +621,11 @@ function UiThreadDialogPanel({ style, drag, reduced, ...props }: ViewProps & { d
 export function DialogPanel({ style, ...props }: ViewProps) {
   const drag = React.useContext(SheetDragContext);
   const reduced = useMotionPreference();
+  const panelStyle = usePanelStyle(true);
   if (UI_THREAD_MODAL && drag?.uiProgress) {
     return <UiThreadDialogPanel style={style} drag={drag} reduced={reduced} {...props} />;
   }
-  return <Animated.View {...props} style={[style, usePanelStyle(true)]} />;
+  return <Animated.View {...props} style={[style, panelStyle]} />;
 }
 
 function UiThreadSheetScrollPanel({
@@ -822,6 +823,9 @@ export function SheetScrollPanel({
 }: ScrollViewProps) {
   const drag = React.useContext(SheetDragContext);
   const reduced = useMotionPreference();
+  const scrollOffsetRef = useRef<number | null>(0);
+  const panelStyle = usePanelStyle();
+  const { panHandlers, onMeasureLayout } = useSheetDragGesture(scrollOffsetRef, false);
   if (UI_THREAD_MODAL && drag?.uiProgress && drag.uiDragY && drag.uiScrimFactor) {
     return (
       <UiThreadSheetScrollPanel
@@ -835,9 +839,6 @@ export function SheetScrollPanel({
       />
     );
   }
-  const scrollOffsetRef = useRef<number | null>(0);
-  const panelStyle = usePanelStyle();
-  const { panHandlers, onMeasureLayout } = useSheetDragGesture(scrollOffsetRef, false);
   return (
     <Animated.ScrollView
       {...props}

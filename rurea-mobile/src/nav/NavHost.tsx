@@ -743,6 +743,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
             testID={columns && visible ? (isMaster ? 'navigation-master' : 'navigation-detail') : undefined}
             offset={isTop ? entry.offset : undefined}
             coverOffset={isImmediateUnderlay && !reduceMotion ? topEntry.offset : undefined}
+            uiThread={UI_THREAD_NAV}
             uiOffset={isTop ? entry.uiOffset : undefined}
             uiCoverOffset={isImmediateUnderlay && !reduceMotion ? topEntry.uiOffset : undefined}
           >

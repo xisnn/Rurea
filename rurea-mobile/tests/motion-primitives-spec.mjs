@@ -80,7 +80,8 @@ test('all scrolling SheetPanel callers register their offset with the shared han
 });
 
 function fixture({ uiThread = false } = {}) {
-  const slots = [], pending = [], animations = [];
+  const slotsOf = new Map(), pending = [], animations = [];
+  let slots = [];
   let cursor = 0, unmounted = false;
   const env = { reduced: false, listener: null, removed: false, initial: null, acceptsNavigationInput: true };
   const equal = (a,b) => a && b && a.length===b.length && a.every((v,i)=>Object.is(v,b[i]));
@@ -138,7 +139,7 @@ function fixture({ uiThread = false } = {}) {
     }});
     return exports;
   }
-  return {env,ui,native,animations,load,render(Component,props){cursor=0;const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const slot of slots)slot?.cleanup?.();}};
+  return {env,ui,native,animations,load,render(Component,props){cursor=0;if(!slotsOf.has(Component))slotsOf.set(Component,[]);slots=slotsOf.get(Component);const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const own of slotsOf.values())for(const slot of own)slot?.cleanup?.();}};
 }
 
 test('handle zone claims the sheet at any content offset while content still yields', () => {
@@ -448,7 +449,7 @@ function uiSheet(exportName, { reduced = false } = {}) {
     closed: 0, requestClose() { drag.closed += 1; },
   };
   mod.dragContext.value = drag;
-  // SheetPanel 自身不占 hook 槽位，直接渲染它返回的 UI 线程面板。
+  // 先渲染 SheetPanel，再渲染它返回的 UI 线程面板；两个组件各有自己的 hook 槽位。
   const outer = f.render(mod[exportName], {});
   const detector = f.render(outer.type, { ...outer.props, children: outer.children });
   detector.children[0].props.onLayout({ nativeEvent: { layout: { height: 400, width: 400, y: 0 } } });

@@ -152,6 +152,7 @@ function fixture({ uiThread = false } = {}) {
           current.renderUpdate = false;
           owner = current;
           try { this.tree = component(props); } finally { current.rendering = false; owner = null; }
+          assert.equal(current.cursor, current.hookCount ??= current.cursor, 'a component must call the same hooks on every render');
         } while (current.renderUpdate);
         current.effects.forEach((effect) => effect());
         return this.tree;
@@ -615,6 +616,21 @@ test('UI thread: push and pop transitions survive the re-renders they trigger', 
   finishMotion();
   assert.deepEqual(names(h), ['Home']);
   h.unmount();
+});
+
+test('UI thread: a page keeps its mounted content while it sinks and resurfaces in a deep stack', () => {
+  const { f, h, settle, finishMotion, push } = uiHost();
+  const home = f.mount(h.panes[0].type, h.panes[0].props);
+  const type = home.render().type;
+  const check = (where) => assert.equal(home.render(h.panes[0].props).type, type, where);
+  push('Settings'); check('directly below the top page');
+  push('About'); check('two levels down');
+  push('Licenses'); check('three levels down');
+  f.env.reduced = true; settle(); check('animations turned off');
+  f.env.reduced = false; settle(); check('animations turned on again');
+  for (let depth = 3; depth > 0; depth -= 1) { h.nav.pop(); settle(); finishMotion(); check(`back at depth ${depth}`); }
+  assert.deepEqual(names(h), ['Home']);
+  home.unmount(); h.unmount();
 });
 
 test('UI thread: edge drag follows the finger to the end, then dismisses or springs back', () => {
