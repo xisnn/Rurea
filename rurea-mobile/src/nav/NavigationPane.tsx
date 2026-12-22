@@ -1,6 +1,6 @@
-import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { decelerate, MOTION } from '../design/motion';
+import { decelerate, MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 
 export interface UiMotionScalar {
@@ -30,8 +30,33 @@ export function useNavigationInput() {
   return useContext(NavigationInput);
 }
 
-export function navigationTiming(offset: Animated.Value, toValue: number, duration: number = MOTION.navigation) {
-  return Animated.timing(offset, { toValue, duration, easing: decelerate, useNativeDriver: true });
+/**
+ * Creating the views of a new page takes the UI thread 20-40 ms. An animation already running then
+ * loses its first and fastest frames, so a page that slides in starts to move once it is drawn.
+ */
+export const ENTER_DELAY_MS = 16;
+
+export function navigationTiming(offset: Animated.Value, toValue: number, duration: number = MOTION.navigation, delay = 0) {
+  return Animated.timing(offset, { toValue, duration, delay, easing: decelerate, useNativeDriver: true });
+}
+
+/**
+ * The part of a long page below its first screen. It is rendered once the page has slid in, so that
+ * it does not hold back the start of the slide. Without animations it is there from the start.
+ */
+export function AfterEnter({ immediately = false, children }: { immediately?: boolean; children: React.ReactNode }) {
+  const reduced = useMotionPreference();
+  const [entered, setEntered] = useState(false);
+  const shown = entered || immediately || reduced;
+  useEffect(() => {
+    if (shown) {
+      setEntered(true);
+      return;
+    }
+    const timer = setTimeout(() => setEntered(true), ENTER_DELAY_MS + MOTION.navigation + 120);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  return shown ? <>{children}</> : null;
 }
 
 export interface NavigationPaneProps {

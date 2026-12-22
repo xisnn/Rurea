@@ -72,6 +72,7 @@ export function createUiThreadMock(useRef) {
       useAnimatedStyle: (worklet) => ({ get current() { return worklet(); } }),
       withTiming: animation('timing'),
       withSpring: animation('spring'),
+      withDelay: (delay, next) => Object.assign(next, { delay }),
       cancelAnimation: (shared) => { shared.value = shared.value; },
       runOnJS: (fn) => (...args) => { jsQueue.push(() => fn(...args)); },
       Easing: easing,

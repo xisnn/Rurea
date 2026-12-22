@@ -27,7 +27,7 @@ import React, {
   useState,
 } from 'react';
 import { MOTION, useMotionPreference } from '../design/motion';
-import { NavigationPane, navigationTiming, type UiMotionScalar } from './NavigationPane';
+import { ENTER_DELAY_MS, NavigationPane, navigationTiming, type UiMotionScalar } from './NavigationPane';
 import { useTheme } from '../design/theme';
 import { navigationColumns } from '../core/adaptiveNavigation';
 import {
@@ -313,7 +313,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
     updateMoving(false);
   }, [uiDragState, updateEntries, updateMoving]);
 
-  const play = useCallback((entry: NavEntry, destination: 0 | 1, done: () => void, duration?: number) => {
+  const play = useCallback((entry: NavEntry, destination: 0 | 1, done: () => void, duration?: number, delay = 0) => {
     const token = ++motionToken.current;
     stopEntryMotion(entry);
     updateMoving(true);
@@ -328,7 +328,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
       const schedule = WORKLETS?.scheduleOnRN;
       const runOnJS = REANIMATED!.runOnJS;
       const easing = REANIMATED!.Easing.bezier(0.2, 0, 0, 1);
-      entry.uiOffset.value = REANIMATED!.withTiming(
+      const motion = REANIMATED!.withTiming(
         destination,
         { duration: dur, easing },
         (finished?: boolean) => {
@@ -339,10 +339,11 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
             runOnJS(finishIfCurrent)(finished);
           }
         },
-      ) as unknown as number;
+      );
+      entry.uiOffset.value = (delay > 0 ? REANIMATED!.withDelay(delay, motion) : motion) as unknown as number;
       return;
     }
-    navigationTiming(entry.offset, destination, duration).start(({ finished }) => {
+    navigationTiming(entry.offset, destination, duration, delay).start(({ finished }) => {
       if (finished && token === motionToken.current) done();
     });
   }, [updateMoving]);
@@ -351,7 +352,7 @@ export function NavHost({ initial, render, rootIsList = false, header }: NavHost
     const top = entries[entries.length - 1];
     if (pendingEnter.current !== top.key) return;
     pendingEnter.current = null;
-    play(top, 0, () => updateMoving(false));
+    play(top, 0, () => updateMoving(false), undefined, ENTER_DELAY_MS);
   }, [entries, play, updateMoving]);
 
   const push = useCallback((name: string, params?: Record<string, unknown>) => {

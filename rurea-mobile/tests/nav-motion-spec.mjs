@@ -11,7 +11,7 @@ import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 // between an interrupted pop, a new push and unmount are covered.
 const require = createRequire(import.meta.url);
 function fixture({ uiThread = false } = {}) {
-  const env = { reduced: false, width: 400, height: 800, fontScale: 1, keyboard: {}, animations: [], back: null };
+  const env = { reduced: false, width: 400, height: 800, fontScale: 1, keyboard: {}, animations: [], timers: [], back: null };
   let owner;
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const react = {
@@ -129,6 +129,7 @@ function fixture({ uiThread = false } = {}) {
     });
     const exports = {};
     vm.runInNewContext(outputText, {
+      setTimeout: (fn, ms) => env.timers.push({ fn, ms }), clearTimeout: () => {},
       exports,
       require: (id) => {
         if (id === '../core/gesturePhysics') return load('../src/core/gesturePhysics.ts');
@@ -468,6 +469,82 @@ test('settings pages share one first-frame offset for the whole page and reverse
   assert.equal(find(panes('home'), 'home').props.active, true);
   assert.equal(find(panes('home'), 'phone'), undefined);
   view.unmount();
+});
+
+test('moving between settings pages renders only the page that is new', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const rendered = [];
+  const children = id => { rendered.push(id); return { body: id }; };
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children });
+  const body = (tree, id) => Array.from(tree.props.children).filter(Boolean)
+    .find(element => element.props.testID === 'settings-page-' + id)?.props.children;
+  const at = (page, next = children) => view.render({ page, active: true, children: next });
+  const home = body(at('home'), 'home');
+  const entered = at('phone');
+  assert.equal(body(entered, 'home'), home);
+  const phone = body(entered, 'phone');
+  f.env.animations.at(-1).finish();
+  assert.equal(body(at('phone'), 'phone'), phone, 'settling must not render the page again');
+  assert.equal(body(at('home'), 'home'), home);
+  f.env.animations.at(-1).finish(); at('home');
+  assert.deepEqual(rendered, ['home', 'phone']);
+  assert.notEqual(body(at('home', id => ({ body: id })), 'home'), home, 'changed contents must be shown');
+  view.unmount();
+});
+
+test('settings pages below the current one stay drawn, each on its own layer', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children: id => id });
+  const layers = page => Object.fromEntries(Array.from(view.render({ page, active: true, children: id => id }).props.children)
+    .filter(Boolean).map(pane => { assert.notEqual(pane.props.layoutStyle.display, 'none'); return [pane.props.children, pane.props.layoutStyle.zIndex]; }));
+  const settle = page => { layers(page); f.env.animations.at(-1).finish(); return layers(page); };
+  layers('home');
+  const moving = layers('advanced');
+  assert.deepEqual(settle('advanced'), moving, 'settling must not move views to another layer');
+  assert.deepEqual(settle('packs'), { home: 0, advanced: 1, packs: 2 });
+  const jump = layers('about');
+  assert.ok(jump.about > jump.packs, 'a page opened from a deeper one slides in above it');
+  assert.deepEqual(settle('about'), { home: 0, about: 1 });
+  view.unmount();
+});
+
+test('the lower part of a long page waits for the slide, except in the guide and without animations', () => {
+  const f = fixture();
+  const { AfterEnter } = f.load('../src/nav/NavigationPane.tsx');
+  const show = (view, props = {}) => view.render({ children: 'rest', ...props })?.props?.children ?? null;
+  const page = f.mount(AfterEnter, { children: 'rest' });
+  assert.equal(show(page), null);
+  assert.ok(f.env.timers.at(-1).ms > 220);
+  f.env.timers.at(-1).fn();
+  assert.equal(show(page), 'rest');
+  page.unmount();
+  const guide = f.mount(AfterEnter, { immediately: true, children: 'rest' });
+  assert.equal(show(guide, { immediately: true }), 'rest');
+  assert.equal(show(guide), 'rest', 'what is shown must not disappear again');
+  guide.unmount();
+  f.env.reduced = true;
+  const still = f.mount(AfterEnter, { children: 'rest' });
+  assert.equal(show(still), 'rest');
+  still.unmount();
+});
+
+test('a page slides in only after it is drawn, and leaves at once', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children: id => id });
+  const at = page => view.render({ page, active: true, children: id => id });
+  at('home'); at('phone');
+  assert.ok(f.env.animations.at(-1).config.delay > 0);
+  f.env.animations.at(-1).finish(); at('phone'); at('home');
+  assert.equal(f.env.animations.at(-1).config.delay, 0);
+  view.unmount();
+  const h = f.host(); h.nav.push('Detail'); h.render();
+  assert.ok(f.env.animations.at(-1).config.delay > 0);
+  f.env.animations.at(-1).finish(); h.render(); h.nav.pop(); h.render();
+  assert.equal(f.env.animations.at(-1).config.delay, 0);
+  h.unmount();
 });
 
 test('settings sibling and cross-level jumps move, and reduced motion settles without a stale completion', () => {

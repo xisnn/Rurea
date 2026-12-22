@@ -1,8 +1,8 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SETTINGS_PAGES, settingsPageChain, type SettingsPageId } from '../core/settingsPages';
-import { useMotionPreference } from '../design/motion';
-import { NavigationPane, navigationTiming } from './NavigationPane';
+import { SETTINGS_PAGES, settingsDepth, settingsPageChain, type SettingsPageId } from '../core/settingsPages';
+import { MOTION, useMotionPreference } from '../design/motion';
+import { ENTER_DELAY_MS, NavigationPane, navigationTiming } from './NavigationPane';
 
 interface PageMotion {
   upper: SettingsPageId;
@@ -38,6 +38,7 @@ export function SettingsPageNavigator({ page, active, acceptsInput, children }: 
   page: SettingsPageId;
   active: boolean;
   acceptsInput?: () => boolean;
+  /** Keep its identity while the page contents are unchanged: moving between pages then renders only the new one. */
   children: (page: SettingsPageId) => React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
@@ -54,7 +55,8 @@ export function SettingsPageNavigator({ page, active, acceptsInput, children }: 
       return;
     }
     let currentAnimation = true;
-    const animation = navigationTiming(motion.offset, motion.destination);
+    const delay = motion.destination === 0 ? ENTER_DELAY_MS : 0;
+    const animation = navigationTiming(motion.offset, motion.destination, MOTION.navigation, delay);
     animation.start(({ finished }) => {
       if (finished && currentAnimation) {
         setPresentation(current => current.motion === motion ? { page: current.page, motion: null } : current);
@@ -66,7 +68,23 @@ export function SettingsPageNavigator({ page, active, acceptsInput, children }: 
     };
   }, [motion, page, presentation.motion]);
 
+  // React skips a page whose element is unchanged. Without this every mounted page renders again
+  // when a move starts and when it settles, which delays the first frame of the move.
+  const contents = useMemo(() => {
+    const rendered = new Map<SettingsPageId, React.ReactNode>();
+    return (id: SettingsPageId) => {
+      if (!rendered.has(id)) rendered.set(id, children(id));
+      return rendered.get(id);
+    };
+  }, [children]);
+
+  // The pages below the current one stay laid out and drawn: showing a hidden page again costs the
+  // first frames of the way back. A fixed layer per level also keeps Android from reordering views.
   const retained = settingsPageChain(page);
+  const layerOf = (id: SettingsPageId) => {
+    const depth = settingsDepth(id);
+    return motion?.upper === id && depth <= settingsDepth(motion.lower) ? styles.jump : layers[depth];
+  };
   return (
     <View style={styles.viewport}>
       {SETTINGS_PAGES.map(({ id }) => {
@@ -82,10 +100,10 @@ export function SettingsPageNavigator({ page, active, acceptsInput, children }: 
             width={width}
             offset={upper ? motion?.offset : undefined}
             coverOffset={lower ? motion?.offset : undefined}
-            layoutStyle={upper ? styles.upper : lower || selected ? undefined : styles.hidden}
+            layoutStyle={layerOf(id)}
             testID={'settings-page-' + id}
           >
-            {children(id)}
+            {contents(id)}
           </NavigationPane>
         );
       })}
@@ -95,6 +113,12 @@ export function SettingsPageNavigator({ page, active, acceptsInput, children }: 
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, overflow: 'hidden' },
-  upper: { zIndex: 1 },
-  hidden: { display: 'none' },
+  level0: { zIndex: 0 },
+  level1: { zIndex: 1 },
+  level2: { zIndex: 2 },
+  level3: { zIndex: 3 },
+  /** A page opened from one at the same or a deeper level, for example through the search. */
+  jump: { zIndex: 9 },
 });
+
+const layers = [styles.level0, styles.level1, styles.level2, styles.level3];
