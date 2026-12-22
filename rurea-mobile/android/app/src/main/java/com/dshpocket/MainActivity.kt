@@ -16,6 +16,7 @@ import com.dshpocket.agent.PhoneBridge
 import com.dshpocket.agent.background.BackgroundPairingNotification
 import com.dshpocket.agent.background.BackgroundPairingSettings
 import com.dshpocket.agent.core.DisplayRefreshPolicy
+import com.dshpocket.agent.openAttention
 import com.dshpocket.agent.switchSession
 
 class MainActivity : ReactActivity() {

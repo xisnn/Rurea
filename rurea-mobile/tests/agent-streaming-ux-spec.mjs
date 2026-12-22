@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
 import { hookHarness } from './support/hook-harness.mjs';
-import { kotlinClass } from './support/kotlin-class.mjs';
+import { kotlinClass, kotlinFunction } from './support/kotlin-class.mjs';
 
 const agentStream = loadSource('core/agentStream.ts');
 const {
@@ -254,7 +254,7 @@ test('the chat screen re-reads the snapshot as soon as pushed state needs it', a
 // AgentRuntime 依赖 Android 框架，JVM 单测跑不了；这里只守住"先推送、再等待"的顺序。
 test('native pushes approval and handoff state before it starts waiting for the user', () => {
   const runtime = kotlinClass('AgentRuntime');
-  const body = (name) => runtime.slice(runtime.indexOf(`private fun ${name}(`), runtime.indexOf('\n    }\n', runtime.indexOf(`private fun ${name}(`)));
+  const body = (name) => kotlinFunction(runtime, name);
   for (const [name, state] of [['awaitApproval', 'pending = request'], ['awaitHandoff', 'pendingHandoff = reason']]) {
     const code = body(name);
     const set = code.indexOf(state), pushed = code.indexOf('emitStateChanged()'), wait = code.indexOf('while (');

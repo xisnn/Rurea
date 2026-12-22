@@ -15,3 +15,10 @@ export function kotlinClass(name) {
     .join('\n')
     .replaceAll(`fun ${name}.`, 'fun ');
 }
+
+/** One function of such a text, from its header to the brace that closes it. */
+export function kotlinFunction(source, name) {
+  const match = new RegExp(`^( *)[^\\n]*\\bfun ${name}\\([\\s\\S]*?\\n\\1\\}\\n`, 'm').exec(source);
+  if (!match) throw new Error(`no function ${name}`);
+  return match[0];
+}

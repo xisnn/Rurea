@@ -1,15 +1,12 @@
 package com.dshpocket.agent
 
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.dshpocket.agent.core.CollectedScreen
 import com.dshpocket.agent.core.ActionExecutor
 import com.dshpocket.agent.core.ActionSafetyPolicy
-import com.dshpocket.agent.core.SystemAssistantGuard
 import com.dshpocket.agent.core.SystemAssistantMcp
 import com.dshpocket.agent.core.ScreenGuard
 import com.dshpocket.agent.core.AgentLoop
@@ -26,7 +23,6 @@ import com.dshpocket.agent.core.ApprovalDecision
 import com.dshpocket.agent.core.ApprovalGate
 import com.dshpocket.agent.core.ApprovalNodeBinding
 import com.dshpocket.agent.core.ApprovalRequest
-import com.dshpocket.agent.core.ApprovalTtl
 import com.dshpocket.agent.core.CloudModelClient
 import com.dshpocket.agent.core.CompactionReport
 import com.dshpocket.agent.core.ContextBudget
@@ -42,7 +38,6 @@ import com.dshpocket.agent.core.ExploreBudgetGuard
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
 import com.dshpocket.agent.core.FileRunStore
 import com.dshpocket.agent.core.HttpTransport
-import com.dshpocket.agent.core.InterruptPolicy
 import com.dshpocket.agent.core.McpToolAdapter
 import com.dshpocket.agent.core.ModelClient
 import com.dshpocket.agent.core.ModelConfig
@@ -52,11 +47,8 @@ import com.dshpocket.agent.core.ModelWindowCatalog
 import com.dshpocket.agent.core.OfficeDeliverable
 import com.dshpocket.agent.core.PlaybookRunTracker
 import com.dshpocket.agent.core.RetryConfig
-import com.dshpocket.agent.core.RunCheckpoint
 import com.dshpocket.agent.core.PhoneSeatScheduler
 import com.dshpocket.agent.core.RunControl
-import com.dshpocket.agent.core.RunDeadline
-import com.dshpocket.agent.core.RunEventRecord
 import com.dshpocket.agent.core.RunObserver
 import com.dshpocket.agent.core.RunPhase
 import com.dshpocket.agent.core.RunRecovery
@@ -88,7 +80,6 @@ import com.dshpocket.agent.core.WorkspaceListTool
 import com.dshpocket.agent.core.WorkspaceReadTool
 import com.dshpocket.agent.core.WorkspaceWriteTool
 import com.dshpocket.agent.core.WorkspaceAppendTool
-import com.dshpocket.agent.core.WeChatFileTransfer
 import com.dshpocket.agent.core.SandboxExecResult
 import com.dshpocket.agent.core.SandboxExecTool
 import com.dshpocket.agent.core.SandboxPackPolicy
@@ -101,7 +92,6 @@ import com.dshpocket.agent.background.BackgroundModeStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
 import java.time.ZoneId
@@ -113,10 +103,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -158,14 +146,14 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             }
         }
 
-        private const val MAX_QUEUED_TASKS = 8
+        internal const val MAX_QUEUED_TASKS = 8
         private const val DEFAULT_CLOUD_MAX_STEPS = 80
         internal const val MAX_PREPARED_SKILLS = 4
         internal const val PREPARED_SKILL_TTL_MS = 10 * 60 * 1000L
         internal const val GLOBAL_SCOPE = "global"
         internal const val BUDDY_SCOPE = "buddy"
 
-        private val ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy.visionTools + setOf(
+        internal val ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy.visionTools + setOf(
             "phone_screen",
             "phone_screenshot",
             "phone_open",
@@ -301,7 +289,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     }
 
     internal val app = process.app
-    private val migrationReport = process.migrationReport
+    internal val migrationReport = process.migrationReport
     internal val buddyId = process.thread.buddyOf(threadId)
     internal val files = buddyId?.let { id -> process.buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, process.thread::memoryPolicy) } }
     internal val soul = files?.soul ?: process.soul
@@ -342,16 +330,16 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val schedules = process.schedules
     internal val worker = process.worker
     internal val lock = process.lock
-    private val scheduler = process.scheduler
+    internal val scheduler = process.scheduler
     private val workspaceMedia = WorkspaceMedia(app, workspace, ::isRunStopped)
     internal val appPlaybooks get() = process.appPlaybooks
-    private var recovery by process::recovery
-    @Volatile private var activeUnattended = false
+    internal var recovery by process::recovery
+    @Volatile internal var activeUnattended = false
     internal val steerInbox = com.dshpocket.agent.core.RunSteerInbox(QueuedTask::id, ::signalSteerLocked)
-    @Volatile private var brief: DataBriefTask? = null
-    private var closingRun = false
+    @Volatile internal var brief: DataBriefTask? = null
+    internal var closingRun = false
     @Volatile private var claimedRevision = 0L
-    private fun directionChanged() = steerInbox.revision != claimedRevision
+    internal fun directionChanged() = steerInbox.revision != claimedRevision
     internal fun sessionModel(
         config: ModelConfig,
         transport: com.dshpocket.agent.core.HttpTransport = UrlConnectionTransport(),
@@ -363,56 +351,12 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         if (ownerRun != null) recordRunAttempt(ownerRun, attempt)
     })
 
-    private fun recordRunAttempt(ownerRun: String, attempt: ModelAttempt) {
-        val update = lock.withLock {
-            if (!active || runId != ownerRun) return
-            runUsage += attempt
-            buildStreamUpdateLocked(immediate = false)
-        }
-        emitStream(update)
-    }
-
-    private fun runModel(config: ModelConfig, id: String, session: String) =
+    internal fun runModel(config: ModelConfig, id: String, session: String) =
         sessionModel(config, UrlConnectionTransport { isRunStopped() || directionChanged() }, id, session)
 
-    private fun batchInterrupt() = when {
-        PhoneBridge.runBackgroundLost() -> "BACKGROUND_DISPLAY_LOST"
-        PhoneBridge.takeoverHandedOver() -> "HANDOFF_ACTIVE"
-        isRunStopped() || PhoneBridge.isCancelled() -> "CANCELLED"
-        steerInbox.hasPending() -> "skipped_for_new_message"
-        else -> null
-    }
-
-    fun withdrawSteer(id: String): JSONObject = lock.withLock {
-        if (!steerInbox.withdraw(id)) return error("STEER_ALREADY_CONSUMED")
-        snapshotLocked()
-    }
-
-    fun withdrawQueuedMessage(itemId: String): JSONObject = lock.withLock {
-        if (steerInbox.queued().any { it.id == itemId && it.scheduled != null }) return error("SCHEDULED_TASK")
-        val item = steerInbox.removeQueued(itemId) ?: return error("QUEUE_ALREADY_CONSUMED")
-        snapshotLocked().put("withdrawn", item.toQueueJson())
-    }
-
-    fun promoteQueuedToSteer(itemId: String): JSONObject = lock.withLock {
-        val item = steerInbox.queued().firstOrNull { it.id == itemId } ?: return error("QUEUE_ALREADY_CONSUMED")
-        if (!active || closingRun || stopped || activeUnattended || item.scheduled != null) return error("STEER_UNAVAILABLE")
-        if (item.attachments.any { it.screenSourcePackage in AgentSettingsStore(app).blockedPackages() }) return error("APP_BLOCKED")
-        steerInbox.promoteQueuedToSteer(itemId) ?: return error("QUEUE_ALREADY_CONSUMED")
-        snapshotLocked()
-    }
-
-    private fun signalSteerLocked() {
-        scheduler.directionChanged()
-        if (networkInFlight) activeModel?.cancelInFlight()
-        PhoneScreenEvents.signal()
-        approvalChanged.signalAll()
-        controlChanged.signalAll()
-    }
-
-    private val main = Handler(Looper.getMainLooper())
-    private val approvalChanged = lock.newCondition()
-    private val controlChanged = lock.newCondition()
+    internal val main = Handler(Looper.getMainLooper())
+    internal val approvalChanged = lock.newCondition()
+    internal val controlChanged = lock.newCondition()
     internal var playbookLearning by process::playbookLearning
 
     internal class PlaybookLearning(val id: String, val app: AppCatalog.InstalledApp, val model: ModelClient) {
@@ -431,57 +375,57 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal var runId: String? = null
     internal var currentGoal: String? = null
     internal var active = false
-    private var activeAttachmentIds = emptySet<String>()
-    private val routedToolIds = mutableSetOf<String>()
-    private val activeTools = linkedMapOf<String, String>()
-    private var currentStep = 0
+    internal var activeAttachmentIds = emptySet<String>()
+    internal val routedToolIds = mutableSetOf<String>()
+    internal val activeTools = linkedMapOf<String, String>()
+    internal var currentStep = 0
     internal var pending: ApprovalRequest? = null
     // P6-next candidate 3: node identity captured when the approval is rendered.
-    @Volatile private var approvalBoundCall: ToolCall? = null
-    @Volatile private var approvalBoundElement = false
-    @Volatile private var approvalNodeIdentity: String? = null
+    @Volatile internal var approvalBoundCall: ToolCall? = null
+    @Volatile internal var approvalBoundElement = false
+    @Volatile internal var approvalNodeIdentity: String? = null
     // P6-next #17/#23: approval issue time and run start for TTL/deadline gates.
-    @Volatile private var approvalIssuedAt: Long? = null
-    @Volatile private var runStartedAt: Long? = null
-    @Volatile private var activeModel: ModelClient? = null
-    @Volatile private var activeMcpClients: List<StreamableHttpMcpClient> = emptyList()
-    @Volatile private var activeWebTransport: HttpTransport? = null
-    @Volatile private var activeRedactionTokens: List<String> = emptyList()
-    @Volatile private var networkInFlight = false
-    @Volatile private var toolLoopRunning = false
-    private var decision: ApprovalDecision? = null
-    private var pendingHandoff: String? = null
-    private var handoffResume: Boolean? = null
-    private var handoffTakeover: VirtualDisplayTakeover? = null
-    private var handoffOutcomeNote: String? = null
+    @Volatile internal var approvalIssuedAt: Long? = null
+    @Volatile internal var runStartedAt: Long? = null
+    @Volatile internal var activeModel: ModelClient? = null
+    @Volatile internal var activeMcpClients: List<StreamableHttpMcpClient> = emptyList()
+    @Volatile internal var activeWebTransport: HttpTransport? = null
+    @Volatile internal var activeRedactionTokens: List<String> = emptyList()
+    @Volatile internal var networkInFlight = false
+    @Volatile internal var toolLoopRunning = false
+    internal var decision: ApprovalDecision? = null
+    internal var pendingHandoff: String? = null
+    internal var handoffResume: Boolean? = null
+    internal var handoffTakeover: VirtualDisplayTakeover? = null
+    internal var handoffOutcomeNote: String? = null
     internal var paused = false
-    private var stopped = false
-    private var quickPassRunBackground: Boolean? = null
-    private var stopReason: String = "stopped-by-user"
-    private var backgroundLost = false
+    internal var stopped = false
+    internal var quickPassRunBackground: Boolean? = null
+    internal var stopReason: String = "stopped-by-user"
+    internal var backgroundLost = false
     internal var finalText: String? = null
-    private var lastError: String? = null
+    internal var lastError: String? = null
     internal var fallbackPhase: String = "idle"
-    private var finished by process::finished
+    internal var finished by process::finished
 
     /** Set when a run ended while no service had registered a callback yet. */
-    private var finishUnobserved by process::finishUnobserved
+    internal var finishUnobserved by process::finishUnobserved
     internal val liveText = StringBuilder()
-    private val liveThinking = StringBuilder()
-    private var thinkingStartedAt: Long = 0L
-    private var thinkingFinishedAt: Long = 0L
-    private var lastThinkingText: String? = null
-    private var lastThinkingMs: Long = 0L
-    private var runUsage = ModelUsageTotals()
-    private var lastCompactionNotice: String? = null
-    private var lastRetryNotice: String? = null
-    private var runContextWindowTokens: Int = 0
-    private var runEstimatedContextTokens: Int = 0
-    private var runProfileId: String? = null
-    private var runModelName: String? = null
-    private val liveEvents = mutableListOf<JSONObject>()
-    private var liveDeliverables: List<OfficeDeliverable> = emptyList()
-    private var eventSequence = 0
+    internal val liveThinking = StringBuilder()
+    internal var thinkingStartedAt: Long = 0L
+    internal var thinkingFinishedAt: Long = 0L
+    internal var lastThinkingText: String? = null
+    internal var lastThinkingMs: Long = 0L
+    internal var runUsage = ModelUsageTotals()
+    internal var lastCompactionNotice: String? = null
+    internal var lastRetryNotice: String? = null
+    internal var runContextWindowTokens: Int = 0
+    internal var runEstimatedContextTokens: Int = 0
+    internal var runProfileId: String? = null
+    internal var runModelName: String? = null
+    internal val liveEvents = mutableListOf<JSONObject>()
+    internal var liveDeliverables: List<OfficeDeliverable> = emptyList()
+    internal var eventSequence = 0
 
     data class StreamUpdate(
         val runId: String?,
@@ -506,95 +450,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
 
     fun setStreamListener(listener: ((StreamUpdate) -> Unit)?) {
         process.streamListener = listener
-    }
-
-    private fun usageJsonLocked(): JSONObject? {
-        if (runUsage.attempts == 0) return null
-        val tokens = runUsage.tokens
-        return JSONObject()
-            .put("attempts", runUsage.attempts)
-            .put("usageReports", runUsage.usageReports)
-            .put("missingReports", runUsage.missingReports)
-            .put("cacheReadReports", runUsage.cacheReadReports)
-            .put("cacheMissingReports", runUsage.cacheMissingReports)
-            .put("invalidReports", runUsage.invalidReports)
-            .put("inputTokens", tokens.inputTokens)
-            .put("outputTokens", tokens.outputTokens)
-            .put("totalTokens", tokens.totalTokens)
-            .put("cachedInputTokens", tokens.cachedInputTokens)
-            .put("cacheCreationInputTokens", tokens.cacheCreationInputTokens)
-            .put("measuredInputTokens", tokens.measuredInputTokens)
-    }
-
-    private fun thinkingMsLocked(now: Long = System.currentTimeMillis()): Long? {
-        if (!active) return if (lastThinkingMs > 0L) lastThinkingMs else null
-        if (thinkingStartedAt <= 0L) return null
-        val end = if (thinkingFinishedAt > 0L) thinkingFinishedAt else now
-        return (end - thinkingStartedAt).coerceAtLeast(0L)
-    }
-
-    private fun libraryCards(cards: List<OfficeDeliverable>) = cards.map { it.copy(relativePath = "@library/${buddyId ?: "public"}/" + it.relativePath) }
-
-    private fun recordRunDeliverable(id: String, file: OfficeDeliverable) {
-        runs.recordDeliverable(id, file)
-        if (!thread.acceptsDeliverable(file)) return
-        lock.withLock {
-            if (active && runId == id && !stopped) {
-                liveDeliverables = com.dshpocket.agent.core.mergeDeliverable(liveDeliverables, file)
-            }
-        }
-    }
-
-    internal fun openBrowserArtifact(source: AgentRuntime, relativePath: String, fromThread: Boolean): JSONObject {
-        val manager = synchronized(attachmentLifecycle) {
-            if (fromThread) {
-                val live = lock.withLock { active && !stopped && liveDeliverables.any { it.relativePath == relativePath } }
-                check(source.outputs === outputs && (live || thread.hasDeliverable(threadId, relativePath))) {
-                    "BROWSER_ARTIFACT_NOT_IN_CONVERSATION"
-                }
-            }
-            browserForSession()
-        }
-        return manager.openArtifact(source.outputs, relativePath)
-    }
-
-    private fun buildStreamUpdateLocked(immediate: Boolean): StreamUpdate {
-        val text = if (active && liveText.isNotEmpty()) liveText.toString() else null
-        val thinking = if (liveThinking.isNotEmpty()) liveThinking.toString() else lastThinkingText
-        val thinkingLive = active && thinkingStartedAt > 0L && thinkingFinishedAt == 0L
-        return StreamUpdate(
-            threadId = threadId,
-            runId = runId,
-            phase = visiblePhase(),
-            step = currentStep,
-            streamText = text,
-            thinkingText = thinking,
-            thinkingLive = thinkingLive,
-            thinkingMs = thinkingMsLocked(),
-            usage = usageJsonLocked(),
-            compactionNotice = lastCompactionNotice,
-            retryNotice = lastRetryNotice,
-            immediate = immediate,
-            deliverables = libraryCards(liveDeliverables),
-        )
-    }
-
-    private fun emitStream(update: StreamUpdate?) {
-        if (update != null) process.streamListener?.invoke(update)
-    }
-
-    /** 界面的轮询只做兜底：快照独有的状态一变就要调用，否则审批卡最多会晚一个轮询周期。 */
-    private fun emitStateChanged() {
-        emitStream(lock.withLock { buildStreamUpdateLocked(immediate = true) }.copy(stateChanged = true))
-    }
-
-    private fun notifyParent() {
-        if (threadId.startsWith("task-")) main.post { thread.parentOf(threadId)?.let { process.lanes[it]?.emitThreadChanged() } }
-    }
-
-    internal fun emitThreadChanged() {
-        val update = lock.withLock { buildStreamUpdateLocked(immediate = true) }
-        emitStream(update.copy(threadChanged = true))
     }
 
     internal fun isRunStopped(): Boolean {
@@ -652,115 +507,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         }
     }
 
-    private fun buildSafetyContext(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.ActionContext {
-        val isPhone = tool.risk == ToolRisk.PHONE || tool.spec.name in BackgroundKeepAlivePolicy.visionTools ||
-            tool.spec.name == "phone_wait_for" || tool.spec.name == "phone_screen" ||
-            tool.spec.name == "phone_screenshot" || tool.spec.name == "phone_share_file"
-        val displayId = if (isPhone) PhoneBridge.currentDisplayId() else 0
-        val snap = if (isPhone) OutpostAccessibilityService.instance?.snapshotSummary(displayId) else null
-        val elementId = call.arguments["element"] as? String
-        val el = if (tool.spec.name == "phone_tap_xy") {
-            phoneCoordinatePoint(app, call, displayId).getOrNull()?.let { point ->
-                val hits = snap?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
-                fun labels(element: PhoneElement) = listOf(element.text, element.description, element.hintText, element.resourceId.substringAfterLast('/'))
-                hits.firstOrNull { it.paymentTarget }
-                    ?: hits.firstOrNull { labels(it).any(ActionSafetyPolicy::isPublicationLabel) }
-            }
-        } else if (!elementId.isNullOrBlank()) snap?.elements?.firstOrNull { it.id == elementId } else null
-        val shortcutTool = tool as? AppShortcutOpenTool
-        val targetPkg = when {
-            tool.spec.name == "phone_open" || shortcutTool != null -> call.arguments["package"] as? String
-            tool.spec.name in setOf("phone_share_file", "workspace_export_public") -> call.arguments["targetPackage"] as? String
-            else -> null
-        }
-        val targetInstalled = shortcutTool != null && targetPkg != null &&
-            PhoneBridge.installedTarget(app, targetPkg) != null
-        val shortcutValidated = shortcutTool != null && targetPkg != null && targetInstalled &&
-            snap != null && !snap.locked && !PhoneBridge.isDeviceLocked(app) &&
-            (snap.error == null || (snap.error == "ACCESSIBILITY_NO_ACTIVE_WINDOW" && displayId > 0)) &&
-            shortcutTool.validate(call, targetPkg) != null
-        val reasonArg = (call.arguments["reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-        val settings = AgentSettingsStore(app)
-        val weChatConfirmation = if (tool.spec.name == "phone_tap" && snap?.packageName == WeChatFileTransfer.PACKAGE &&
-            snap.error == null && !snap.truncated && !snap.locked && !snap.sensitive && el != null &&
-            (ActionSafetyPolicy.isOutwardText(el.text) || ActionSafetyPolicy.isOutwardText(el.description))
-        ) {
-            workspaceDocuments.pendingWeChatDocument(displayId)?.let { name ->
-                OutpostAccessibilityService.instance?.weChatConfirmation(displayId, name)
-            }
-        } else null
-        return ActionSafetyPolicy.ActionContext(
-            toolName = tool.spec.name,
-            risk = tool.risk,
-            arguments = call.arguments,
-            targetPackage = targetPkg,
-            screenPackage = snap?.packageName,
-            targetText = if (tool.spec.name == "phone_tap_xy" && el?.paymentTarget == true) "Pay" else el?.text ?: reasonArg,
-            targetDescription = el?.description,
-            screenSensitiveReason = snap?.sensitiveReason?.takeIf { shortcutTool == null || openScreenSensitive(app, snap) },
-            sensitivePackage = !targetPkg.isNullOrBlank() && PhoneBridge.isSensitivePackage(targetPkg),
-            approvalMode = settings.approvalMode(),
-            targetResolved = !elementId.isNullOrBlank() && el != null,
-            targetClassName = el?.className,
-            targetHintText = el?.hintText,
-            targetResourceId = el?.resourceId,
-            targetClickable = el?.clickable == true,
-            targetEditable = el?.editable == true,
-            targetPassword = el?.isPassword == true,
-            screenSensitive = if (shortcutTool != null && snap != null) openScreenSensitive(app, snap) else snap?.sensitive == true,
-            sensitiveScreenPackage = PhoneBridge.isSensitivePackage(snap?.packageName),
-            targetTextIsHint = el?.textIsHint == true,
-            targetBrowsingContent = el?.browsingContent == true,
-            screenVerified = snap != null && snap.error == null && !snap.locked && !snap.truncated && el != null &&
-                !ScreenGuard.isStaleForElement(OutpostAccessibilityService.fingerprintOf(snap), el.id),
-            selfScreen = snap?.packageName == app.packageName,
-            blockedPackages = settings.blockedPackages(),
-            shortcutValidated = shortcutValidated,
-            targetInstalled = targetInstalled,
-            allowWeChatFileTransfer = weChatConfirmation != null && settings.allowsWeChatFileTransfer(),
-            weChatFileTransfer = weChatConfirmation,
-            unattended = activeUnattended,
-        )
-    }
-
-    private fun evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {
-        // R27.9.8 本机系统助手：第二层护栏优先于一切审批模式。资金/凭据/外发/
-        // 破坏性指令在任何模式（含完全访问）下都硬拒；只读查询全自主；其余按
-        // 审批策略走；无人值守下动作类返回「审批不可用」而不死卡。
-        if (call.name.startsWith("assistant_")) {
-            if (activeUnattended) return SystemAssistantGuard.unattended(call.name, call.arguments)
-            val guard = SystemAssistantGuard.evaluate(call.name, call.arguments)
-            if (!guard.allowed) {
-                return ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.HARD_DENY, guard.code, guard.reason)
-            }
-            return if (SystemAssistantMcp.isReadOnly(call.name, call.arguments)) {
-                ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.AUTONOMOUS, "ASSISTANT_READ_ONLY", "系统助手只读查询")
-            } else {
-                ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "ASSISTANT_ACTION_APPROVAL",
-                    "通过系统助手改变设备或系统状态需要用户审批")
-            }
-        }
-        val ctx = buildSafetyContext(tool, call)
-        val verdict = ActionSafetyPolicy.evaluate(ctx)
-        if (verdict.tier == ActionSafetyPolicy.Tier.HARD_DENY) return verdict
-        if (call.name in setOf("directory_list", "directory_read", "directory_write")) return if (activeUnattended) ActionSafetyPolicy.unattendedDenied()
-            else ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "DIRECTORY_APPROVAL", "访问此伙伴已授权的手机目录")
-        if (tool is PhoneGestureTool) tool.verdict(call)?.let { return it }
-        if (ctx.toolName == "phone_tap" &&
-            ctx.targetResolved && verdict.tier != ActionSafetyPolicy.Tier.HARD_DENY &&
-            verdict.code != ActionSafetyPolicy.WECHAT_FILE_TRANSFER_AUTONOMOUS
-        ) {
-            val restriction = OutpostAccessibilityService.instance?.tapActionRestriction(
-                ctx, call.arguments["element"] as String, PhoneBridge.currentDisplayId(),
-            )
-            if (restriction?.tier == ActionSafetyPolicy.Tier.HARD_DENY || restriction?.code == "OUTWARD_ACTION_APPROVAL" ||
-                (restriction != null && verdict.tier == ActionSafetyPolicy.Tier.AUTONOMOUS &&
-                    restriction.code != "TAP_NEEDS_FALLBACK")
-            ) return restriction
-        }
-        return verdict
-    }
-
     internal data class QueuedTask(
         val id: String,
         val goal: String,
@@ -771,9 +517,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val forwarded: Boolean = false,
         val scheduled: ScheduledTask? = null,
     )
-
-    private fun QueuedTask.toQueueJson() = JSONObject().put("id", id).put("goal", goal)
-        .put("scheduled", scheduled != null).put("attachments", JSONArray(attachments.map { it.toJson() }))
 
     fun setOnFinished(callback: (() -> Unit)?) = lock.withLock {
         finished = callback
@@ -793,79 +536,13 @@ class AgentRuntime private constructor(internal val process: Process, val thread
      * keeps a queued task from silently falling back to the main screen if the
      * display disappears before the task starts.
      */
-    private fun expectedBackground(): Boolean =
+    internal fun expectedBackground(): Boolean =
         BackgroundModeStore(app).enabled() ||
             PhoneBridge.hasBackgroundDisplay() ||
             PhoneBridge.runUsesBackground()
 
     fun isStorageDowngradeBlocked(): Boolean =
         migrationReport.status == StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED
-
-    fun startDemo(startService: () -> Unit = {}): JSONObject {
-        if (isStorageDowngradeBlocked()) return error("STORAGE_DOWNGRADE_BLOCKED")
-        val demoGoal = "P6 demo: read input and write output"
-        val backgroundExpected = expectedBackground()
-        val id = beginRun(demoGoal, startService) ?: return snapshot()
-        lock.lock()
-        try { steerInbox.removeQueuedIf { it.scheduled == null } } finally { lock.unlock() }
-        try {
-            val input = workspace.resolve("input.txt")
-            if (!Files.exists(input)) Files.write(input, "P6_INPUT_OK\n".toByteArray(Charsets.UTF_8))
-            Files.deleteIfExists(workspace.resolve("p6-demo-output.txt"))
-        } catch (error: Exception) {
-            finishWithFailure(id, "workspace-error: ${error.message}", releaseRun = true)
-            return snapshot()
-        }
-        worker.execute {
-            executeRun(
-                id = id,
-                model = DemoModel(),
-                goal = demoGoal,
-                maxSteps = 6,
-                backgroundExpected = backgroundExpected,
-            )
-        }
-        return snapshot()
-    }
-
-    fun stageAttachments(itemsJson: String, screens: List<CollectedScreen> = emptyList()): JSONArray = synchronized(attachmentLifecycle) {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        val blocked = AgentSettingsStore(app).blockedPackages()
-        require(screens.none { it.source in blocked }) { "APP_BLOCKED: 屏幕摘要所属应用已禁用" }
-        attachmentStore.stageItems(threadId, JSONArray(itemsJson), screens)
-    }
-
-    fun removeStagedAttachment(id: String): Boolean = synchronized(attachmentLifecycle) {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        lock.lock()
-        val inUse = try {
-            process.lanes.values.any { lane -> (lane.active && id in lane.activeAttachmentIds) ||
-                (lane.steerInbox.queued() + lane.steerInbox.pending()).any { task -> task.attachments.any { it.id == id } } }
-        } finally {
-            lock.unlock()
-        }
-        if (inUse || thread.attachmentIdsBySession().values.any { id in it }) return@synchronized false
-        attachmentStore.removeAttachment(id)
-    }
-
-    fun renderPdfPages(localPath: String, maxPages: Int = 15): JSONObject = synchronized(attachmentLifecycle) {
-        if (buddyId != null) check(thread.hasSession(threadId)) { "SESSION_DELETED" }
-        attachmentStore.renderPdfPages(localPath, maxPages)
-    }
-
-    /**
-     * P6-1 cloud run. The provider/model is fixed before the run starts; a
-     * provider failure ends this run and is never retried against another
-     * provider. The API key stays in the native Keystore-backed store.
-     */
-    fun startCloud(goal: String): JSONObject = startCloudWithAttachments(goal, null)
-
-    internal fun updateSelectedProfile(bind: Boolean, change: (AgentSettingsStore) -> JSONObject): JSONObject = synchronized(attachmentLifecycle) {
-        val result = change(AgentSettingsStore(app))
-        refreshPrivateIndexes()
-        if (bind) thread.setPreferredProfile(thread.activeSessionId(), result.getString("activeProfileId"))
-        result
-    }
 
     internal fun refreshPrivateIndexes() = synchronized(attachmentLifecycle) {
         thread.repairSearchIndex()
@@ -885,11 +562,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         }
     }
 
-    internal fun voiceOrigin(): String = synchronized(attachmentLifecycle) {
-        val id = thread.activeSessionId()
-        get(app, id).modelForThread()
-        id
-    }
     internal fun modelForThread(): Pair<String?, ModelConfig?> = synchronized(attachmentLifecycle) {
         if (!thread.hasSession(threadId)) return@synchronized null to null
         val preferred = thread.preferredProfileId(threadId)
@@ -898,233 +570,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             thread.setPreferredProfile(threadId, choice.first)
         choice
     }
-    internal fun voiceAnswer(origin: String, id: String) = thread.answerIn(origin, id)
-    internal fun voiceMarker(origin: String, text: String, closingRun: String? = null) {
-        if (isStorageDowngradeBlocked()) return
-        thread.appendToSession(origin, "voice_marker", text, runId = closingRun)
-        emitThreadChanged()
-    }
 
-    fun startCloudWithAttachments(goal: String, attachmentsJson: String?, steerRunId: String? = null,
-        voiceOrigin: String? = null, firstVoiceMarker: String? = null, resumedFrom: String? = null, startService: (() -> Unit)? = null): JSONObject = synchronized(attachmentLifecycle) {
-        if (isStorageDowngradeBlocked()) return@synchronized error("STORAGE_DOWNGRADE_BLOCKED")
-        if (!thread.hasSession(threadId)) return@synchronized error("SESSION_DELETED")
-        val attachments = if (!attachmentsJson.isNullOrBlank()) {
-            AgentAttachmentMeta.listFromJsonArray(JSONArray(attachmentsJson))
-        } else {
-            emptyList()
-        }
-        if (attachments.size > AgentAttachmentStore.MAX_ATTACHMENTS_PER_MESSAGE) {
-            return@synchronized error("ATTACHMENTS_LIMIT_EXCEEDED")
-        }
-        val blockedPackages = AgentSettingsStore(app).blockedPackages()
-        if (attachments.any { !attachmentStore.owns(threadId, it) }) return@synchronized error("ATTACHMENT_SCOPE_DENIED")
-        if (attachments.any { it.screenSourcePackage in blockedPackages }) return@synchronized error("APP_BLOCKED")
-        val cleanGoal = goal.trim()
-        if (cleanGoal.isEmpty() && attachments.isEmpty()) return@synchronized error("EMPTY_GOAL")
-        val goalDisplayLabel = cleanGoal.ifEmpty {
-            "[附件] ${attachments.joinToString("、") { it.name }}"
-        }
-        val settings = AgentSettingsStore(app)
-        if (voiceOrigin != null) {
-            if (!settings.overlayDataConsent()) return@synchronized error("DATA_CONSENT_REQUIRED")
-            if (!thread.hasSession(voiceOrigin)) return@synchronized error("SESSION_DELETED")
-        }
-        val (activeProfileId, resolved) = modelForThread()
-        val config = resolved ?: return@synchronized error("MODEL_NOT_CONFIGURED")
-        val windowTokens = ModelWindowCatalog.inferContextWindow(config.model, config.contextWindowTokens)
-        // Read the preference and the active display outside the lock; the
-        // queued task keeps this expectation until it starts.
-        val backgroundExpected = expectedBackground()
-        val id: String
-        lock.lock()
-        try {
-            if (demonstrationActive) return@synchronized error("DEMONSTRATION_ACTIVE")
-            if (playbookLearning?.active == true) return@synchronized error("PLAYBOOK_LEARNING_ACTIVE")
-            if (steerRunId != null && steerRunId == runId && stopped && stopReason == "stopped-by-user") return@synchronized error("RUN_STOPPED")
-            if (!active && runSlotsFull()) return@synchronized error("RUN_LIMIT_REACHED")
-            if (active && voiceOrigin != null) return@synchronized error("RUN_ACTIVE")
-            if (active && steerInbox.size() >= MAX_QUEUED_TASKS) return@synchronized error("QUEUE_FULL")
-            // Register the service for this accepted request under the same lock as its
-            // completion callback. A previous scheduled window may have finished without a service.
-            if (startService != null) {
-                finishUnobserved = false
-                try { startService() } catch (_: IllegalStateException) {
-                    return@synchronized error("FOREGROUND_SERVICE_UNAVAILABLE")
-                } catch (_: SecurityException) {
-                    return@synchronized error("FOREGROUND_SERVICE_UNAVAILABLE")
-                }
-            }
-            if (active) {
-                if (steerRunId != null && steerRunId == runId && !closingRun && !stopped && attachments.isEmpty()) {
-                    steerInbox.offer(QueuedTask(UUID.randomUUID().toString(), cleanGoal, config, backgroundExpected, activeProfileId, forwarded = true))
-                    return@synchronized snapshotLocked()
-                }
-                steerInbox.enqueue(
-                    QueuedTask(
-                        UUID.randomUUID().toString(),
-                        cleanGoal,
-                        config,
-                        backgroundExpected,
-                        profileId = activeProfileId,
-                        attachments = attachments,
-                        forwarded = steerRunId != null,
-                    ),
-                )
-                return@synchronized snapshotLocked()
-            }
-            if (voiceOrigin != null && firstVoiceMarker != null) voiceMarker(voiceOrigin, firstVoiceMarker)
-            id = startRunLocked(goalDisplayLabel, attachments.mapTo(mutableSetOf()) { it.id })
-            runProfileId = activeProfileId
-            runModelName = config.model
-            runContextWindowTokens = windowTokens
-        } finally {
-            lock.unlock()
-        }
-        worker.execute {
-            executeRun(
-                id = id,
-                model = runModel(config, id, voiceOrigin ?: threadId),
-                briefConfig = config,
-                goal = cleanGoal,
-                maxSteps = AgentSettingsStore(app).cloudMaxSteps(),
-                recordThread = true,
-                backgroundExpected = backgroundExpected,
-                includeRemoteMcp = true,
-                profileId = activeProfileId,
-                modelName = config.model,
-                contextWindowTokens = windowTokens,
-                attachments = attachments,
-                forwarded = steerRunId != null,
-                voiceOrigin = voiceOrigin,
-                resumedFrom = resumedFrom,
-            )
-        }
-        if (voiceOrigin != null) JSONObject().put("ok", true).put("runId", id) else snapshot()
-    }
-
-    private fun beginRun(goal: String? = null, startService: () -> Unit = {}): String? {
-        lock.lock()
-        try {
-            if (runSlotsFull() || active || demonstrationActive || playbookLearning?.active == true) return null
-            startService()
-            return startRunLocked(goal)
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    private fun startRunLocked(goal: String? = null, attachmentIds: Set<String> = emptySet(),
-        id: String = UUID.randomUUID().toString(), unattended: Boolean = false): String {
-        check(scheduler.start(threadId, id) == PhoneSeatScheduler.Admission.STARTED) { "RUN_LIMIT_REACHED" }
-        runId = id
-        brief = null
-        activeUnattended = unattended
-        currentGoal = goal
-        active = true
-        activeAttachmentIds = attachmentIds
-        currentStep = 0
-        activeTools.clear()
-        routedToolIds.clear()
-        RunWindowPower.running(id)
-        // A finish recorded for a previous run must not stop the service that
-        // this run is about to ask for.
-        finishUnobserved = false
-        liveText.setLength(0)
-        liveThinking.setLength(0)
-        thinkingStartedAt = 0L
-        thinkingFinishedAt = 0L
-        lastThinkingText = null
-        lastThinkingMs = 0L
-        runUsage = ModelUsageTotals()
-        lastCompactionNotice = null
-        lastRetryNotice = null
-        runContextWindowTokens = 0
-        runEstimatedContextTokens = 0
-        runProfileId = null
-        runModelName = null
-        liveEvents.clear()
-        liveDeliverables = emptyList()
-        eventSequence = 0
-        pending = null
-        decision = null
-        pendingHandoff = null
-        handoffResume = null
-        handoffTakeover = null
-        handoffOutcomeNote = null
-        paused = false
-        stopped = false
-        stopReason = "stopped-by-user"
-        networkInFlight = false
-        toolLoopRunning = false
-        backgroundLost = false
-        finalText = null
-        lastError = null
-        fallbackPhase = RunPhase.QUEUED.name.lowercase()
-        return id
-    }
-
-    private fun updateQuickPassRunLocked() {
-        if (!scheduler.owns(runId)) return
-        val background = quickPassRunBackground
-        val displayId = when {
-            !active || stopped || paused || pendingHandoff != null || background == null -> null
-            !background -> android.view.Display.DEFAULT_DISPLAY
-            else -> PhoneBridge.shareDisplayId().takeIf { it > android.view.Display.DEFAULT_DISPLAY }
-        }
-        AndroidQuickPass.bindTask(displayId)
-    }
-
-    private fun bindQuickPassRun(background: Boolean?) = lock.withLock {
-        quickPassRunBackground = background
-        updateQuickPassRunLocked()
-    }
-
-    internal fun enqueueScheduled(task: ScheduledTask) {
-        if (AgentSettingsStore(app).paused()) return
-        val window = task.pending ?: return
-        val (profile, config) = modelForThread()
-        val next = QueuedTask(window.id, task.goal, config, expectedBackground(), profile, scheduled = task)
-        lock.withLock {
-            if (runId == window.id || steerInbox.queued().any { it.id == window.id }) return
-            if (demonstrationActive || playbookLearning?.active == true) return
-            if (active) {
-                // Scheduled windows are already durable. Preserve FIFO without creating a steer revision.
-                steerInbox.enqueue(next)
-            } else {
-                if (runSlotsFull()) return
-                // JobScheduler holds the wakeup on devices that disallow a background foreground-service start.
-                runCatching { AgentService.keepAlive(app) }.onFailure { Log.i("Rurea", "Scheduled job owns the wakeup", it) }
-                reserveQueuedRunLocked(next)
-                executeQueuedRun(next)
-            }
-        }
-    }
-
-    private fun reserveQueuedRunLocked(task: QueuedTask) {
-        startRunLocked(task.goal, task.attachments.mapTo(mutableSetOf()) { it.id }, task.id, task.scheduled != null)
-    }
-
-    private fun executeQueuedRun(task: QueuedTask) = worker.execute {
-        executeRun(
-            id = task.id,
-            model = task.config?.let { runModel(it, task.id, task.scheduled?.threadId ?: threadId) },
-            briefConfig = task.config,
-            goal = task.goal,
-            maxSteps = AgentSettingsStore(app).cloudMaxSteps(),
-            recordThread = true,
-            backgroundExpected = task.backgroundExpected || expectedBackground(),
-            includeRemoteMcp = task.scheduled == null,
-            profileId = task.profileId,
-            modelName = task.config?.model,
-            contextWindowTokens = task.config?.contextWindowTokens,
-            attachments = task.attachments,
-            forwarded = task.forwarded,
-            scheduled = task.scheduled,
-        )
-    }
-
-    private fun executeRun(
+    internal fun executeRun(
         id: String,
         model: ModelClient?,
         goal: String,
@@ -2282,151 +1729,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         }
     }
 
-    /**
-     * @param digest the argument digest the caller actually rendered. Providers
-     *   that omit call ids get synthetic ones, and a decision can outlive the
-     *   call it was made for; binding to the digest as well means a decision
-     *   can never be applied to a different call that happens to share an id.
-     */
-    fun decide(callId: String, digest: String, allow: Boolean, expectedRun: String? = null): JSONObject {
-        lock.lock()
-        try {
-            val request = pending
-                ?: return error("NO_PENDING_APPROVAL")
-            if (expectedRun != null && expectedRun != runId) return error("STALE_APPROVAL")
-            if (request.call.id != callId || request.digest != digest) return error("STALE_APPROVAL")
-            // P6-next #17: an expired or unverifiable approval is never applicable
-            // (butler local-approvals parity: now >= expiresAt => rejected).
-            if (allow) {
-                when (ApprovalTtl.decision(approvalIssuedAt, System.currentTimeMillis())) {
-                    ApprovalTtl.Ttl.EXPIRED -> {
-                        decision = ApprovalDecision.REJECT
-                        approvalChanged.signalAll()
-                        return error("APPROVAL_EXPIRED")
-                    }
-                    ApprovalTtl.Ttl.UNVERIFIABLE -> {
-                        decision = ApprovalDecision.REJECT
-                        approvalChanged.signalAll()
-                        return error("APPROVAL_TTL_UNVERIFIABLE")
-                    }
-                    ApprovalTtl.Ttl.VALID -> {}
-                }
-            }
-            // First decision wins. The inline card and the native overlay can
-            // both answer; a reject followed by a stale allow must not flip
-            // the decision before awaitApproval consumes it.
-            if (decision != null) return error("DECISION_IN_PROGRESS")
-            // Keep the approval pending instead of silently converting the
-            // user's allow into a denial. The UI disables allow and offers a
-            // retry; this is the server-side backstop.
-            if (allow && request.risk == ToolRisk.PHONE && PhoneBridge.runBackgroundLost()) {
-                android.util.Log.w(
-                    "DshAgentRuntime",
-                    "approval refused: background display lost call=${request.call.id}",
-                )
-                return error("BACKGROUND_DISPLAY_LOST")
-            }
-            decision = if (allow) ApprovalDecision.ALLOW_ONCE else ApprovalDecision.REJECT
-            approvalChanged.signalAll()
-        } finally {
-            lock.unlock()
-        }
-        return snapshot()
-    }
-
-    private fun approvalDiffJson(diff: com.dshpocket.agent.core.FileChangePreview) = JSONObject()
-        .put("path", redactRunText(diff.path)).put("added", diff.added).put("removed", diff.removed)
-        .put("note", diff.note?.let(::redactRunText)).put("lines", JSONArray(diff.lines.map { line ->
-            JSONObject().put("kind", line.kind).put("text", redactRunText(line.text).take(240))
-        }))
-
-    private fun redactRunText(raw: String): String {
-        var safe = raw
-        for (token in activeRedactionTokens) {
-            if (token.isNotEmpty()) safe = safe.replace(token, "[redacted]")
-        }
-        return com.dshpocket.agent.core.redactRunCredentials(safe)
-    }
-
-    private fun appendEvent(
-        targetRunId: String?,
-        type: String,
-        toolName: String?,
-        status: String?,
-        detail: String,
-        argsPreview: String? = null,
-        fullDetail: String? = null,
-        durationMs: Long? = null,
-    ) {
-        val safeDetail = if (type == "batch_progress") detail else redactRunText(detail)
-        val safeArgs = argsPreview?.let { redactRunText(it) }
-        val safeFull = fullDetail?.let { redactRunText(it) }
-        val record: RunEventRecord
-        lock.lock()
-        try {
-            if (!active || (targetRunId != null && targetRunId != runId)) return
-            eventSequence += 1
-            val seq = eventSequence
-            val now = System.currentTimeMillis()
-            record = RunEventRecord(
-                seq = seq,
-                type = type,
-                toolName = toolName,
-                status = status,
-                detail = safeDetail,
-                at = now,
-            )
-            liveEvents += JSONObject()
-                .put("seq", seq)
-                .put("type", type)
-                .put("toolName", toolName ?: JSONObject.NULL)
-                .put("status", status ?: JSONObject.NULL)
-                .put("detail", safeDetail)
-                .put("at", now)
-                .apply {
-                    if (safeArgs != null) put("argsPreview", safeArgs)
-                    if (safeFull != null) put("fullDetail", safeFull)
-                    if (durationMs != null) put("durationMs", durationMs)
-                }
-            while (liveEvents.size > 40) liveEvents.removeAt(0)
-        } finally {
-            lock.unlock()
-        }
-        // 这两类进度由调用方连同事件本身一起推送，不必再读快照。
-        if (type != "sandbox_progress" && type != "batch_progress") emitStateChanged()
-        if (targetRunId != null && !isStorageDowngradeBlocked()) {
-            runCatching { runs.recordEvent(targetRunId, record) }
-        }
-    }
-
-    fun storageStatus(): JSONObject {
-        val allQuarantined = LinkedHashSet<String>().apply {
-            addAll(migrationReport.quarantinedFiles)
-            addAll(memory.quarantinedFiles())
-            addAll(thread.quarantinedFiles())
-        }
-        val warnings = LinkedHashSet<String>().apply {
-            addAll(migrationReport.warnings)
-            if (memory.quarantinedFiles().isNotEmpty()) {
-                add("检测到损坏的记忆文件，已隔离保留副本并恢复可用列表。")
-            }
-            if (thread.quarantinedFiles().isNotEmpty()) {
-                add("检测到损坏的对话记录文件，已隔离保留副本。")
-            }
-        }
-        return JSONObject()
-            .put("schemaVersion", StorageMigrator.CURRENT_SCHEMA_VERSION)
-            .put("fromVersion", migrationReport.fromVersion)
-            .put("toVersion", migrationReport.toVersion)
-            .put("status", migrationReport.status.name.lowercase())
-            .put("downgradeBlocked", isStorageDowngradeBlocked())
-            .put("migratedAt", migrationReport.migratedAt)
-            .put("backupPath", migrationReport.backupPath ?: JSONObject.NULL)
-            .put("quarantinedFiles", JSONArray(allQuarantined.toList()))
-            .put("warnings", JSONArray(warnings.toList()))
-            .put("error", migrationReport.error ?: JSONObject.NULL)
-    }
-
     fun answerBrief(id: String, allow: Boolean, args: JSONObject): JSONObject {
         val task = brief?.takeIf { it.id == id } ?: throw IllegalStateException("本任务没有待处理的授权")
         task.answer(allow, args)
@@ -2434,108 +1736,16 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         return snapshot()
     }
 
-    private fun runSlotsFull(): Boolean = process.lanes.values.count { it.active } >= scheduler.maxRuns ||
+    internal fun runSlotsFull(): Boolean = process.lanes.values.count { it.active } >= scheduler.maxRuns ||
         threadId.startsWith("task-") && process.lanes.values.count { it.active && it.threadId.startsWith("task-") } >= scheduler.maxRuns - 1
 
-    internal fun visiblePhase(): String = when {
-        stopped -> fallbackPhase
-        runId?.let(scheduler::holderThread) != null -> "waiting_phone_seat"
-        pending != null || pendingHandoff != null || brief?.waitingForUser == true -> "waiting_user"
-        active -> "running"
-        else -> fallbackPhase
-    }
-
-    internal fun attentionRun(): AgentRuntime = lock.withLock {
-        process.lanes.values.firstOrNull { it.active && (it.pending != null || it.pendingHandoff != null) }
-            ?: process.lanes.values.firstOrNull { it.active && scheduler.owns(it.runId) }
-            ?: process.lanes.values.firstOrNull { it.active } ?: this
-    }
-
-    internal fun pendingNotices(): Map<String, Pair<String, String>> = lock.withLock {
-        buildMap {
-            for (lane in process.lanes.values) {
-                val id = lane.runId ?: continue
-                if (!lane.active) continue
-                val approval = lane.pending
-                if (lane.pendingHandoff != null) put(id, "handoff" to if (lane.browserHandoffTab != null) "需要你接管浏览器" else "需要你接管手机")
-                else if (approval != null) put(id, (approval.call.id + "/" + approval.digest) to ("等待确认 · " + approval.call.name))
-            }
-        }
-    }
-    internal fun openAttention(id: String) = synchronized(attachmentLifecycle) {
-        val owner = lock.withLock { process.lanes.values.find { it.runId == id && it.active }?.threadId } ?: return@synchronized
-        if (thread.hasSession(owner)) switchSession(owner)
-    }
     internal fun hasServiceRuns() = lock.withLock { process.lanes.values.any { it.active } }
     internal fun anyActive() = lock.withLock { process.lanes.values.any { it.active } || playbookLearning?.active == true }
     internal fun archiveQuickInbox(card: com.dshpocket.agent.core.FloatingQuickCard, sourceLabel: String, requestId: String) {
         thread.appendQuickInbox(card, sourceLabel, requestId)
     }
-    internal fun setSchedulesPaused(value: Boolean) {
-        val updates = lock.withLock {
-            schedules.setPaused(value)
-            if (!value) return
-            process.lanes.values.filter { it.active && it.activeUnattended && !it.stopped && !it.closingRun }
-                .map { it to it.stopInternalLocked("rurea-paused") }
-        }
-        updates.forEach { (lane, update) -> lane.emitStream(update) }
-    }
     internal fun stopAll(reason: String) = process.lanes.values.forEach { if (it.hasActiveRun()) it.stop(reason) }
     internal fun stopById(id: String?) = process.lanes.values.forEach { if (id != null) it.stopNotificationRun(id) }
-
-    internal fun resetVisualTelemetryLocked() {
-        liveThinking.setLength(0)
-        thinkingStartedAt = 0L
-        thinkingFinishedAt = 0L
-        lastThinkingText = null
-        lastThinkingMs = 0L
-        runUsage = ModelUsageTotals()
-        lastCompactionNotice = null
-        lastRetryNotice = null
-        runContextWindowTokens = 0
-        runEstimatedContextTokens = 0
-        runProfileId = null
-        runModelName = null
-        liveDeliverables = emptyList()
-    }
-
-    fun resumeRun(runId: String, startService: () -> Unit = {}): JSONObject = synchronized(attachmentLifecycle) {
-        if (isStorageDowngradeBlocked()) return error("STORAGE_DOWNGRADE_BLOCKED")
-        val cleanId = runId.trim()
-        if (cleanId.isEmpty()) return error("INVALID_RUN_ID")
-        val target = runCatching { runs.snapshot(cleanId) }.getOrNull()
-            ?: return error("RUN_NOT_FOUND")
-        if (!ownsHistory(target)) return error("RUN_NOT_FOUND")
-        if (target.requiresReconciliation) return error("RECONCILIATION_REQUIRED")
-        if (!RunRecovery.isResumable(target)) return error("RUN_NOT_RESUMABLE")
-        lock.lock()
-        try {
-            if (get(app, target.sessionId).active || demonstrationActive || playbookLearning?.active == true) return error("RUN_ACTIVE")
-            if (recovery?.id == cleanId) recovery = null
-        } finally {
-            lock.unlock()
-        }
-        target.sessionId?.let { origin ->
-            if (!thread.hasSession(origin)) return error("SESSION_NOT_FOUND")
-            if (origin != thread.activeSessionId()) thread.switchSession(origin)
-        }
-        val prior = CheckpointLedger(File(app.filesDir, StorageMigrator.RUNS_DIR + "/items").toPath(), cleanId, privacy = thread::journalFilter)
-        val context = listOfNotNull(RunRecovery.buildResumeContext(target), prior.takeIf { it.active() }?.summary()).joinToString("\n")
-        get(app, target.sessionId).startCloudWithAttachments(context, null, resumedFrom = cleanId, startService = startService)
-    }
-
-    private fun checkpointJson(cp: RunCheckpoint?): Any {
-        if (cp == null) return JSONObject.NULL
-        return JSONObject()
-            .put("step", cp.step)
-            .put("modelName", cp.modelName ?: JSONObject.NULL)
-            .put("profileId", cp.profileId ?: JSONObject.NULL)
-            .put("summaryLines", JSONArray(cp.summaryLines))
-            .put("inputTokens", cp.inputTokens)
-            .put("outputTokens", cp.outputTokens)
-            .put("compactionCount", cp.compactionCount)
-            .put("savedAt", cp.savedAt)
-    }
 
     fun toolPacks() = process.packs.list()
     fun setToolPack(id: String, mode: String): JSONArray {
@@ -2641,789 +1851,10 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         return LocalUtilityTools(app, memory, reminders, thread.projectOf(threadId)).runDirect(cleanName, args)
     }
 
-    private fun ownsHistory(run: RunSnapshot): Boolean {
-        val session = run.sessionId ?: return buddyId == null
-        return thread.hasSession(session) && thread.buddyOf(session) == buddyId
-    }
+    internal var handoffMoving = false
 
-    fun history(): JSONArray {
-        val rows = try {
-            val owned = thread.ownerSessions(buddyId).toSet()
-            runs.list().filter { it.sessionId in owned || (buddyId == null && it.sessionId == null) }.sortedByDescending { it.updatedAt }.take(30)
-        } catch (_: Exception) {
-            emptyList()
-        }
-        return JSONArray().apply {
-            for (run in rows) {
-                val eventsArray = JSONArray().apply {
-                    for (evt in run.events) {
-                        put(
-                            JSONObject()
-                                .put("seq", evt.seq)
-                                .put("type", evt.type)
-                                .put("toolName", evt.toolName ?: JSONObject.NULL)
-                                .put("status", evt.status ?: JSONObject.NULL)
-                                .put("detail", evt.detail)
-                                .put("at", evt.at),
-                        )
-                    }
-                }
-                put(
-                    JSONObject()
-                        .put("runId", run.id)
-                        .put("goal", run.goal ?: JSONObject.NULL)
-                        .put("phase", run.phase.name.lowercase())
-                        .put("step", run.step)
-                        .put("reason", run.reason ?: JSONObject.NULL)
-                        .put("resultText", run.resultText ?: JSONObject.NULL)
-                        .put("requiresReconciliation", run.requiresReconciliation)
-                        .put("reconciledAt", run.reconciledAt ?: JSONObject.NULL)
-                        .put("resumable", RunRecovery.isResumable(run))
-                        .put("lastToolName", run.lastToolName ?: JSONObject.NULL)
-                        .put("lastToolStatus", run.lastToolStatus ?: JSONObject.NULL)
-                        .put("createdAt", run.createdAt)
-                        .put("updatedAt", run.updatedAt)
-                        .put("checkpoint", checkpointJson(run.checkpoint))
-                        .put("events", eventsArray)
-                        .apply { if (run.deliverables.isNotEmpty()) put("deliverables", deliverablesJson(libraryCards(run.deliverables))) },
-                )
-            }
-        }
-    }
-
-    fun dismissRecovery(): JSONObject {
-        val current: RunSnapshot?
-        lock.lock()
-        try {
-            current = recovery
-            if (current != null && !ownsHistory(current)) return error("RUN_NOT_FOUND")
-            recovery = null
-        } finally {
-            lock.unlock()
-        }
-        if (current != null && current.requiresReconciliation && !isStorageDowngradeBlocked()) {
-            runCatching { runs.acknowledgeReconciliation(current.id) }
-        }
-        if (!isStorageDowngradeBlocked()) {
-            val nextPending = runCatching { RunRecovery.pendingReconciliation(runs) }.getOrNull()
-                ?.takeIf { it.id != current?.id }
-            if (nextPending != null) {
-                lock.lock()
-                try {
-                    if (recovery == null) recovery = nextPending
-                } finally {
-                    lock.unlock()
-                }
-            }
-        }
-        return snapshot()
-    }
-
-    fun acknowledgeRun(runId: String): JSONObject {
-        if (isStorageDowngradeBlocked()) return error("STORAGE_DOWNGRADE_BLOCKED")
-        if (runId.isBlank()) return error("INVALID_RUN_ID")
-        if (runs.snapshot(runId)?.let(::ownsHistory) != true) return error("RUN_NOT_FOUND")
-        runCatching { runs.acknowledgeReconciliation(runId) }
-        var dismissedId: String? = null
-        lock.lock()
-        try {
-            if (recovery?.id == runId) {
-                dismissedId = recovery?.id
-                recovery = null
-            }
-        } finally {
-            lock.unlock()
-        }
-        val nextPending = runCatching { RunRecovery.pendingReconciliation(runs) }.getOrNull()
-            ?.takeIf { it.id != dismissedId && it.id != runId }
-        if (nextPending != null) {
-            lock.lock()
-            try {
-                if (recovery == null) recovery = nextPending
-            } finally {
-                lock.unlock()
-            }
-        }
-        return snapshot()
-    }
-
-    fun pause(): JSONObject {
-        lock.lock()
-        try {
-            if (!active) return error("NO_ACTIVE_RUN")
-            paused = true
-            updateQuickPassRunLocked()
-        } finally {
-            lock.unlock()
-        }
-        emitStateChanged()
-        return snapshot()
-    }
-
-    fun resume(): JSONObject {
-        lock.lock()
-        try {
-            if (!active) return error("NO_ACTIVE_RUN")
-            paused = false
-            updateQuickPassRunLocked()
-            controlChanged.signalAll()
-        } finally {
-            lock.unlock()
-        }
-        emitStateChanged()
-        return snapshot()
-    }
-
-    private fun stopInternalLocked(reason: String): StreamUpdate {
-        runId?.let(scheduler::cancel)
-        stopReason = reason
-        if (reason !in setOf("voice-turn-ended", "rurea-paused")) steerInbox.removeQueuedIf { it.scheduled == null }
-        stopped = true
-        PhoneScreenEvents.signal()
-        // R17: cancelling never yanks a handed-over task off the main display.
-        if (!handoffMoving) handoffTakeover?.cancel()
-        if (scheduler.owns(runId)) PhoneBridge.setTakeoverHandedOver(false)
-        updateQuickPassRunLocked()
-        // P6-next #25: timely cancellation using live network/tool flight state.
-        val cancelAction = InterruptPolicy.decision(true, networkInFlight, toolLoopRunning)
-        if (cancelAction == InterruptPolicy.Action.ABORT_IN_FLIGHT) {
-            activeModel?.cancelInFlight()
-            activeWebTransport?.cancelInFlight()
-            activeMcpClients.forEach { runCatching { it.cancelInFlight() } }
-            if (scheduler.owns(runId)) OutpostAccessibilityService.instance?.cancelRequested = true
-        } else if (cancelAction == InterruptPolicy.Action.ABORT_AT_NEXT_CHECK) {
-            activeWebTransport?.cancelInFlight()
-            activeMcpClients.forEach { runCatching { it.cancelInFlight() } }
-            if (scheduler.owns(runId)) OutpostAccessibilityService.instance?.cancelRequested = true
-        }
-        paused = false
-        backgroundLost = false
-        fallbackPhase = RunPhase.STOPPING.name.lowercase()
-        approvalChanged.signalAll()
-        controlChanged.signalAll()
-        return buildStreamUpdateLocked(immediate = true)
-    }
-
-    internal fun stopNotificationRun(expected: String?, reason: String = "stopped-by-user") {
-        val update = lock.withLock {
-            if (!active || closingRun || stopped || (expected != null && expected != runId)) return
-            stopInternalLocked(reason)
-        }
-        emitStream(update)
-    }
-
-    @JvmOverloads
-    fun stop(reason: String = "stopped-by-user"): JSONObject {
-        val update: StreamUpdate?
-        lock.lock()
-        try {
-            if (!active) return error("NO_ACTIVE_RUN")
-            if (closingRun) return snapshotLocked()
-            update = stopInternalLocked(reason)
-        } finally {
-            lock.unlock()
-        }
-        emitStream(update)
-        return snapshot()
-    }
-
-    private fun guardScreenOff(tool: String? = null, offBroadcast: Boolean = false): Boolean {
-        if (!offBroadcast && app.getSystemService(android.os.PowerManager::class.java).isInteractive) return false
-        val update = lock.withLock {
-            if (!active || stopped || closingRun || !scheduler.owns(runId)) return false
-            val moved = handoffMoving || handoffTakeover?.handedOver == true
-            val display = PhoneBridge.currentDisplayId()
-            // Wait for on-demand routing before treating a phone tool as a main-screen action.
-            val routed = activeTools.filter { (id, name) -> name !in ON_DEMAND_DISPLAY_TOOLS || id in routedToolIds }
-            val needsMain = (routed.values + tool).any { name ->
-                val target = if (name == "phone_share_file") PhoneBridge.shareDisplayId() else display
-                BackgroundKeepAlivePolicy.needsMainScreen(name, target, moved)
-            }
-            if (!needsMain) return false
-            stopInternalLocked("screen-off")
-        }
-        emitStream(update)
-        return true
-    }
-
-    internal fun onScreenOff() { process.lanes.values.forEach { it.guardScreenOff(offBroadcast = true) } }
-
-    private var handoffMoving = false
-
-    /** Only the current handoff owns the move. Stop can interrupt while Binder is running. */
-    private fun completeHandoff(expectedRun: String?, backgroundRequired: Boolean = true, move: (VirtualDisplayTakeover?) -> Boolean): JSONObject {
-        val takeover = lock.withLock {
-            if (expectedRun != null && expectedRun != runId) return error("STALE_RUN")
-            if (browserHandoffTab != null) return error("BROWSER_HANDOFF_PENDING")
-            if (pendingHandoff == null || stopped || handoffResume != null) return error("NO_PENDING_HANDOFF")
-            if (!app.getSystemService(android.os.PowerManager::class.java).isInteractive) return error("SCREEN_LOCKED")
-            if (handoffMoving) return error("HANDOFF_BUSY")
-            if (backgroundRequired && handoffTakeover == null) return error("HANDOFF_NOT_BACKGROUND")
-            handoffMoving = true
-            PhoneBridge.setTakeoverHandedOver(true)
-            handoffTakeover
-        }
-        try {
-            val resume = move(takeover)
-            lock.withLock {
-                if (!stopped && handoffTakeover === takeover) {
-                    if (resume) {
-                        ScreenGuard.reset()
-                        handoffResume = true
-                    }
-                }
-            }
-        } finally {
-            lock.withLock {
-                PhoneBridge.setTakeoverHandedOver(!stopped && takeover?.handedOver == true)
-                handoffMoving = false
-                controlChanged.signalAll()
-                approvalChanged.signalAll()
-            }
-        }
-        return snapshot()
-    }
-
-    fun resumeHandoff(expectedRun: String? = null): JSONObject = handoffFinishedMyself(expectedRun)
-
-    fun handoffTakeOver(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun) { machine ->
-        val takeover = requireNotNull(machine)
-        takeover.handOver()
-        if (takeover.handedOver) takeover.state.packageName?.let { BackgroundAudioController.restore(app, it) }
-        false
-    }
-
-    fun handoffHandBack(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun) { machine ->
-        val state = requireNotNull(machine).handBack()
-        if (state.outcome == VirtualDisplayTakeover.Outcome.HANDED_BACK && !isRunStopped()) state.packageName?.let { pkg ->
-            val controller = BackgroundDisplayController.get(app)
-            // Window focus can lag behind the task move. Let the accessibility window list settle,
-            // while preserving a visible main-screen copy and stopping promptly on cancellation.
-            val displayId = PhoneBridge.runDisplayId()
-            val deadline = android.os.SystemClock.elapsedRealtime() + 800
-            var receipt = "WAITING_FOR_MOVE"
-            while (displayId > 0 && !isRunStopped() && PhoneBridge.runDisplayId() == displayId) {
-                if (controller.displayOfTask(state.taskId) == displayId) {
-                    val main = controller.packageOfTask(controller.topTaskId(0))
-                    receipt = BackgroundAudioController.mute(app, pkg, main)
-                    if (receipt != "SKIPPED") break
-                }
-                if (android.os.SystemClock.elapsedRealtime() >= deadline) break
-                Thread.sleep(80)
-            }
-            if (com.dshpocket.BuildConfig.DEBUG) Log.d("RureaAudio", "Hand-back audio result=$receipt display=$displayId")
-        }
-        state.outcome != null
-    }
-
-    fun handoffFinishedMyself(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun, backgroundRequired = false) { takeover ->
-        takeover?.finishedMyself()
-        true
-    }
-
-    fun handoffSkip(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun, backgroundRequired = false) { takeover ->
-        takeover?.skip()
-        true
-    }
-
-    fun handoffResetDisplay(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun) { machine ->
-        val controller = BackgroundDisplayController.get(app)
-        controller.stop()
-        val ready = controller.startAndWait(8000, requestPermission = false)
-        if (ready.optInt("displayId", -1) <= 0 || !ready.optBoolean("connected")) return@completeHandoff false
-        requireNotNull(machine).resetDisplay()
-        true
-    }
-
-    fun handoffPauseToMain(expectedRun: String? = null): JSONObject = completeHandoff(expectedRun) { machine ->
-        val takeover = requireNotNull(machine)
-        val pkg = takeover.state.packageName ?: return@completeHandoff false
-        if (pkg in AgentSettingsStore(app).blockedPackages() || AppCatalog.isPaymentRestricted(pkg)) return@completeHandoff false
-        val launch = app.packageManager.getLaunchIntentForPackage(pkg) ?: return@completeHandoff false
-        if (isRunStopped()) return@completeHandoff false
-        app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        BackgroundDisplayController.get(app).stop()
-        PhoneBridge.switchRunToMain()
-        takeover.resetDisplay()
-        true
-    }
-
-    /** R17.2 guard: true while a run is executing (queued tasks do not count). */
-    fun hasActiveRun(): Boolean {
-        lock.lock()
-        try {
-            return active || playbookLearning?.active == true
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    fun snapshot(): JSONObject {
-        lock.lock()
-        return try {
-            snapshotLocked()
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    /**
-     * R17: lightweight state for the system overlay's 500ms poll. Skips the
-     * run-store/settings reads and token estimation so the main thread never
-     * janks enough to delay accessibility events (spill detection window).
-     */
-    fun activeCompanionAvatar(): AgentThreadStore.CompanionAvatar? = thread.activeCompanionAvatar()
-
-    fun overlaySnapshot(): JSONObject {
-        lock.lock()
-        try {
-            val phase = when {
-                pending != null || pendingHandoff != null || brief?.waitingForUser == true -> "waiting_user"
-                stopped -> fallbackPhase
-                active -> RunPhase.RUNNING.name.lowercase()
-                else -> fallbackPhase
-            }
-            val result = JSONObject()
-                .put("phase", phase)
-                .put("paused", paused)
-                .put("active", active && !stopped)
-                .put("runId", runId)
-                .put("actionLabel", BackgroundKeepAlivePolicy.actionLabel(activeTools.values.lastOrNull()))
-                .put("step", currentStep)
-                .put("learning", demonstrationActive || playbookLearning?.active == true)
-            val request = pending
-            result.put(
-                "pendingApproval",
-                if (request == null) JSONObject.NULL else JSONObject()
-                    .put("callId", request.call.id)
-                    .put("toolName", request.call.name)
-                    .put("digest", request.digest)
-                    .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
-                    .put("reason", request.reason)
-                    .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
-                .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
-                    .put("risk", request.risk.name.lowercase())
-                    .put("backgroundLost", request.risk == ToolRisk.PHONE && PhoneBridge.runBackgroundLost()),
-            )
-            result.put(
-                "pendingHandoff",
-                pendingHandoff?.takeIf { handoffResume == null && !stopped }?.let { reason ->
-                    val state = handoffTakeover?.state
-                    JSONObject()
-                        .put("reason", reason)
-                        .put("browserTabId", browserHandoffTab ?: JSONObject.NULL)
-                    .put("background", handoffTakeover != null)
-                        .put(
-                            "stage",
-                            if (state?.stage == VirtualDisplayTakeover.Stage.HANDED_OVER) "handed_over" else "waiting",
-                        )
-                        .put("moveSupported", state?.moveSupported ?: false)
-                        .put("problem", state?.problem?.name ?: JSONObject.NULL)
-                } ?: JSONObject.NULL,
-            )
-            return result
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    private fun snapshotLocked(): JSONObject {
-        val id = runId
-        val run = id?.let {
-            try {
-                runs.snapshot(it)
-            } catch (_: Exception) {
-                null
-            }
-        }
-        val phase = when {
-            pending != null || pendingHandoff != null || brief?.waitingForUser == true -> "waiting_user"
-            stopped -> fallbackPhase
-            else -> run?.phase?.name?.lowercase() ?: fallbackPhase
-        }
-        val holder = id?.let(scheduler::holderThread)
-        val result = JSONObject()
-            .put("threadId", threadId)
-            .put("holderThreadId", holder ?: JSONObject.NULL)
-            .put("holderThreadTitle", holder?.let(thread::titleOf) ?: JSONObject.NULL)
-            .put("supported", true)
-            .put("ok", true)
-            .put("runId", id ?: JSONObject.NULL)
-            .put("active", active)
-            .put("pendingSteers", JSONArray(steerInbox.pending().map { it.toQueueJson().put("text", it.goal) }))
-            .put("dataBrief", brief?.takeIf { active && it.id == id }?.view())
-            .put("goal", currentGoal ?: run?.goal ?: JSONObject.NULL)
-            .put("phase", if (holder != null) "waiting_phone_seat" else phase)
-            .put("step", run?.step ?: 0)
-            .put("paused", paused)
-            .put("backgroundLost", backgroundLost)
-            .put("text", finalText ?: JSONObject.NULL)
-            .put("error", lastError ?: JSONObject.NULL)
-            .put("output", if (currentGoal == "P6 demo: read input and write output") outputText() else JSONObject.NULL)
-            .put("streamText", if (active && liveText.isNotEmpty()) liveText.toString() else JSONObject.NULL)
-            .put(
-                "backgroundDisplayId",
-                if (scheduler.owns(id) && PhoneBridge.runUsesBackground() && PhoneBridge.runDisplayId() > 0) {
-                    PhoneBridge.runDisplayId()
-                } else {
-                    JSONObject.NULL
-                },
-            )
-            .put("events", JSONArray(liveEvents))
-            .put("deliverables", deliverablesJson(libraryCards(liveDeliverables)))
-        val request = pending
-        result.put(
-            "pendingApproval",
-            if (request == null) JSONObject.NULL else JSONObject()
-                .put("callId", request.call.id)
-                .put("toolName", request.call.name)
-                .put("digest", request.digest)
-                .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
-                .put("reason", request.reason)
-                .put("code", request.code ?: JSONObject.NULL)
-                .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
-                .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
-                .put("risk", request.risk.name.lowercase())
-                .put(
-                    "backgroundLost",
-                    request.risk == ToolRisk.PHONE && PhoneBridge.runBackgroundLost(),
-                ),
-        )
-        result.put(
-            "pendingHandoff",
-            pendingHandoff?.takeIf { handoffResume == null && !stopped }?.let { reason ->
-                val state = handoffTakeover?.state
-                JSONObject()
-                    .put("reason", reason)
-                    .put("browserTabId", browserHandoffTab ?: JSONObject.NULL)
-                    .put("background", handoffTakeover != null)
-                    .put(
-                        "stage",
-                        if (state?.stage == VirtualDisplayTakeover.Stage.HANDED_OVER) "handed_over" else "waiting",
-                    )
-                    .put("taskId", state?.taskId ?: -1)
-                    .put("packageName", state?.packageName ?: JSONObject.NULL)
-                    .put("inBackgroundDisplay", state?.inBackgroundDisplay ?: false)
-                    .put("moveSupported", state?.moveSupported ?: false)
-                    .put("problem", state?.problem?.name ?: JSONObject.NULL)
-            } ?: JSONObject.NULL,
-        )
-        result.put("queue", JSONArray(steerInbox.queued().map { it.toQueueJson() }))
-        result.put(
-            "recovery",
-            recovery?.takeIf { (it.sessionId == null && buddyId == null) || it.sessionId == threadId }?.let {
-                JSONObject()
-                    .put("runId", it.id)
-                    .put("phase", it.phase.name.lowercase())
-                    .put("step", it.step)
-                    .put("reason", it.reason ?: JSONObject.NULL)
-                    .put("requiresReconciliation", it.requiresReconciliation)
-                    .put("resumable", RunRecovery.isResumable(it))
-                    .put("goal", it.goal ?: JSONObject.NULL)
-                    .put("lastToolName", it.lastToolName ?: JSONObject.NULL)
-                    .put("lastToolStatus", it.lastToolStatus ?: JSONObject.NULL)
-                    .put("updatedAt", it.updatedAt)
-                    .put("checkpoint", checkpointJson(it.checkpoint))
-            } ?: JSONObject.NULL,
-        )
-        result.put("remoteMcp", mcpStore.summaryJson())
-        val settings = AgentSettingsStore(app)
-        val settingsJson = settings.read()
-        val explicitWindow = settingsJson.optInt("explicitContextWindow", 0).takeIf { it > 0 }
-        val activeWindow = if (runContextWindowTokens > 0) {
-            runContextWindowTokens
-        } else {
-            ModelWindowCatalog.inferContextWindow(settingsJson.optString("model"), explicitWindow)
-        }
-        val estimatedTokens = if (active && runEstimatedContextTokens > 0) {
-            runEstimatedContextTokens
-        } else {
-            TokenEstimator.estimateMessagesTokens(thread.priorMessagesIn(threadId, attachmentStore = null))
-        }
-        val thinkingSnapshot = if (liveThinking.isNotEmpty()) liveThinking.toString() else lastThinkingText
-        result.put("thinkingText", thinkingSnapshot ?: JSONObject.NULL)
-        result.put("thinkingLive", active && thinkingStartedAt > 0L && thinkingFinishedAt == 0L)
-        result.put("thinkingMs", thinkingMsLocked() ?: JSONObject.NULL)
-        result.put("usage", usageJsonLocked() ?: JSONObject.NULL)
-        result.put("thinkingEffort", settings.thinkingEffort().name.lowercase())
-        result.put("approvalMode", settings.approvalMode().name.lowercase())
-        result.put("webSearchMode", settings.webSearchMode().name.lowercase())
-        result.put("compactionNotice", lastCompactionNotice ?: JSONObject.NULL)
-        result.put("retryNotice", lastRetryNotice ?: JSONObject.NULL)
-        result.put("contextWindowTokens", activeWindow)
-        result.put("estimatedContextTokens", estimatedTokens)
-        return result
-    }
-
-    private fun awaitApproval(request: ApprovalRequest): ApprovalDecision {
-        var expired = false
-        var update: StreamUpdate? = null
-        val result: ApprovalDecision
-        val activeId: String?
-        lock.lock()
-        try {
-            activeId = runId
-            pending = request
-            notifyParent()
-            decision = null
-            // Bind the approval to the node the user sees NOW, not just to the
-            // argument digest: after a display retry the same ordinal can mean
-            // a different control. Missing identity => fail closed at execute.
-            approvalIssuedAt = System.currentTimeMillis()
-            val element = request.call.arguments["element"] as? String
-            approvalBoundElement = !element.isNullOrBlank() && request.tool.name.startsWith("phone_")
-            approvalNodeIdentity = if (approvalBoundElement) {
-                OutpostAccessibilityService.instance?.nodeIdentity(element!!, PhoneBridge.currentDisplayId())
-            } else {
-                null
-            }
-            fallbackPhase = RunPhase.WAITING_USER.name.lowercase()
-            approvalChanged.signalAll()
-            emitStateChanged()
-            var deadlineHit = false
-            while (decision == null && !stopped && !steerInbox.hasPending()) {
-                val now = System.currentTimeMillis()
-                if (RunDeadline.decision(runStartedAt, now) != RunDeadline.Deadline.WITHIN) {
-                    deadlineHit = true
-                    stopInternalLocked("run-deadline-exceeded")
-                    break
-                }
-                val ttlRem = ApprovalTtl.remainingMs(approvalIssuedAt, now)
-                if (ttlRem <= 0L) {
-                    expired = true
-                    break
-                }
-                val deadlineRem = RunDeadline.remainingMs(runStartedAt, now)
-                val waitMs = minOf(ttlRem, deadlineRem).coerceAtLeast(1L)
-                approvalChanged.await(waitMs, TimeUnit.MILLISECONDS)
-            }
-            result = if (stopped || expired || deadlineHit) {
-                ApprovalDecision.REJECT
-            } else {
-                decision ?: ApprovalDecision.REJECT
-            }
-            pending = null
-            decision = null
-            approvalBoundCall = request.call.takeIf { result == ApprovalDecision.ALLOW_ONCE && approvalBoundElement }
-            approvalIssuedAt = null
-            fallbackPhase = if (stopped) RunPhase.STOPPING.name.lowercase() else RunPhase.RUNNING.name.lowercase()
-            update = buildStreamUpdateLocked(immediate = true)
-        } finally {
-            lock.unlock()
-        }
-        if (expired) {
-            appendEvent(activeId, "approval_expired", request.call.name, "DENIED", "approval expired after TTL")
-        }
-        emitStream(update?.copy(stateChanged = true))
-        return result
-    }
-
-    private fun acquirePhone(id: String, call: ToolCall, backgroundExpected: Boolean): Boolean {
-        if (scheduler.owns(id)) return !isRunStopped()
-        val target = (call.arguments["package"] ?: call.arguments["targetPackage"]) as? String
-        if (!scheduler.acquire(id, pkg = target, timeoutMs = RunDeadline.remainingMs(runStartedAt, System.currentTimeMillis()),
-                superseded = ::directionChanged)) {
-            if (!directionChanged() && !isRunStopped()) stop("run-deadline-exceeded")
-            return false
-        }
-        if (Build.VERSION.SDK_INT >= 31 && !OutpostAccessibilityService.hasResponsiveBinding()) {
-            val repair = !activeUnattended && AgentSettingsStore(app).accessibilityRepairEnabled() &&
-                app.getSystemService(android.os.PowerManager::class.java).isInteractive
-            if (repair) BackgroundDisplayController.get(app).requestAccessibilityRepair()
-            if (!PhoneBridge.awaitConnected(1500) && repair) PhoneBridge.awaitConnected(5000)
-        }
-        return lock.withLock {
-            if (stopped) return false
-            ScreenGuard.reset()
-            OutpostAccessibilityService.instance?.cancelRequested = false
-            PhoneBridge.beginRun(PhoneBridge.hasBackgroundDisplay())
-            bindQuickPassRun(backgroundExpected || PhoneBridge.hasBackgroundDisplay() || BackgroundModeStore(app).enabled())
-            true
-        }
-    }
-
-    private fun beforeStep(reportBackgroundLoss: Boolean = false): Boolean {
-        var deadlineUpdate: StreamUpdate? = null
-        lock.lock()
-        try {
-            while (!stopped) {
-                val now = System.currentTimeMillis()
-                // P6-next #23: app-layer deadline; graceful stop, fail closed.
-                if (RunDeadline.decision(runStartedAt, now) != RunDeadline.Deadline.WITHIN) {
-                    deadlineUpdate = stopInternalLocked("run-deadline-exceeded")
-                    return false
-                }
-                if (paused) {
-                    val rem = RunDeadline.remainingMs(runStartedAt, now).coerceAtLeast(1L)
-                    controlChanged.await(rem, TimeUnit.MILLISECONDS)
-                    continue
-                }
-                if (scheduler.owns(runId) && PhoneBridge.runBackgroundLost()) {
-                    if (activeUnattended) return true
-                    if (!backgroundLost) {
-                        backgroundLost = true
-                        emitStateChanged()
-                    }
-                    updateQuickPassRunLocked()
-                    // Let an in-flight display tool return its pre-approval error before pausing.
-                    if (reportBackgroundLoss) return true
-                    val rem = minOf(250L, RunDeadline.remainingMs(runStartedAt, now)).coerceAtLeast(1L)
-                    controlChanged.await(rem, TimeUnit.MILLISECONDS)
-                    continue
-                }
-                if (backgroundLost) {
-                    backgroundLost = false
-                    emitStateChanged()
-                }
-                updateQuickPassRunLocked()
-                return true
-            }
-            return false
-        } finally {
-            lock.unlock()
-            emitStream(deadlineUpdate)
-        }
-    }
-
-    private var browserHandoffTab: String? = null
-
-    internal fun resumeBrowser(tabId: String): Boolean = lock.withLock {
-        if (stopped || pendingHandoff == null || browserHandoffTab != tabId || handoffResume != null) return false
-        handoffResume = true
-        controlChanged.signalAll()
-        true
-    }
-
-    private fun awaitHandoff(reason: String, browserTab: String? = null): Boolean {
-        if (activeUnattended) return false
-        var update: StreamUpdate? = null
-        lock.lock()
-        try {
-            browserHandoffTab = browserTab
-            pendingHandoff = reason
-            notifyParent()
-            updateQuickPassRunLocked()
-            handoffResume = null
-            handoffOutcomeNote = null
-            if (browserTab == null && PhoneBridge.runUsesBackground() && PhoneBridge.runDisplayId() > 0) {
-                val controller = BackgroundDisplayController.get(app)
-                handoffTakeover = VirtualDisplayTakeover(
-                    object : VirtualDisplayTakeover.Port {
-                        override fun topTaskId(displayId: Int): Int = controller.topTaskId(displayId)
-                        override fun packageOfTask(taskId: Int): String? = controller.packageOfTask(taskId)
-                        override fun displayOfTask(taskId: Int): Int = controller.displayOfTask(taskId)
-                        override fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): VirtualDisplayTakeover.Move =
-                            when (controller.moveTaskToDisplay(taskId, targetDisplayId)) {
-                                "OK" -> VirtualDisplayTakeover.Move.OK
-                                "UNSUPPORTED" -> VirtualDisplayTakeover.Move.UNSUPPORTED
-                                else -> VirtualDisplayTakeover.Move.FAILED
-                            }
-                    },
-                    PhoneBridge.runDisplayId(),
-                ).also { it.begin() }
-            }
-            fallbackPhase = RunPhase.WAITING_USER.name.lowercase()
-            approvalChanged.signalAll()
-            emitStateChanged()
-            while (handoffResume == null && !stopped) {
-                if (browserTab == null && scheduler.owns(runId) && PhoneBridge.runBackgroundLost()) {
-                    update = stopInternalLocked("BACKGROUND_DISPLAY_LOST")
-                    break
-                }
-                val now = System.currentTimeMillis()
-                if (RunDeadline.decision(runStartedAt, now) != RunDeadline.Deadline.WITHIN) {
-                    update = stopInternalLocked("run-deadline-exceeded")
-                    break
-                }
-                val rem = RunDeadline.remainingMs(runStartedAt, now).coerceAtLeast(1L)
-                controlChanged.await(if (browserTab == null && PhoneBridge.runUsesBackground()) minOf(rem, 200L) else rem, TimeUnit.MILLISECONDS)
-            }
-            while (handoffMoving) controlChanged.await()
-            val resumed = !stopped && handoffResume == true
-            if (!resumed) handoffTakeover?.cancel()
-            if (resumed) handoffOutcomeNote = handoffTakeover?.outcomeNote()
-            handoffTakeover = null
-            if (browserTab == null) PhoneBridge.setTakeoverHandedOver(false)
-            browserHandoffTab = null
-            pendingHandoff = null
-            updateQuickPassRunLocked()
-            handoffResume = null
-            fallbackPhase = if (stopped) RunPhase.STOPPING.name.lowercase() else RunPhase.RUNNING.name.lowercase()
-            return resumed
-        } finally {
-            lock.unlock()
-            emitStream(update)
-            emitStateChanged()
-        }
-    }
-
-    private fun finishWithFailure(id: String, message: String, releaseRun: Boolean = false) {
-        bindQuickPassRun(null)
-        val update: StreamUpdate?
-        lock.lock()
-        try {
-            if (releaseRun) { active = false; scheduler.finish(id); RunWindowPower.finished(id); finished?.let { main.post(it) } }
-            pending = null
-            pendingHandoff = null
-            handoffResume = null
-            handoffTakeover = null
-            handoffOutcomeNote = null
-            decision = null
-            paused = false
-            backgroundLost = false
-            fallbackPhase = RunPhase.FAILED.name.lowercase()
-            lastError = message
-            update = buildStreamUpdateLocked(immediate = true)
-        } finally {
-            lock.unlock()
-        }
-        emitStream(update)
-        try {
-            runs.transition(id, RunPhase.FAILED, message)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun outputText(): Any {
-        return try {
-            val output = workspace.resolve("p6-demo-output.txt")
-            if (Files.isRegularFile(output)) String(Files.readAllBytes(output), Charsets.UTF_8).take(4096) else JSONObject.NULL
-        } catch (_: Exception) {
-            JSONObject.NULL
-        }
-    }
+    internal var browserHandoffTab: String? = null
 
     internal fun error(code: String): JSONObject =
         JSONObject().put("supported", true).put("ok", false).put("code", code)
-}
-
-private class DemoModel : ModelClient {
-    private var stage = 0
-
-    override fun complete(request: ModelRequest): ModelReply {
-        return when (stage++) {
-            0 -> ModelReply.Calls(
-                listOf(ToolCall("demo-read", "workspace_read", mapOf("path" to "input.txt"))),
-            )
-
-            1 -> ModelReply.Calls(
-                listOf(
-                    ToolCall(
-                        "demo-write",
-                        "workspace_write",
-                        mapOf("path" to "p6-demo-output.txt", "content" to "P6_DEMO_OK\n"),
-                    ),
-                ),
-            )
-
-            else -> {
-                val last = request.messages.filterIsInstance<AgentMessage.Tool>().lastOrNull()
-                if (last?.content?.startsWith("DENIED") == true) {
-                    ModelReply.Text("P6 内核演示：写入被拒绝，任务没有落盘。")
-                } else {
-                    ModelReply.Text("P6 内核演示完成：已读取 input.txt 并写入 p6-demo-output.txt。")
-                }
-            }
-        }
-    }
 }
