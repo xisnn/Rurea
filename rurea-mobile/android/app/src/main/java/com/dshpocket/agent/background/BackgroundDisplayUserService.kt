@@ -617,7 +617,7 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
             private set
         @Volatile var priorGrantAuthorized = false
             private set
-        @Volatile var tcpKeepaliveAllowed = true
+        @Volatile var tcpKeepaliveAllowed = false
             private set
         private val accessibility by lazy { shell.getSystemService(AccessibilityManager::class.java) }
         private var observing = false

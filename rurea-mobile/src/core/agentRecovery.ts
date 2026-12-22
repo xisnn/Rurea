@@ -338,7 +338,7 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
     let hint = '后台虚拟屏已断开或尚未就绪，任务不会悄悄切到主屏操作；可重试连接或打开后台屏设置查看原因。';
     const actions: AgentRecoveryAction[] = [];
 
-    const wifiRequired = bg?.wifiConnected === false && bg.tcpKeepaliveEnabled === false;
+    const wifiRequired = bg?.wifiConnected === false && bg.tcpKeepaliveEnabled !== true;
     if (bg && bg.state === 'wireless_setup_required') {
       title = '需要完成内置无线调试配对';
       hint =
@@ -352,7 +352,7 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
       title = '需要开启无线调试开关';
       hint =
         wifiRequired
-          ? '移动数据连接已关闭。请连上 Wi-Fi 并打开无线调试。'
+          ? '请先连上 Wi-Fi，再在开发者选项里打开无线调试。'
           : bg.wifiConnected === false && !bg.tcpKeepaliveActive
             ? '请先连上 Wi-Fi，在开发者选项里打开无线调试。连接成功后，切回移动数据也能继续使用。'
             : '这台手机已经配对。请在开发者选项里打开无线调试后重试。';

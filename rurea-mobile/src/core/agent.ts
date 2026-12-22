@@ -742,6 +742,8 @@ export interface BackgroundDisplayStatus {
   wifiConnected?: boolean;
   tcpKeepaliveEnabled?: boolean;
   tcpKeepaliveActive?: boolean;
+  /** Only in the reply to switching keepalive off: what happened to the open port. */
+  tcpKeepaliveClose?: 'NOT_LISTENING' | 'CLOSED' | 'IN_USE' | 'FAILED' | null;
   pairingGuideActive?: boolean;
   wirelessDebugging?: boolean;
   notificationsEnabled?: boolean;

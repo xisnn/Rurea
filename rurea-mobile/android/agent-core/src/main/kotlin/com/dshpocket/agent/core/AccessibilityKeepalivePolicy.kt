@@ -1,12 +1,12 @@
 package com.dshpocket.agent.core
 
 /**
- * Pure policy for 5G loopback ADB keepalive (`127.0.0.1:5555`), package lifecycle
+ * Pure policy for the opt-in 5G ADB keepalive (port 5555, reached here through loopback), package lifecycle
  * (`FLAG_STOPPED` / disabled / uninstalled), and foreground accessibility recovery.
  */
 object AccessibilityKeepalivePolicy {
 
-    const val KEEPALIVE_ADB_PORT = 5555
+    const val KEEPALIVE_ADB_PORT = TcpKeepalivePolicy.PORT
 
     enum class ShellChannelStatus {
         AVAILABLE,
@@ -55,7 +55,7 @@ object AccessibilityKeepalivePolicy {
      * Evaluates whether an authorized local shell channel is alive.
      *
      * Wireless Debugging (`adb_wifi_enabled == 1`) is always sufficient.
-     * On mobile data (`adb_wifi_enabled == 0`), the zero-PC loopback keepalive
+     * On mobile data (`adb_wifi_enabled == 0`), the zero-PC keepalive port
      * (`service.adb.tcp.port == 5555` AND loopback `127.0.0.1:5555` reachable)
      * keeps the channel alive only while [tcpKeepaliveAllowed] is enabled.
      */
