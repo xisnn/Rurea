@@ -687,7 +687,10 @@ class AgentSkillStore(context: Context) {
             }
             val normalized = requireNotNull(normalizeSkill(input, System.currentTimeMillis())) { "invalid skill data" }
             val copy = JSONObject(normalized.toString())
-            if (format == STANDARD_FORMAT) {
+            if (format == STANDARD_FORMAT && input.optBoolean("builtin", false)) {
+                // Ships with the app and is already in place. A backup only carries its switch, never its files.
+                require(BUILTIN_PACKAGE_SEEDS.any { it.id == id && it.slug == slug }) { "unknown built-in skill" }
+            } else if (format == STANDARD_FORMAT) {
                 val packageFilesInput = input.optJSONObject("packageFiles")
                     ?: throw IllegalArgumentException("skill backup is missing package files")
                 require(packageFilesInput.length() in 1..MAX_PACKAGE_FILES) { "skill package entry limit exceeded" }
@@ -732,7 +735,9 @@ class AgentSkillStore(context: Context) {
     }
 
     internal fun restoreCustom(rows: List<JSONObject>) = synchronized(storageLock) {
-        val validated = validateBackup(rows)
+        val (builtinPackages, others) = validateBackup(rows).partition { it.optBoolean("builtin", false) && it.optString("format") == STANDARD_FORMAT }
+        // One whose files are gone is left out here and seeded again on the next read.
+        val validated = others + builtinPackages.filter { File(packageRoot, "${it.getString("packageDir")}/SKILL.md").isFile }
         val persistedRows = validated.map { row -> JSONObject(row.toString()).also { it.remove("packageFiles") } }
         val parent = packageRoot.parentFile ?: throw IllegalStateException("invalid skill storage path")
         require(!Files.isSymbolicLink(packageRoot.toPath())) { "invalid skill storage path" }
@@ -743,7 +748,8 @@ class AgentSkillStore(context: Context) {
             for (row in validated.filter { it.optString("format") == STANDARD_FORMAT }) {
                 val packageDir = File(stagingRoot, row.getString("packageDir"))
                 require(packageDir.mkdir()) { "could not restore skill package" }
-                writePackageFiles(packageDir, row.getJSONObject("packageFiles"))
+                if (row.optBoolean("builtin", false)) File(packageRoot, packageDir.name).copyRecursively(packageDir, overwrite = true)
+                else writePackageFiles(packageDir, row.getJSONObject("packageFiles"))
             }
             val hadOldRoot = packageRoot.exists()
             if (hadOldRoot) Files.move(packageRoot.toPath(), previousRoot.toPath(), StandardCopyOption.ATOMIC_MOVE)

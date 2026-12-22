@@ -87,12 +87,18 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
     }
     fun recover() {
         if (!journal.exists()) { if (staging.exists()) clearStaging(); return }
+        try { finishRestore() } catch (e: Exception) {
+            // Rurea has to start, also when this can never work. The backup file is still there to try again.
+            Log.w("Rurea", "The restore could not be finished", e)
+            journal.delete(); clearStaging()
+        }
+    }
+    private fun finishRestore() {
         val saved = journal.readText()
         val legacy = saved.trimStart().startsWith("{")
         val data = if (legacy) saved else settings.decrypt(saved)
         val extras = if (staging.isDirectory) runCatching { contents.read(staging) }.onFailure { Log.w("Rurea", "Restored chats are unreadable", it) }.getOrNull() else null
         try { restore(data.toByteArray(), extras, recovering = !legacy) } catch (e: Exception) {
-            // Rurea has to start. The settings alone went through the same path before.
             if (extras == null) throw e
             Log.w("Rurea", "Chats could not be restored", e)
             restore(data.toByteArray(), null, recovering = !legacy)
@@ -126,7 +132,8 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
             }
             row
         }
-        require(byId.size == savedSettings.size && builtin.map { it.getString("id") }.containsAll(byId.keys))
+        // A built-in skill that this version does not have is skipped, not a reason to refuse the backup.
+        require(byId.size == savedSettings.size)
         val all = builtin + custom
         skills.validateBackup(all)
         val ownerIds = all.filter { it.optString("scope") == "buddy" }.map { it.getString("buddyId") }.toSet()
@@ -156,16 +163,7 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
         peopleBackup?.let(people::restoreBackupJson)
         capsuleAppearance?.let { check(settings.saveCapsuleAppearance(it)) { "悬浮胶囊外观设置保存失败" } }
         // R27.9.8：恢复系统助手设置。缺字段时保持本机现值，不做隐式重置。
-        assistant?.let { saved ->
-            check(settings.setSystemAssistantEnabled(saved.optBoolean("enabled", settings.systemAssistantEnabled()))) {
-                "系统助手开关保存失败"
-            }
-            check(settings.setSystemAssistantForegroundFallback(
-                saved.optBoolean("foregroundFallback", settings.systemAssistantForegroundFallback()))) {
-                "系统助手前台兜底保存失败"
-            }
-            settings.setSystemAssistantCustomPackage(saved.optString("customPackage", settings.systemAssistantCustomPackage()))
-        }
+        assistant?.let(settings::restoreSystemAssistant)
         check(settings.setCloudMaxSteps(maxSteps).optInt("maxSteps") == maxSteps) { "step budget save failed" }
         settings.replaceBlocked(blocked); schedules.store.replacePlans(plans)
         check(app.getSharedPreferences("configuration-import", 0).edit().putString("appearance", style.toString()).commit())
