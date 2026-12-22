@@ -4,6 +4,7 @@ import test from 'node:test';
 import {loadSource} from './support/component-harness.mjs';
 import {hookHarness} from './support/hook-harness.mjs';
 import { clampPipRect, framePipAspectRatio, resizePip } from '../src/core/agentPip.ts';
+import { kotlinClass } from './support/kotlin-class.mjs';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const android = file => read(`android/app/src/main/java/com/dshpocket/agent/${file}.kt`);
 const core = file => read(`android/agent-core/src/main/kotlin/com/dshpocket/agent/core/${file}.kt`);
@@ -31,16 +32,16 @@ test('R18 consent, application block and escape paths are wired', () => {
   const access = core('AppAccessPolicy');
   assert.match(access, /toolName == "phone_key" && key in setOf\("back", "home"\)/);
   assert.match(core('ActionSafetyPolicy'), /PAYMENT_HARD_DENIED[\s\S]*APP_BLOCKED/);
-  assert.match(android('AgentRuntime'), /AgentSettingsStore\(app\)\.accessibilityRepairEnabled\(\)/);
+  assert.match(kotlinClass('AgentRuntime'), /AgentSettingsStore\(app\)\.accessibilityRepairEnabled\(\)/);
   assert.match(android('PhoneTools'), /AppAccessPolicy\.blockedMessage/);
-  assert.match(android('AgentModule'), /getInstalledApplications/);
+  assert.match(kotlinClass('AgentModule'), /getInstalledApplications/);
   assert.match(read('src/components/AppAccessPanel.tsx'), /已禁用/);
 });
 
 test('R18 mute ledger, scroll fallback and landscape preview are wired', () => {
   assert.match(core('AudioMuteLedger'), /if \(pkg in modes\) return false/);
-  assert.match(android('AgentRuntime'), /BackgroundAudioController\.restoreAll\(app\)/);
-  assert.match(android('AgentRuntime'), /BackgroundAudioController\.restore\(app, it\)/);
+  assert.match(kotlinClass('AgentRuntime'), /BackgroundAudioController\.restoreAll\(app\)/);
+  assert.match(kotlinClass('AgentRuntime'), /BackgroundAudioController\.restore\(app, it\)/);
   assert.match(android('OutpostAccessibilityService'), /ScrollFallbackPolicy\.shouldFallback/);
   assert.equal(framePipAspectRatio(1200, 800), 2 / 3);
   assert.equal(framePipAspectRatio(800, 1200), 1.5);

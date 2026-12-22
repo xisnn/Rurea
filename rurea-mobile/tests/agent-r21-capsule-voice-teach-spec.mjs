@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { appendVoiceTranscript, releaseVoiceHold, voiceHoldZone } from '../src/core/voiceHold.ts';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const native = name => source('android/app/src/main/java/com/dshpocket/agent/' + name + '.kt');
@@ -63,14 +64,14 @@ test('demonstration attaches a visible bar first, records filtered semantics and
   assert.match(recorder, /source\?\.isPassword/);
   assert.doesNotMatch(recorder, /event\.(text|beforeText)|captureScreenshot|takeScreenshot/);
   assert.match(core('DemonstrationRecorder'), /sameTarget[\s\S]*mergeWindow/);
-  assert.match(native('AgentRuntime'), /if \(demonstrationActive\) null else steerInbox\.nextQueued\(\)/);
+  assert.match(kotlinClass('AgentRuntime'), /if \(demonstrationActive\) null else steerInbox\.nextQueued\(\)/);
 });
 
 test('only review saves a demonstrated skill and save or discard clears transient state', () => {
   const recorder = native('TeachRureaSession');
   assert.match(recorder, /DemonstrationDraftBuilder\.edit[\s\S]*saveDemonstratedSkill\(draft\)[\s\S]*review = null/);
   assert.match(recorder, /fun discard\(\) \{\s*review = null[\s\S]*recorder\.clear\(\)/);
-  assert.match(native('AgentRuntime'), /source = draft\.source/);
+  assert.match(kotlinClass('AgentRuntime'), /source = draft\.source/);
   const store = native('AgentSkillStore');
   assert.match(store, /put\("source", row\.optString\("source"\)\.takeIf \{ it in ALLOWED_SOURCES \}\)/);
   assert.match(store, /ALLOWED_SOURCES = setOf\([^)]*"demonstrated"/);

@@ -93,7 +93,7 @@ test('3b. the deprecated 弧形快捷盘 is gone from the panel, the capsule and
   const panelSrc = read('src/components/AppAccessPanel.tsx');
   assert.doesNotMatch(panelSrc, /弧形快捷盘|setCapsuleArc|capsuleArc|arcTitles/);
   for (const file of ['AgentModule', 'AgentSettingsStore', 'FloatingCapsuleController', 'LocalConfiguration']) {
-    assert.doesNotMatch(read(`android/app/src/main/java/com/dshpocket/agent/${file}.kt`), /[Aa]rcQuick|capsuleArc|CapsuleArc/, file);
+    assert.doesNotMatch(kotlinClass(file), /[Aa]rcQuick|capsuleArc|CapsuleArc/, file);
   }
   assert.match(panelSrc, /title=\{settingsText\('lowrisk\.capsule\.title'\)\}/);
   assert.match(read('src/core/settingsStrings.ts'), /'lowrisk\.capsule\.title': '全局悬浮胶囊'/);
