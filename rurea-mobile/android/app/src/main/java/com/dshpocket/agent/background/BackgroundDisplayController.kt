@@ -36,6 +36,7 @@ import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.BackgroundDirectInputPolicy
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 import com.dshpocket.agent.core.TcpKeepalivePolicy
+import com.dshpocket.agent.core.WirelessAdbFailure
 import com.dshpocket.agent.background.adb.AdbClient
 import com.dshpocket.agent.background.adb.AdbKey
 import com.dshpocket.agent.background.adb.AdbMdnsDiscovery
@@ -661,7 +662,12 @@ class BackgroundDisplayController private constructor(
         }
         val targetHost = mdnsState.pairing?.host?.ifBlank { "127.0.0.1" } ?: "127.0.0.1"
 
-        AdbPairingClient(targetHost, targetPort, cleaned, adbKey).start()
+        try {
+            AdbPairingClient(targetHost, targetPort, cleaned, adbKey).start()
+        } catch (error: Exception) {
+            Log.w(TAG, "wireless pairing failed on port $targetPort", error)
+            throw IllegalStateException(WirelessAdbFailure.pairing(error, targetPort), error)
+        }
         modeStore.setBuiltinPaired(true)
         synchronized(lock) {
             error = null
@@ -2352,9 +2358,10 @@ class BackgroundDisplayController private constructor(
             bindHandler.post { markPermissionRevoked() }
             return
         }
+        Log.w(TAG, prefix, error)
         synchronized(lock) {
             state = "error"
-            this.error = "$prefix：${error.message ?: error.javaClass.simpleName}"
+            this.error = "$prefix：${WirelessAdbFailure.connecting(error) ?: error.message ?: error.javaClass.simpleName}"
         }
         scheduleRetry(prefix)
     }
