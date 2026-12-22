@@ -264,9 +264,15 @@ test('C3 wiring spans StorageMigrator, RunStore/RunRecovery, native stores/runti
     new URL('../android/app/src/main/java/com/dshpocket/agent/AgentThreadStore.kt', import.meta.url),
     'utf8',
   );
-  assert.match(threadStore, /StorageMigrator\.atomicWriteBytes\(/);
+  assert.match(threadStore, /files\.commit\(/);
   assert.match(threadStore, /SESSION_LIMIT_REACHED/);
   assert.match(threadStore, /fun switchSession\(/);
+  const threadFiles = fs.readFileSync(
+    new URL('../android/agent-core/src/main/kotlin/com/dshpocket/agent/core/ThreadArchiveFiles.kt', import.meta.url),
+    'utf8',
+  );
+  assert.match(threadFiles, /StorageMigrator\.atomicWriteBytes\(/);
+  assert.match(threadFiles, /StorageMigrator\.quarantineCorruptFile\(/);
 
   const runtime = fs.readFileSync(
     new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
