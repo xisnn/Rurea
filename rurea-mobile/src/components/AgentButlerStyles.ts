@@ -421,7 +421,7 @@ export function makeAgentButlerStyles(tv: Theme) {
       overflow: 'hidden',
     },
     miniAppIconImage: { width: '100%', height: '100%' },
-    miniAppIcon: { fontSize: 20 },
+    miniAppIcon: { fontSize: 20, color: C.text },
     miniAppMeta: { flex: 1, minWidth: 0 },
     miniAppOpenBtn: {
       flexShrink: 0,

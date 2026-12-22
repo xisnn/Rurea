@@ -145,6 +145,7 @@ const EXPECTED = {
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
   'MiniAppTest.kt': 16,
+  'MiniAppEditTest.kt': 9,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,

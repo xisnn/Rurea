@@ -145,7 +145,10 @@ class ActionExecutor(
                             return ToolResult(call.id, call.name, ToolStatus.DENIED, "preview rejected", digest)
                         }
                     }
-                    prepared = tool.prepareWrite(call)
+                    // A request that cannot work is the tool's own error: the user is never asked about it.
+                    prepared = try { tool.prepareWrite(call) } catch (error: IllegalArgumentException) {
+                        return ToolResult(call.id, call.name, ToolStatus.ERROR, "tool error: ${error.message}", digest)
+                    }
                     prepared?.let { digest = digestArguments(mapOf("call" to call.arguments, "base" to it.version)) }
                     approvals.decide(
                         ApprovalRequest(

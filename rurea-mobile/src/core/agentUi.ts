@@ -243,6 +243,9 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   web_fetch: { title: '读取网页正文', icon: '◪', category: 'other' },
   miniapp_create: { title: '创建离线小工具', icon: '◫', category: 'other' },
   miniapp_update: { title: '更新离线小工具', icon: '◫', category: 'other' },
+  miniapp_read_source: { title: '查看小工具代码', icon: '◫', category: 'other' },
+  miniapp_patch: { title: '修改小工具', icon: '◫', category: 'other' },
+  miniapp_undo: { title: '恢复小工具旧版本', icon: '◫', category: 'other' },
   miniapp_set_icon_from_attachment: { title: '设置小工具图标', icon: '◫', category: 'other' },
   miniapp_list: { title: '查看离线小工具', icon: '◫', category: 'other' },
   miniapp_read_data: { title: '读取小工具数据', icon: '◫', category: 'other' },
@@ -475,13 +478,17 @@ function briefToolResult(event: AgentRunEvent, expired: boolean): string {
     return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
   }
   // What these answer is a note to the model.
-  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot'].includes(event.toolName ?? '')) return '';
+  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot', 'miniapp_read_source'].includes(event.toolName ?? '')) return '';
   if (event.status !== 'OK') {
     const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
     if (coded) {
       // Advice that names tools is for the model.
       const forUser = /^[“「\u4e00-\u9fff]/.test(coded[1]) && !/[a-z]+_[a-z]+/.test(coded[1]);
       return forUser ? normalizeStepSnippet(coded[1]) : describeToolFailure(detail) ?? '';
+    }
+    const plain = /^tool error:\s*([\s\S]+)/.exec(detail.trim());
+    if (plain && /[\u4e00-\u9fff]/.test(plain[1])) {
+      return normalizeStepSnippet(plain[1].replace(/[^。]*[a-z]+_[a-z]+[^。]*。?/g, ''));
     }
   }
   // Screen reads answer with JSON, sometimes after a readable first line.

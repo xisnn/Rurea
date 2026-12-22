@@ -551,7 +551,10 @@ if (ctx.toolName == "phone_open") {
             return Verdict(Tier.AUTONOMOUS, "DOCUMENT_AUTONOMOUS", "creates a new local document deliverable")
         }
 
-        if (ctx.toolName in setOf("miniapp_delete", "miniapp_update") ||
+        if (ctx.toolName in setOf("miniapp_update", "miniapp_patch", "miniapp_undo")) {
+            return Verdict(Tier.REQUIRE_APPROVAL, "MINIAPP_CHANGE", "只改界面和功能，数据不变；改之前的版本会保留")
+        }
+        if (ctx.toolName == "miniapp_delete" ||
             ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] !in setOf("append", "append_many", "insert")) {
             return Verdict(Tier.REQUIRE_APPROVAL, "MINIAPP_CHANGE", "覆盖或删除小工具内容需要确认")
         }

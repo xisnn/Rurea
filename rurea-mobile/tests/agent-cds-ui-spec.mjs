@@ -192,6 +192,8 @@ test('step lines read as sentences: no JSON, no English refusals, no extra step 
     ['ERROR', 'HTTP_404: failed to fetch https://example.com', '失败 · 网页打不开'],
     ['ERROR', 'INVALID_ELEMENT', '失败'],
     ['ERROR', 'exit 1: no such file', '失败 · exit 1: no such file'],
+    ['ERROR', 'tool error: 第 1 处：没有这段原文，什么都没有改。请先用 miniapp_read_source 读取最新代码。', '失败 · 第 1 处：没有这段原文，什么都没有改。'],
+    ['ERROR', 'tool error: symlink is not allowed', '失败 · tool error: symlink is not allowed'],
     ['DENIED', 'APP_BLOCKED: com.example.pay is disabled in Rurea App access. Do not retry.', '已拦截 · 你已禁止 Rurea 使用这个应用'],
     ['DENIED', 'SENSITIVE_SCREEN: DSH Outpost itself; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 当前是 Rurea 自己的页面，不读取也不操作'],
     ['DENIED', 'SENSITIVE_SCREEN: password field; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 敏感页面已拦截，可返回或换应用离开'],

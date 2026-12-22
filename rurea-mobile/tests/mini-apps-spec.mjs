@@ -28,6 +28,7 @@ const {
   formatMiniAppBadge,
   formatMiniAppCapabilityBadge,
   formatMiniAppPermissionSummary,
+  formatMiniAppVersion,
   formatMissingShortcutNotice,
   hasMiniAppPermissionsMenu,
   isMiniAppPublicNetworkEnabled,
@@ -212,7 +213,13 @@ test('workbench pure helpers format creation/edit drafts, badges, pairs, and mis
   const edited = buildMiniAppEditDraft({id: 'water_log', name: '每日喝水打卡'});
   assert.ok(edited.includes('water_log'));
   assert.ok(edited.includes('每日喝水打卡'));
-  assert.ok(edited.includes('miniapp_update'));
+  assert.ok(edited.includes('miniapp_read_source') && edited.includes('miniapp_patch'));
+
+  const at = new Date(2026, 11, 3, 9, 5).getTime();
+  assert.deepEqual(formatMiniAppVersion({version: 3, updatedAt: at, note: '打卡按钮改大'}), {
+    title: '第 3 版 · 12 月 3 日 09:05', detail: '之后的改动：打卡按钮改大',
+  });
+  assert.equal(formatMiniAppVersion({version: 1, updatedAt: at}).detail, '之后又改过一次');
 
   assert.equal(formatMiniAppBadge({recordCount: 5, kvCount: 2}), '5 条记录');
   assert.equal(formatMiniAppBadge({recordCount: 0, kvCount: 3}), '3 项数据');
@@ -616,4 +623,57 @@ test('R27.29 Leg 2 runtime permission modal decision matrix and UI/prompt wiring
   }
   const runtimeKt = kotlinClass('AgentRuntime');
   assert.ok(runtimeKt.includes('MiniAppPromptGuide.PACK_GUIDE'));
+});
+
+test('the version list says what each change did and restores only after a confirmation', async () => {
+  const calls = [];
+  const dialogs = [];
+  const app = {id: 'water', name: '每日喝水', icon: '杯', description: '', version: 4, olderVersions: 2};
+  const bridge = {
+    manageMiniApp: async (op, id) => {
+      calls.push([op, id]);
+      if (op === 'list') return JSON.stringify([app, {id: 'sleep', name: '睡眠', icon: '月', description: '', version: 1}]);
+      if (op === 'versions') return JSON.stringify([
+        {version: 3, name: '每日喝水', updatedAt: 1_700_000_000_000, chars: 9, note: '标题换成蓝色'},
+        {version: 1, name: '每日喝水', updatedAt: 1_600_000_000_000, chars: 8},
+      ]);
+      return 'true';
+    },
+    restoreMiniAppVersion: async (id, version) => { calls.push(['restore', id, version]); return JSON.stringify(app); },
+  };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const h = componentHarness('screens/MiniAppsScreen.tsx', 'MiniAppsScreen', {active: true}, {
+    'react-native': {requireNativeComponent: name => name, Pressable: 'Pressable'},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({bottom: 0})},
+    '../components/Header': {Header: 'Header'},
+    '../components/MotionModal': {MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim', SheetContentScrollView: 'SheetContentScrollView'},
+    '../components/MotionPressable': {MotionPressable: 'Pressable'},
+    '../components/RureaDialog': {useDialog: () => (title, message, buttons) => dialogs.push({title, message, buttons})},
+    '../nav/NavHost': {useNav: () => ({push() {}, popToRoot() {}})},
+    '../design/typography': {typography: {}},
+    './outpostBridge': {getOutpostAgentNative: () => bridge},
+  });
+  h.effects.forEach(run => run());
+  await settle();
+  h.render();
+
+  h.button('更多操作 睡眠').props.onPress();
+  h.render();
+  assert.equal(h.button('历史版本'), undefined, 'an app that was never changed has nothing to go back to');
+  h.button('更多操作 每日喝水').props.onPress();
+  h.render();
+  h.button('历史版本').props.onPress();
+  await settle();
+  h.render();
+  assert.match(h.text(), /第 3 版/);
+  assert.match(h.text(), /之后的改动：标题换成蓝色/);
+
+  h.button('恢复到第 3 版').props.onPress();
+  assert.ok(!calls.some(call => call[0] === 'restore'), 'nothing changes before the confirmation');
+  assert.match(dialogs[0].title, /第 3 版/);
+  assert.match(dialogs[0].message, /已有数据不变/);
+  dialogs[0].buttons.find(button => button.text === '恢复').onPress();
+  await settle();
+  assert.deepEqual(calls.find(call => call[0] === 'restore'), ['restore', 'water', 3]);
+  assert.equal(calls.filter(call => call[0] === 'list').length, 2, 'the shelf is read again');
 });

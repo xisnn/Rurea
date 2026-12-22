@@ -12,6 +12,7 @@ export {
   formatMiniAppBadge,
   formatMiniAppCapabilityBadge,
   formatMiniAppPermissionSummary,
+  formatMiniAppVersion,
   formatMissingShortcutNotice,
   getMiniAppCapabilityTier,
   hasMiniAppPermissionsMenu,
@@ -96,9 +97,19 @@ export interface MiniAppSummary {
   version: number;
   kvCount?: number;
   recordCount?: number;
+  /** How many older versions can be brought back; absent when there are none. */
+  olderVersions?: number;
   capabilityTier?: MiniAppCapabilityTier;
   declaredPermissions?: MiniAppDeclaredPermissions;
   permissionGrant?: MiniAppPermissionGrant;
+}
+/** An older version that can be brought back. `note` says what the change after it did. */
+export interface MiniAppVersion {
+  version: number;
+  name: string;
+  updatedAt: number;
+  chars: number;
+  note?: string;
 }
 export interface MiniAppData {
   kv: Record<string, unknown>;
@@ -121,6 +132,7 @@ export interface MiniAppLaunchTarget {
 
 interface MiniAppNative {
   manageMiniApp(op: string, id: string): Promise<string>;
+  restoreMiniAppVersion(id: string, version: number): Promise<string>;
   transferMiniApp(id: string | null): Promise<string | null>;
   openShortcutPermissionSettings?: () => Promise<boolean>;
   setMiniAppPermissions?: (id: string, grantJson: string) => Promise<string>;
@@ -132,6 +144,9 @@ const native = (): MiniAppNative => getOutpostAgentNative<MiniAppNative>()!;
 export const miniApps = {
   list: async (): Promise<MiniAppSummary[]> => JSON.parse(await native().manageMiniApp('list', '')),
   data: async (id: string): Promise<MiniAppData> => JSON.parse(await native().manageMiniApp('data', id)),
+  versions: async (id: string): Promise<MiniAppVersion[]> => JSON.parse(await native().manageMiniApp('versions', id)),
+  restoreVersion: async (id: string, version: number): Promise<MiniAppSummary> =>
+    JSON.parse(await native().restoreMiniAppVersion(id, version)),
   getPermissions: async (id: string): Promise<MiniAppPermissionsInfo> =>
     JSON.parse(await native().manageMiniApp('getPermissions', id)),
   setPermissions: async (

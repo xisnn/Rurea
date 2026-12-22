@@ -32,6 +32,7 @@ import {
   formatMiniAppBadge,
   formatMiniAppCapabilityBadge,
   formatMiniAppPermissionSummary,
+  formatMiniAppVersion,
   formatMissingShortcutNotice,
   hasMiniAppPermissionsMenu,
   isMiniAppPublicNetworkEnabled,
@@ -42,6 +43,7 @@ import {
   type MiniAppPermissionRequestEvent,
   type MiniAppPermissionsInfo,
   type MiniAppSummary,
+  type MiniAppVersion,
 } from '../core/miniApps';
 import {useMotionPreference} from '../design/motion';
 import {useTheme} from '../design/theme';
@@ -93,6 +95,7 @@ const Action = React.memo(function Action({
 });
 
 const MiniAppIconContent = React.memo(function MiniAppIconContent({app, textStyle}: {app: MiniAppSummary; textStyle: TextStyle}) {
+  const {colors} = useTheme();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
@@ -108,7 +111,7 @@ const MiniAppIconContent = React.memo(function MiniAppIconContent({app, textStyl
       />
     );
   }
-  return <Text style={textStyle}>{app.icon}</Text>;
+  return <Text style={[textStyle, {color: colors.text}]}>{app.icon}</Text>;
 });
 
 export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniAppSummary}>) {
@@ -931,7 +934,8 @@ export function MiniAppsScreen({
   const [notice, setNotice] = useState(() => formatMissingShortcutNotice(missingShortcutId));
   const [noticeShortcutAction, setNoticeShortcutAction] = useState(false);
   const [menuApp, setMenuApp] = useState<MiniAppSummary | null>(null);
-  const [sheetMode, setSheetMode] = useState<'actions' | 'data' | 'permissions'>('actions');
+  const [sheetMode, setSheetMode] = useState<'actions' | 'data' | 'permissions' | 'versions'>('actions');
+  const [versions, setVersions] = useState<MiniAppVersion[]>([]);
   const [currentData, setCurrentData] = useState<MiniAppData | null>(null);
   const [currentPerms, setCurrentPerms] = useState<MiniAppPermissionsInfo | null>(null);
   const [permBusy, setPermBusy] = useState(false);
@@ -1055,6 +1059,39 @@ export function MiniAppsScreen({
       });
     },
     [run],
+  );
+
+  const openVersionsView = useCallback(
+    (app: MiniAppSummary) => {
+      run(async () => {
+        setVersions(await miniApps.versions(app.id));
+        setSheetMode('versions');
+      });
+    },
+    [run],
+  );
+
+  const restoreVersion = useCallback(
+    (app: MiniAppSummary, item: MiniAppVersion) => {
+      closeSheet();
+      dialog(
+        `恢复到第 ${item.version} 版？`,
+        `「${app.name}」的界面和功能会换回这一版，已有数据不变。现在这一版也会留在历史版本里。`,
+        [
+          {text: '取消', style: 'cancel'},
+          {
+            text: '恢复',
+            onPress: () =>
+              run(async () => {
+                await miniApps.restoreVersion(app.id, item.version);
+                await refresh();
+                setNotice(`已恢复到第 ${item.version} 版`);
+              }),
+          },
+        ],
+      );
+    },
+    [closeSheet, dialog, refresh, run],
   );
 
   const openPermissionsView = useCallback(
@@ -1370,9 +1407,17 @@ export function MiniAppsScreen({
                   <SheetRow
                     glyph="✎"
                     label="继续改"
-                    hint="回对话原地更新，完整保留本地数据"
+                    hint="回对话说要改哪里，其余和数据不变"
                     onPress={() => editApp(menuApp)}
                   />
+                  {menuApp.olderVersions ? (
+                    <SheetRow
+                      glyph="↺"
+                      label="历史版本"
+                      hint={`改坏了可以恢复，共 ${menuApp.olderVersions} 个旧版本`}
+                      onPress={() => openVersionsView(menuApp)}
+                    />
+                  ) : null}
                   {hasMiniAppPermissionsMenu(menuApp) ? (
                     <SheetRow
                       glyph="⚙"
@@ -1408,6 +1453,57 @@ export function MiniAppsScreen({
                     tone="danger"
                     onPress={() => change(menuApp, 'delete')}
                   />
+                </View>
+              ) : sheetMode === 'versions' ? (
+                <View style={styles.dataSheetBody}>
+                  <View style={styles.dataSheetBar}>
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityLabel="返回操作菜单"
+                      feedback="button"
+                      onPress={() => setSheetMode('actions')}
+                      style={[styles.dataBackBtn, {backgroundColor: colors.fillControl}]}
+                    >
+                      <Text style={[styles.dataBackText, {color: colors.text}]}>‹ 返回</Text>
+                    </MotionPressable>
+                    <View style={[styles.dataCountPill, {backgroundColor: colors.brandWash}]}>
+                      <Text style={[styles.dataCountText, {color: colors.brand}]}>现在是第 {menuApp.version} 版</Text>
+                    </View>
+                  </View>
+                  <SheetContentScrollView style={styles.dataScroll} contentContainerStyle={styles.dataScrollContent}>
+                    {versions.map(item => {
+                      const row = formatMiniAppVersion(item);
+                      return (
+                        <View
+                          key={item.version}
+                          style={[
+                            styles.dataItem,
+                            styles.versionItem,
+                            {backgroundColor: colors.bgRaised, borderColor: colors.border},
+                          ]}
+                        >
+                          <View style={styles.sheetRowCopy}>
+                            <Text style={[styles.versionTitle, {color: colors.text}]}>{row.title}</Text>
+                            <Text style={[styles.sheetRowHint, {color: colors.textSecondary}]} numberOfLines={2}>
+                              {row.detail}
+                            </Text>
+                          </View>
+                          <MotionPressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`恢复到第 ${item.version} 版`}
+                            feedback="button"
+                            onPress={() => restoreVersion(menuApp, item)}
+                            style={[styles.dataBackBtn, {backgroundColor: colors.brandWash}]}
+                          >
+                            <Text style={[styles.dataBackText, {color: colors.brand}]}>恢复</Text>
+                          </MotionPressable>
+                        </View>
+                      );
+                    })}
+                    {versions.length === 0 ? (
+                      <Text style={[styles.dataEmpty, {color: colors.textTertiary}]}>没有可以恢复的旧版本</Text>
+                    ) : null}
+                  </SheetContentScrollView>
                 </View>
               ) : sheetMode === 'permissions' ? (
                 <View style={styles.dataSheetBody}>
@@ -1789,6 +1885,8 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 4,
   },
+  versionItem: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  versionTitle: {fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums']},
   dataKey: {fontSize: 12, fontWeight: '700'},
   dataTime: {fontSize: 11, fontVariant: ['tabular-nums']},
   dataRow: {fontSize: 12, lineHeight: 18, fontFamily: 'monospace'},

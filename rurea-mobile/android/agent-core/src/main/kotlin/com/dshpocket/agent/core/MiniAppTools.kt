@@ -23,7 +23,8 @@ object MiniAppPromptGuide {
             "3. Zero-config sandboxed bridges ONLY: NEVER use external <script src>, external CSS CDNs, or direct browser fetch() to external URLs (WebView CSP blocks them). Use window.RureaMiniApp exclusively:\n" +
             "   - Public read-only HTTPS GET via await window.RureaMiniApp.fetchPublic(url, { timeoutMs? }) and audio via await window.RureaMiniApp.playAudio(url) / window.RureaMiniApp.stopAudio() (must declare host & Chinese reason in permissions.network.domains). Preferred China-accessible free no-key sources: word pronunciation `dict.youdao.com` (`https://dict.youdao.com/dictvoice?audio=<word>&type=2` US / `type=1` UK, with offline silent/text fallback); live weather & geocoding `api.open-meteo.com` & `geocoding-api.open-meteo.com` (bundle common city coordinates & cache last result); live exchange rates `open.er-api.com` / `api.frankfurter.app` (cache last rates).\n" +
             "   - User AI via await window.RureaMiniApp.askAI({ prompt, system?, mediaIds?, jsonMode?, maxTokens? }) (must declare permissions.ai = { enabled: true, vision: boolean, reason: '...' }; pair with await window.RureaMiniApp.pickPhoto() to pass mediaIds for vision).\n" +
-            "4. Graceful in-app error UX: always catch bridge errors and show friendly Chinese guidance for VISION_UNSUPPORTED (prompt user to switch to a vision-capable model in Rurea settings), PERMISSION_DENIED / PERMISSION_PAUSED (guide user to re-enable in 权限管理), RATE_LIMITED, BUSY, and offline/timeout — never blank screens or raw English stack traces."
+            "4. Graceful in-app error UX: always catch bridge errors and show friendly Chinese guidance for VISION_UNSUPPORTED (prompt user to switch to a vision-capable model in Rurea settings), PERMISSION_DENIED / PERMISSION_PAUSED (guide user to re-enable in 权限管理), RATE_LIMITED, BUSY, and offline/timeout — never blank screens or raw English stack traces.\n" +
+            "5. Changing an existing app: never rewrite it from memory and never resend the whole page for a small change. First call miniapp_read_source (with `find` for the text or CSS class in question), then miniapp_patch with only the pieces that change; the user's data stays. Use miniapp_update only when most of the page is new. Every change keeps the version before it: when the user is unhappy with a change or asks to go back, call miniapp_undo."
 
     const val TOOL_USAGE =
         "Use one self-contained HTML document with inline styles and scripts (NEVER load external <script src>, CSS CDN, or raw browser fetch() to external URLs; WebView CSP blocks all direct external loads). " +
@@ -49,6 +50,7 @@ fun miniAppTools(
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
     val optionalDefinitions = listOf("iconAttachment", "permissions")
     val usage = MiniAppPromptGuide.TOOL_USAGE
+    val noteField = mapOf("type" to "string", "description" to "What this change does, in a few Chinese words, for the user's version list")
     fun tool(name: String, description: String, required: List<String>, optional: List<String> = emptyList(),
              run: (Map<String, String>) -> JsonElement): AgentTool = object : AgentTool {
         override val risk = if (name in setOf("miniapp_list", "miniapp_read_data")) ToolRisk.READ else ToolRisk.WRITE
@@ -59,6 +61,7 @@ fun miniAppTools(
                 "valueJson" -> mapOf("type" to "string", "description" to "A serialized JSON value (for op='append_many', a non-empty JSON array of 50-80 items per batch)")
                 "iconAttachment", "attachmentPath" -> mapOf("type" to "string", "description" to "Optional chat image reference: 'latest', 1-based image index ('1'), or its 'uploads/...' workspacePath")
                 "permissions" -> mapOf("type" to "string", "description" to "Optional JSON string declaring controlled network/AI permissions (only after user agrees): {\"ai\":{\"enabled\":true,\"vision\":false,\"reason\":\"...\"},\"network\":{\"domains\":[{\"host\":\"api.open-meteo.com\",\"reason\":\"...\"}]}}. Omit for offline apps.")
+                "note" -> noteField
                 else -> mapOf("type" to "string")
             } }, "required" to required))
         override fun execute(call: ToolCall): ToolOutput {
@@ -73,7 +76,7 @@ fun miniAppTools(
         val defined = store.define(buildJsonObject {
             args.forEach { (k, v) ->
                 when (k) {
-                    "iconAttachment" -> Unit
+                    "iconAttachment", "note" -> Unit
                     "permissions" -> {
                         val trimmed = v.trim()
                         if (trimmed.isEmpty() || trimmed == "null") {
@@ -87,7 +90,7 @@ fun miniAppTools(
             }
             sourceSessionId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceSessionId", it) }
             sourceBuddyId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceBuddyId", it) }
-        }, update)
+        }, update, args["note"])
         val finalSummary = if (iconAttachment != null) {
             val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }
             val jpeg = loader.loadIconJpeg(iconAttachment)
@@ -99,7 +102,8 @@ fun miniAppTools(
     }
     return listOf(
         tool("miniapp_create", "Create a new local mini app. $usage", definitions, optionalDefinitions) { define(it, false) },
-        tool("miniapp_update", "Replace the definition of an existing app, retaining its data. $usage", definitions, optionalDefinitions) { define(it, true) },
+        tool("miniapp_update", "Replace the whole definition of an existing app, retaining its data. Only when most of the page is new: for anything smaller use miniapp_read_source and miniapp_patch. $usage", definitions, optionalDefinitions + "note") { define(it, true) },
+        MiniAppReadSourceTool(store), MiniAppPatchTool(store, onDefined), MiniAppUndoTool(store, onDefined),
         tool("miniapp_set_icon_from_attachment", "Set a mini app's custom photo icon (shown in the shelf, chat card, and pinned Android desktop shortcut) from a user-attached chat photo. Pass attachmentPath='latest' (default) or the image's 'uploads/...' workspacePath.",
             listOf("miniappId"), listOf("attachmentPath")) { args ->
             val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }
