@@ -290,6 +290,8 @@ test('background pairing reuses the native guide and retries without claiming an
     '../components/BackgroundScreenFullscreenModal': { BackgroundScreenFullscreenModal: 'Modal' },
     '../components/SystemAssistantCard': { SystemAssistantCard: 'SystemAssistantCard' },
   });
+  screen.button('先跳过').props.onPress();
+  screen.render();
   assert.ok(screen.button('设置悬浮窗权限'));
   assert.equal(screen.button('无线调试 6 位配对码'), undefined);
   screen.button('手填配对码').props.onPress();

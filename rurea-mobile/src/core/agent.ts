@@ -1,5 +1,7 @@
 import { NativeEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { getOutpostAgentNative } from './outpostBridge';
+import type { AccessibilityState } from './settingsPreflight';
+import type { GuideFailure } from './vendorSetupGuide';
 
 export const AGENT_STREAM_EVENT = 'agentStream';
 export const AGENT_CAPABILITIES_EVENT = 'agentCapabilitiesChanged';
@@ -756,6 +758,24 @@ export interface WirelessPairingSettingsResult {
   guideShown?: boolean;
 }
 
+/** 手机设置引导要的状态，来自系统设置。 */
+export interface VendorSetupState {
+  accessibility: AccessibilityState;
+  /** 系统限制了侧载应用的无障碍权限，要先在应用信息里放开 */
+  restricted: boolean;
+  developerPage: boolean;
+  developerOptions: boolean;
+  wirelessSupported: boolean;
+  /** 这台手机连点版本号的路径；有总开关的手机为 null */
+  developerPath: string | null;
+  /** 能不能提供「自动打开」 */
+  autoAvailable: boolean;
+  authHint: 'oplus' | 'xiaomi' | null;
+}
+
+/** 一次「自动打开」的结果；manual = 这台手机要自己来。 */
+export type VendorSetupOutcome = 'done' | 'manual' | Exclude<GuideFailure, 'noPermission'>;
+
 export interface BackgroundShizukuOpenResult {
   opened: boolean;
   installed: boolean;
@@ -1087,6 +1107,9 @@ interface NativeAgent {
   backgroundPairWireless(pairCode: string, port: number): Promise<string>;
   backgroundConnectBuiltin(port: number): Promise<string>;
   openWirelessDebuggingSettings(): Promise<string>;
+  vendorSetupState(): Promise<string>;
+  runVendorSetup(): Promise<string>;
+  openAppInfoSettings(): Promise<boolean>;
   openWifiSettings(): Promise<string>;
   backgroundFrame(): Promise<string | null>;
   backgroundForegroundApp?(): Promise<string>;
@@ -1603,6 +1626,9 @@ export const agentClient = {
     JSON.parse(await native().backgroundConnectBuiltin(port)) as BackgroundDisplayStatus,
   openWirelessDebuggingSettings: async () =>
     JSON.parse(await native().openWirelessDebuggingSettings()) as WirelessPairingSettingsResult,
+  vendorSetupState: async () => JSON.parse(await native().vendorSetupState()) as VendorSetupState,
+  runVendorSetup: async () => (await native().runVendorSetup()) as VendorSetupOutcome,
+  openAppInfoSettings: async () => native().openAppInfoSettings(),
   openWifiSettings: async () =>
     JSON.parse(await native().openWifiSettings()) as { opened: boolean },
   backgroundFrame: async () => native().backgroundFrame(),

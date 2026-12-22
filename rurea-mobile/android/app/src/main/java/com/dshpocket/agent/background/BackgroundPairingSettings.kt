@@ -37,14 +37,13 @@ internal object BackgroundPairingSettings {
             }
             SettingsTarget.DEVELOPER_OPTIONS -> {
                 title = "先开启开发者选项"
-                instructions = "打开系统设置里的「开发者选项」总开关，然后返回 Rurea，再点一次「打开无线调试设置」。"
+                instructions = "打开系统设置里的「开发者选项」总开关，然后返回 Rurea 继续。"
                 button = "去开发者选项"
                 manualTarget = target
             }
             else -> {
                 title = "先开启开发者选项"
-                val versionPath = listOfNotNull("关于手机", route?.intermediateLabel, route?.targetLabels?.firstOrNull() ?: "版本号").joinToString(" → ")
-                instructions = "在系统设置的「$versionPath」连续点按，通常需要 7 次，直到系统提示已开启开发者选项。然后返回 Rurea，再点一次「打开无线调试设置」。"
+                instructions = "在系统设置的「${VendorSetupProfile.versionPath(route)}」连续点按，通常需要 7 次，直到系统提示已开启开发者选项。然后返回 Rurea 继续。"
                 button = "去关于手机"
                 manualTarget = target
             }

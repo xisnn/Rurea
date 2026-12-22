@@ -30,6 +30,7 @@ import com.dshpocket.agent.background.MainScreenSpillMonitor
 import com.dshpocket.agent.core.ModelCapabilityProbe
 import com.dshpocket.agent.core.ModelCatalogFetcher
 import com.dshpocket.agent.core.AppCatalog
+import com.dshpocket.agent.core.AssistedVendorSetup
 import com.dshpocket.agent.core.AppPlaybook
 import com.dshpocket.agent.core.AppPlaybookPatch
 import com.dshpocket.agent.core.CloudModelClient
@@ -48,7 +49,9 @@ import com.dshpocket.BuildConfig
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** P6-0 thin bridge: the native runtime owns the run; RN reads snapshots and decides approvals. */
 class AgentModule(private val react: ReactApplicationContext) : ReactContextBaseJavaModule(react) {
@@ -1836,6 +1839,63 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
             } catch (error: Exception) {
                 fail(promise, error)
             }
+        }
+    }
+
+    @ReactMethod
+    fun vendorSetupState(promise: Promise) {
+        probeExecutor.execute {
+            try {
+                promise.resolve(vendorSetupState(react).toString())
+            } catch (error: Exception) {
+                fail(promise, error)
+            }
+        }
+    }
+
+    private val vendorSetupRunning = AtomicBoolean(false)
+
+    /** 用户点「自动打开」：可能要等他处理系统确认框，所以用独立线程，不占用探测线程。 */
+    @ReactMethod
+    fun runVendorSetup(promise: Promise) {
+        val service = OutpostAccessibilityService.instance
+        if (service == null || !vendorSetupRunning.compareAndSet(false, true)) {
+            promise.resolve(AssistedVendorSetup.outcomeCode(AssistedVendorSetup.AssistedOutcome.NeedsManual))
+            return
+        }
+        thread(name = "dsh-vendor-setup", isDaemon = true) {
+            try {
+                releaseIdleDisplayForSystemAuth(react)
+                val controller = BackgroundDisplayController.get(react)
+                val outcome = runAssistedVendorSetup(
+                    service,
+                    AccessibilityOverlayUi(service),
+                    pairingNeeded = !controller.status().optBoolean("builtinPaired"),
+                ) {
+                    controller.startPairingGuide()
+                    true
+                }
+                promise.resolve(AssistedVendorSetup.outcomeCode(outcome))
+            } catch (error: Exception) {
+                fail(promise, error)
+            } finally {
+                vendorSetupRunning.set(false)
+            }
+        }
+    }
+
+    /** 「受限制的设置」只能在应用信息页里放开。 */
+    @ReactMethod
+    fun openAppInfoSettings(promise: Promise) {
+        try {
+            releaseIdleDisplayForSystemAuth(react)
+            react.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${react.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            promise.resolve(true)
+        } catch (error: Exception) {
+            fail(promise, error)
         }
     }
 

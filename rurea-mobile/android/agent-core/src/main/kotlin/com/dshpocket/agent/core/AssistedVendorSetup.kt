@@ -17,7 +17,7 @@ package com.dshpocket.agent.core
  *                            且（见过设置后 或 不是 Rurea 自己）
  *  5. 找可点祖先          —— 标签节点向上找 3 层内第一个 isClickable && !isCheckable 的祖先
  *  6. 找关着的开关        —— isCheckable && !isChecked && className.endsWith("Switch")，
- *                            标签匹配自己或父节点子树（12 层 BFS）内
+ *                            只认开关自己那一行的文字：往上找到第一层带文字的祖先为止
  *  7. 有歧义就不动        —— distinct().take(2).singleOrNull()，找到两个候选就放弃
  *  8. 点击前重新校验      —— refresh() && isVisibleToUser && isEnabled && 不是密码框 && windowId 匹配
  *                            && 还是找到它时的那个控件（同类 / 同文案 / 同勾选状态）
@@ -28,8 +28,8 @@ package com.dshpocket.agent.core
  *
  * ## 明确不做的（边界）
  * - **不代点系统安全确认弹窗**（「允许 USB 调试吗」「允许在此网络上使用无线调试吗」）——
- *   检测到模态框只提示用户，由 [AssistedSetupRunner] 返回 BLOCKED；
- *   AOSP 的确认框由系统进程弹出（包名 android，不是设置包），同样只提示、不干等超时；
+ *   检测到就提示用户并等他自己处理（最多 [USER_CONFIRM_MS]），处理完接着走，没处理就返回 BLOCKED；
+ *   AOSP 的确认框由系统进程弹出（包名 android，不是设置包），同样处理；
  * - **不碰密码输入框** —— [MODAL_IDS] 整页排除；
  * - 不替用户启动 Shizuku、不代点 su 授权框；
  * - 不代开通知监听、不申请悬浮窗权限（提示浮层跟着无障碍服务走）。
@@ -51,6 +51,9 @@ object AssistedVendorSetup {
     /** 整个代点过程的总超时 */
     const val TOTAL_TIMEOUT_MS = 60_000L
 
+    /** 等用户处理系统确认框 / 锁屏密码的上限；这段时间不算进 [TOTAL_TIMEOUT_MS] */
+    const val USER_CONFIRM_MS = 45_000L
+
     /** 开关 / 配对入口稳定期 */
     const val STABLE_MS = 1_200L
 
@@ -69,11 +72,17 @@ object AssistedVendorSetup {
     /** 可点祖先最多向上找几层 */
     const val CLICKABLE_ANCESTOR_DEPTH = 3
 
+    /** 从开关往上最多找几层，找到它那一行的文字 */
+    const val SWITCH_ROW_DEPTH = 4
+
     /** 手势兜底点击的按住时长 */
     const val GESTURE_HOLD_MS = 50L
 
     /** TYPE_APPLICATION */
     const val WINDOW_TYPE_APPLICATION = 1
+
+    /** TYPE_ACCESSIBILITY_OVERLAY：Rurea 自己的提示条和填码卡 */
+    const val WINDOW_TYPE_ACCESSIBILITY_OVERLAY = 4
 
     /** 模态 / 密码框的资源名：出现即整页不可操作。 */
     val MODAL_IDS: Set<String> = setOf(
@@ -120,6 +129,28 @@ object AssistedVendorSetup {
         data class Failed(val reason: AssistedFailure) : AssistedOutcome
     }
 
+    /** 给界面的结果代号；失败原因与引导页的提示一一对应。 */
+    fun outcomeCode(outcome: AssistedOutcome): String = when (outcome) {
+        AssistedOutcome.Done -> "done"
+        AssistedOutcome.NeedsManual -> "manual"
+        is AssistedOutcome.Failed -> when (outcome.reason) {
+            AssistedFailure.BLOCKED -> "blocked"
+            AssistedFailure.NOT_FOUND -> "notFound"
+            AssistedFailure.AMBIGUOUS -> "ambiguous"
+            AssistedFailure.OTHER_APP -> "otherApp"
+            AssistedFailure.REFUSED -> "refused"
+            AssistedFailure.TURNED_BACK -> "turnedBack"
+        }
+    }
+
+    /** 能不能提供「自动打开」：无障碍真的在运行、系统有无线调试、这台机器的走法核对过。 */
+    fun autoAvailable(
+        accessibility: SetupStateProbe.AccessibilityTriState,
+        wirelessSupported: Boolean,
+        route: DeveloperOptionsRoute?,
+    ): Boolean = accessibility == SetupStateProbe.AccessibilityTriState.ON &&
+        wirelessSupported && route?.wirelessLayout != null
+
     /** 要代点哪几步。 */
     data class AssistedPlan(
         val needDeveloperOptions: Boolean = false,
@@ -156,7 +187,9 @@ object AssistedVendorSetup {
         ownPackage: String,
         sawSettings: Boolean,
     ): Boolean {
-        val top = windows.filter { it.isActive || it.isFocused }.maxByOrNull { it.layer } ?: return false
+        val top = windows
+            .filter { (it.isActive || it.isFocused) && it.type != WINDOW_TYPE_ACCESSIBILITY_OVERLAY }
+            .maxByOrNull { it.layer } ?: return false
         val packageName = top.packageName ?: return false
         if (packageName == settingsPackage || packageName in SYSTEM_PACKAGES) return false
         return sawSettings || packageName != ownPackage
@@ -212,16 +245,27 @@ object AssistedVendorSetup {
         }
     }
 
-    /** 铁律 6：标签匹配自己或父节点子树（12 层 BFS）内。 */
+    /**
+     * 铁律 6：标签必须在开关自己那一行里。
+     * 往上走到第一层带有「开关以外的文字」的祖先，那就是这一行；它不匹配就是不匹配，
+     * 不再往上找 —— 再往上是整个列表，会把别的行的开关认成目标。
+     */
     fun switchMatchesLabels(
         switch: UiNode,
         parents: Map<Long, UiNode>,
         labels: List<String>,
     ): Boolean {
-        val scopes = listOfNotNull(switch, parents[switch.parentId])
-        return scopes.any { scope ->
-            subtreeTexts(scope).any { text -> labels.any { label -> text.contains(label, ignoreCase = true) } }
+        fun matches(texts: List<String>) = texts.any { text -> labels.any { text.contains(it, ignoreCase = true) } }
+        val own = subtreeTexts(switch)
+        if (matches(own)) return true
+        var scope = parents[switch.id]
+        repeat(SWITCH_ROW_DEPTH) {
+            val row = scope ?: return false
+            val texts = subtreeTexts(row)
+            if (texts.size > own.size) return matches(texts)
+            scope = parents[row.id]
         }
+        return false
     }
 
     // ── 铁律 7 ────────────────────────────────────────────────

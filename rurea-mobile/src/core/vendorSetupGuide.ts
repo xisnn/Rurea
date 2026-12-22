@@ -10,18 +10,18 @@
  *   3. revisit   —— 清单里前面的步骤随时可以点回去重做。
  *
  * 失败时给出最可能的原因（见 GuideFailure）。
+ * 无线配对不需要「USB 调试」，所以引导里没有这一步，不让用户多开一个开关。
  * 环境完全不可用（开发者选项页打不开、也没有无线调试、助手没在跑）时，
  * 只给一张说明卡，不列走不通的步骤。
  */
 
 import type { AccessibilityState } from './settingsPreflight';
 
-export type GuideStepId = 'accessibility' | 'developer' | 'usb' | 'wireless' | 'pairing';
+export type GuideStepId = 'accessibility' | 'developer' | 'wireless' | 'pairing';
 
 export const GUIDE_STEP_ORDER: readonly GuideStepId[] = [
   'accessibility',
   'developer',
-  'usb',
   'wireless',
   'pairing',
 ];
@@ -54,7 +54,6 @@ export interface GuideInput {
   developerOptionsEnabled: boolean;
   wirelessDebuggingAvailable: boolean;
   wirelessDebuggingEnabled: boolean;
-  usbDebuggingEnabled: boolean;
   accessibility: AccessibilityState | null;
   assistantRunning: boolean | null;
   /** 现在还需要配对码吗（无线调试开着且已有配对码时为 false） */
@@ -87,6 +86,8 @@ export interface GuideModel {
   deadEndTitleKey: string;
   deadEndBodyKey: string;
   steps: GuideStep[];
+  /** 系统没有无线调试：只剩无障碍这一步能做，说明原因；没有为 null */
+  limitHintKey: string | null;
   /** 当前要做的那一步；全部做完为 null */
   currentId: GuideStepId | null;
   /** 失败提示；没有为 null */
@@ -98,7 +99,6 @@ export interface GuideModel {
 const STEP_COPY: Readonly<Record<GuideStepId, { titleKey: string; bodyKey: string }>> = {
   accessibility: { titleKey: 'guide.step.accessibility.title', bodyKey: 'guide.step.accessibility.body' },
   developer: { titleKey: 'guide.step.developer.title', bodyKey: 'guide.step.developer.body' },
-  usb: { titleKey: 'guide.step.usb.title', bodyKey: 'guide.step.usb.body' },
   wireless: { titleKey: 'guide.step.wireless.title', bodyKey: 'guide.step.wireless.body' },
   pairing: { titleKey: 'guide.step.pairing.title', bodyKey: 'guide.step.pairing.body' },
 };
@@ -112,6 +112,7 @@ export function vendorSetupGuide(input: GuideInput): GuideModel {
       deadEndTitleKey: 'guide.deadEnd.title',
       deadEndBodyKey: 'guide.deadEnd.body',
       steps: [],
+      limitHintKey: null,
       currentId: null,
       failureHintKey: input.lastFailure ? GUIDE_FAILURE_HINT_KEYS[input.lastFailure] : null,
       finished: false,
@@ -124,15 +125,15 @@ export function vendorSetupGuide(input: GuideInput): GuideModel {
   const observedDone: Record<GuideStepId, boolean> = {
     accessibility: input.accessibility === 'on' || skipped.has('accessibility'),
     developer: input.developerOptionsEnabled,
-    usb: input.usbDebuggingEnabled,
     wireless: input.wirelessDebuggingEnabled,
     pairing: !input.pairingNeeded,
   };
 
+  const order = input.wirelessDebuggingAvailable ? GUIDE_STEP_ORDER : GUIDE_STEP_ORDER.slice(0, 1);
   const steps: GuideStep[] = [];
   let firstOpen: GuideStepId | null = null;
   let previousDone = true;
-  for (const id of GUIDE_STEP_ORDER) {
+  for (const id of order) {
     const done = observedDone[id] || confirmed.has(id);
     const blocked = !previousDone;
     steps.push({
@@ -149,7 +150,7 @@ export function vendorSetupGuide(input: GuideInput): GuideModel {
   }
 
   // 前面的步骤随时可以点回去重做。
-  const currentIndex = firstOpen === null ? steps.length : GUIDE_STEP_ORDER.indexOf(firstOpen);
+  const currentIndex = firstOpen === null ? steps.length : order.indexOf(firstOpen);
   steps.forEach((step, index) => {
     step.revisitable = index < currentIndex;
   });
@@ -159,6 +160,7 @@ export function vendorSetupGuide(input: GuideInput): GuideModel {
     deadEndTitleKey: '',
     deadEndBodyKey: '',
     steps,
+    limitHintKey: input.wirelessDebuggingAvailable ? null : 'guide.noWireless',
     currentId: firstOpen,
     failureHintKey: input.lastFailure ? GUIDE_FAILURE_HINT_KEYS[input.lastFailure] : null,
     finished: firstOpen === null,

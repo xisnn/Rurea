@@ -203,7 +203,7 @@ const EXPECTED = {
   // 直接写系统设置的 settle·退避·收回·去掉再加回·退出码标记（12）/
   // 检测改推送·配对码·厂商 ROM 字符串·高亮跳转（9）。
   'R2714VendorSetupProfileTest.kt': 10,
-  'R2714AssistedVendorSetupTest.kt': 22,
+  'R2714AssistedVendorSetupTest.kt': 34,
   'R2714SystemSettingsWriteTest.kt': 12,
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,

@@ -26,9 +26,12 @@ import {
   type AgentSessionSummary,
   type BackgroundDisplayStatus,
   type BackgroundForegroundApp,
+  type VendorSetupOutcome,
 } from '../core/agent';
 import { requestOrOpenNotificationPermission } from '../core/agentCapabilities';
 import { canStopBackgroundDisplay, isBackgroundFailureState } from '../core/agentRecovery';
+import { useVendorSetup } from '../core/useVendorSetup';
+import { VENDOR_SETUP_COPY as SETUP_COPY, type VendorSetupCopyKey } from '../core/vendorSetupCopy';
 
 const EMPTY: BackgroundDisplayStatus = {
   supported: false,
@@ -289,18 +292,24 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     }
   }, [pairCode, pairPortInput, connectPortInput]);
 
+  /** 打开系统敏感页之前先让空闲副屏让位；有任务在跑时返回 false。 */
+  const prepareAuthorization = useCallback(async () => {
+    const prep = await agentClient.prepareSystemAuthorization().catch(() => null);
+    if (prep?.action === 'blocked') {
+      errorSource.current = 'action';
+      setError(prep.hint || '请先停止当前任务，再进行系统授权/更新');
+      return false;
+    }
+    setAuthNotice(prep?.action === 'released' ? prep.hint : null);
+    return true;
+  }, []);
+
   const openWirelessSettings = useCallback(async () => {
     setBusy(true);
     errorSource.current = null;
     setError(null);
     try {
-      const prep = await agentClient.prepareSystemAuthorization().catch(() => null);
-      if (prep?.action === 'blocked') {
-        errorSource.current = 'action';
-        setError(prep.hint || '请先停止当前任务，再进行系统授权/更新');
-        return;
-      }
-      setAuthNotice(prep?.action === 'released' ? prep.hint : null);
+      if (!(await prepareAuthorization())) return;
       if (status.notificationsEnabled === false) {
         await requestOrOpenNotificationPermission(false).catch(() => undefined);
       }
@@ -318,7 +327,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     } finally {
       setBusy(false);
     }
-  }, [status.notificationsEnabled]);
+  }, [prepareAuthorization, status.notificationsEnabled]);
 
   const stopPairingGuide = useCallback(async () => {
     errorSource.current = null;
@@ -466,14 +475,40 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const needsAttention = Boolean(error || needsAuthorize);
 
   const paired = Boolean(status.builtinPaired || status.connected);
-  const detected = paired ? 2 : status.wirelessDebugging ? 1 : 0;
-  const current = detected;
-  const recheck = useCallback(() => { void refresh(); onRecheck?.(); }, [refresh, onRecheck]);
-  const guideItems = [
-    ['打开无线调试', '连接 Wi-Fi，在「开发者选项」里打开「无线调试」。找不到开发者选项时，在「关于手机」里连续点版本号。'],
-    ['输入 6 位配对码', '点「使用配对码配对设备」，保留弹窗，在顶部输入或核对 6 位码，再点「确认配对」。'],
-    ['打开无障碍开关', '在系统无障碍设置里选择 Rurea，打开「使用 Rurea」。需要代点或读屏时再开启也可以。'],
-  ];
+  const vendor = useVendorSetup({ paired, wirelessOn: status.wirelessDebugging === true, accessibilityReady: phoneReady });
+  const recheck = async () => {
+    onRecheck?.();
+    const step = vendor.expandedId;
+    await Promise.all([refresh(), vendor.refresh()]);
+    vendor.setMissedId(step);
+  };
+  const autoOpen = async () => {
+    setBusy(true);
+    errorSource.current = null;
+    setError(null);
+    let outcome: VendorSetupOutcome | null = null;
+    try {
+      if (!(await prepareAuthorization())) return;
+      outcome = await agentClient.runVendorSetup();
+      vendor.setOutcome(outcome);
+      await Promise.all([refresh(), vendor.refresh()]);
+    } catch (failure) {
+      errorSource.current = 'action';
+      setError(failureText(failure));
+    } finally {
+      setBusy(false);
+    }
+    // 这台手机没有核对过的走法：直接接上手动步骤。
+    if (outcome === 'manual') await openWirelessSettings();
+  };
+  const openSystemPage = (open: () => Promise<unknown>) => {
+    errorSource.current = null;
+    setError(null);
+    void open().catch(failure => {
+      errorSource.current = 'action';
+      setError(failureText(failure));
+    });
+  };
   const manualForm = <>
     <View style={styles.inputRow}>
       <TextInput value={pairCode} onChangeText={setPairCode} placeholder="6 位配对码" placeholderTextColor={tv.colors.textFaint} keyboardType="number-pad" maxLength={6} accessibilityLabel="无线调试 6 位配对码" style={[styles.input, styles.inputFlex]} />
@@ -485,44 +520,32 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     </View>
   </>;
   const wizard = <View style={styles.card}>
-    <Text style={styles.heroTitle}>手机操作向导</Text>
-    {guideItems.map(([title, body], i) => {
-      const confirmed = i === 2 ? phoneReady : i < detected;
-      const expanded = !confirmed && current === i;
-      return <View key={title} style={styles.steps}>
-        <Text style={styles.stepTitle}>{confirmed ? '✓' : i + 1}  {title}</Text>
-        {expanded && <>
-          <Text style={styles.stepBody}>{body}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={i === 2 ? '打开无障碍设置' : '开始通知栏配对并打开无线调试'}
-            disabled={busy} style={[styles.primaryBtn, busy ? styles.muted : null]} onPress={() => i === 2 ? void agentClient.openAccessibilitySettings().catch(e => setError(failureText(e))) : void openWirelessSettings()}>
-            <Text style={styles.primaryText}>{i === 2 ? '打开无障碍设置' : '打开无线调试设置'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="我已打开，重新检查" style={styles.secondaryBtn} onPress={recheck}>
-            <Text style={styles.secondaryText}>我已打开，重新检查</Text>
-          </Pressable>
-        </>}
-      </View>;
-    })}
-    {!paired && <>
-      <Text style={styles.guideActiveHint}>允许悬浮窗后，系统设置页顶部会显示步骤和填码卡。无障碍已开启时可预填配对码，仍需你确认。也可点 Rurea 配对通知手填。</Text>
-      <View style={styles.advancedActions}>
+    <Text style={styles.heroTitle}>{SETUP_COPY['guide.title']}</Text>
+    <SetupSteps styles={styles} vendor={vendor} busy={busy} onRecheck={() => void recheck()} onAuto={() => void autoOpen()}
+      onManual={() => void openWirelessSettings()} onOpen={openSystemPage} />
+    {!paired && !vendor.model.limitHintKey && <>
+      <Text style={styles.guideActiveHint}>{vendor.setup?.accessibility === 'on'
+        ? '系统设置页顶部会显示步骤和填码卡，并预填配对码，仍需你确认。也可点 Rurea 配对通知手填。'
+        : '允许悬浮窗后，系统设置页顶部会显示步骤和填码卡。无障碍已开启时可预填配对码，仍需你确认。也可点 Rurea 配对通知手填。'}</Text>
+      {vendor.setup?.accessibility !== 'on' && <View style={styles.advancedActions}>
         <Pressable accessibilityRole="button" accessibilityLabel="设置悬浮窗权限" style={styles.secondaryBtn}
-          onPress={() => void agentClient.openOverlaySettings().catch(e => setError(failureText(e)))}>
+          onPress={() => openSystemPage(() => agentClient.openOverlaySettings())}>
           <Text style={styles.secondaryText}>设置悬浮窗权限</Text>
         </Pressable>
-      </View>
+      </View>}
       <CollapsibleDrawer title="手填配对码" open={manualOpen} onToggle={() => setManualOpen(open => !open)}
         style={styles.inlineDrawer}>
         <View style={styles.inlineContent}>
         <Text style={styles.hint}>分屏时可在这里填写。请保留系统弹窗，未发现端口时填写地址冒号后的数字。</Text>
         {manualForm}
         {errorSource.current === 'pairing' && <Text style={styles.error}>{error}</Text>}
+        {errorSource.current === 'pairing' && vendor.setup?.authHint && <Text style={styles.hint}>{SETUP_COPY[`guide.authFailure.${vendor.setup.authHint}`]}</Text>}
         </View>
       </CollapsibleDrawer>
     </>}
     {onFinish && phoneReady && <Pressable accessibilityRole="button" accessibilityLabel="进入对话（手机已就绪）" style={styles.primaryBtn} onPress={onFinish}><Text style={styles.primaryText}>进入对话</Text></Pressable>}
     {onChatOnly && !phoneReady && <Pressable accessibilityRole="button" accessibilityLabel="暂时只聊天" style={styles.secondaryBtn} onPress={onChatOnly}><Text style={styles.secondaryText}>暂时只聊天</Text></Pressable>}
-    {!onFinish && !paired && <Pressable accessibilityRole="button" accessibilityLabel="重新检查配对状态" style={styles.secondaryBtn} onPress={recheck}><Text style={styles.secondaryText}>重新检查配对状态</Text></Pressable>}
+    {!onFinish && !paired && <Pressable accessibilityRole="button" accessibilityLabel="重新检查配对状态" style={styles.secondaryBtn} onPress={() => void recheck()}><Text style={styles.secondaryText}>重新检查配对状态</Text></Pressable>}
   </View>;
   const renderError = error ? (
     <View style={styles.errorBox} accessibilityLiveRegion="polite">
@@ -788,6 +811,59 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
       ) : null}
     </View>
   );
+}
+
+function SetupSteps({ styles, vendor, busy, onRecheck, onAuto, onManual, onOpen }: {
+  styles: ReturnType<typeof makeStyles>; vendor: ReturnType<typeof useVendorSetup>; busy: boolean;
+  onRecheck: () => void; onAuto: () => void; onManual: () => void; onOpen: (open: () => Promise<unknown>) => void;
+}) {
+  const { model, setup } = vendor;
+  const text = (key: string) => SETUP_COPY[key as VendorSetupCopyKey];
+  if (model.deadEnd) {
+    return <View style={styles.steps}>
+      <Text style={styles.stepTitle}>{text(model.deadEndTitleKey)}</Text>
+      <Text style={styles.stepBody}>{text(model.deadEndBodyKey)}</Text>
+    </View>;
+  }
+  const action = (label: string, onPress: () => void, primary = false, accessibilityLabel = label) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={busy} onPress={onPress}
+      style={[primary ? styles.primaryBtn : styles.secondaryBtn, busy ? styles.muted : null]}>
+      <Text style={primary ? styles.primaryText : styles.secondaryText}>{label}</Text>
+    </Pressable>
+  );
+  return <>
+    {model.steps.map((step, i) => {
+      const title = text(step.titleKey);
+      const expanded = vendor.expandedId === step.id;
+      const accessibility = step.id === 'accessibility';
+      const auto = !accessibility && !step.done && vendor.autoAvailable;
+      const missed = vendor.missedId === step.id && !step.done;
+      const canConfirm = missed && (step.id === 'developer' || step.id === 'wireless');
+      const heading = <Text style={styles.stepTitle}>{vendor.skipped.includes(step.id) ? '–' : step.done ? '✓' : i + 1}  {title}</Text>;
+      return <View key={step.id} style={styles.steps}>
+        {step.revisitable && step.done
+          ? <Pressable accessibilityRole="button" accessibilityLabel={`${text('guide.action.revisit')}：${title}`} onPress={() => vendor.revisit(step.id)}>{heading}</Pressable>
+          : heading}
+        {expanded && <>
+          <Text style={styles.stepBody}>{vendor.body(step)}</Text>
+          {accessibility && setup?.restricted && <Text style={styles.hint}>{text('guide.restricted')}</Text>}
+          {auto && <Text style={styles.hint}>{text('guide.auto.body')}</Text>}
+          {!step.done && model.failureHintKey && <Text style={styles.error}>{text(model.failureHintKey)}</Text>}
+          {accessibility
+            ? action('打开无障碍设置', () => onOpen(() => agentClient.openAccessibilitySettings()), true)
+            : auto && action(text('guide.action.auto'), onAuto, true)}
+          {accessibility && setup?.restricted && action(text('guide.action.appInfo'), () => onOpen(() => agentClient.openAppInfoSettings()))}
+          {!accessibility && action(auto ? text('guide.action.manual') : step.id === 'developer' ? '去打开开发者选项' : '打开无线调试设置',
+            onManual, !auto, '开始通知栏配对并打开无线调试')}
+          {missed && <Text style={styles.hint} accessibilityLiveRegion="polite">{text(canConfirm ? 'guide.missed.confirm' : 'guide.missed')}</Text>}
+          {!step.done && action('我已打开，重新检查', onRecheck)}
+          {canConfirm && action(text('guide.action.confirmed'), () => vendor.confirm(step.id))}
+          {step.canSkip && !step.done && action(text('guide.action.skip'), () => vendor.skip(step.id))}
+        </>}
+      </View>;
+    })}
+    {model.limitHintKey && <Text style={styles.hint}>{text(model.limitHintKey)}</Text>}
+  </>;
 }
 
 function Row({ styles, label, value, good }: { styles: ReturnType<typeof makeStyles>; label: string; value: string; good?: boolean }) {
