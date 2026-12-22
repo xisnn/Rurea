@@ -6,8 +6,9 @@
  * - 审批动作摘要、执行步骤时间线摘要与模型胶囊徽标格式化；
  * - 首页空白画布引导示例任务（Starter Prompts）。
  *
- * 严格约束：只能使用 `import type` 引入类型，绝不触发 `react-native` 运行时加载。
+ * 严格约束：只能引入类型和同样零原生依赖的纯 TS 模块，绝不触发 `react-native` 运行时加载。
  */
+import { describeToolFailure } from './agentRecovery';
 import type {
   AgentApproval,
   AgentApprovalRisk,
@@ -247,6 +248,42 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   miniapp_read_data: { title: '读取小工具数据', icon: '◫', category: 'other' },
   miniapp_write_data: { title: '写入小工具数据', icon: '◫', category: 'other' },
   miniapp_delete: { title: '删除离线小工具', icon: '◫', category: 'other' },
+  use_pack: { title: '准备工具', icon: '⊞', category: 'other' },
+  drop_pack: { title: '收起工具', icon: '⊟', category: 'other' },
+  read_skill: { title: '阅读技能说明', icon: '☰', category: 'other' },
+  do_each: { title: '逐项处理', icon: '☰', category: 'other' },
+  app_catalog_search: { title: '查找应用', icon: '⌕', category: 'phone' },
+  app_playbook_get: { title: '查看应用操作经验', icon: '☰', category: 'phone' },
+  app_playbook_save: { title: '记下应用操作经验', icon: '✎', category: 'phone' },
+  phone_do_steps: { title: '连续操作手机', icon: '◉', category: 'phone' },
+  phone_describe: { title: '看懂当前屏幕', icon: '◎', category: 'phone' },
+  phone_locate: { title: '在屏幕上找目标', icon: '⌖', category: 'phone' },
+  phone_confirm: { title: '核对要点的目标', icon: '◎', category: 'phone' },
+  phone_usage_stats: { title: '查看应用使用时长', icon: '◷', category: 'phone' },
+  phone_alarm_read: { title: '查看闹钟', icon: '⏰', category: 'phone' },
+  phone_alarm_set: { title: '设置闹钟', icon: '⏰', category: 'phone' },
+  phone_dnd_read: { title: '查看勿扰状态', icon: '◐', category: 'phone' },
+  phone_dnd_set: { title: '切换勿扰', icon: '◐', category: 'phone' },
+  phone_brightness_read: { title: '查看屏幕亮度', icon: '◐', category: 'phone' },
+  phone_brightness_set: { title: '调整屏幕亮度', icon: '◐', category: 'phone' },
+  phone_volume_read: { title: '查看音量', icon: '◐', category: 'phone' },
+  phone_volume_set: { title: '调整音量', icon: '◐', category: 'phone' },
+  assistant_search: { title: '用系统助手查询', icon: '⌕', category: 'phone' },
+  assistant_smarthome: { title: '控制智能家居', icon: '⌂', category: 'phone' },
+  assistant_system_control: { title: '用系统助手调整手机设置', icon: '◐', category: 'phone' },
+  assistant_shortcut: { title: '运行系统助手捷径', icon: '↗', category: 'phone' },
+  assistant_ask: { title: '询问系统助手', icon: '✦', category: 'phone' },
+  doc_preview: { title: '预览文档排版', icon: '▤', category: 'workspace' },
+  research_collect: { title: '整理收集到的资料', icon: '▦', category: 'workspace' },
+  browser_open: { title: '打开网页', icon: '◪', category: 'other' },
+  browser_read_page: { title: '阅读网页', icon: '◪', category: 'other' },
+  browser_click: { title: '点击网页', icon: '◉', category: 'other' },
+  browser_type: { title: '在网页中输入', icon: '✎', category: 'other' },
+  browser_scroll: { title: '滑动网页', icon: '↕', category: 'other' },
+  browser_list_tabs: { title: '查看网页标签', icon: '◪', category: 'other' },
+  browser_close_tab: { title: '关闭网页标签', icon: '◪', category: 'other' },
+  browser_download_to_workspace: { title: '从网页下载文件', icon: '⤓', category: 'other' },
+  browser_upload_from_workspace: { title: '上传文件到网页', icon: '⤴', category: 'other' },
 };
 
 export function describeAgentTool(toolName: string | null | undefined): AgentToolVisualMeta {
@@ -271,50 +308,12 @@ function formatArgValue(val: unknown, maxLen = 48): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-const ARG_LABEL_MAP: Record<string, string> = {
-  package: '应用包名',
-  packageName: '应用包名',
-  app: '目标应用',
-  nodeId: '目标元素',
-  element: '目标元素',
-  x: '横坐标 X',
-  y: '纵坐标 Y',
-  width: '参考宽度',
-  height: '参考高度',
-  text: '输入内容',
-  direction: '滚动方向',
-  key: '按键',
-  path: '文件路径',
-  pages: '页码范围',
-  file: '文件路径',
-  content: '写入内容',
-  reason: '说明',
-  query: '筛选关键词',
-  command: '执行命令',
-  timeoutMs: '超时上限(ms)',
-  networkAllowed: '允许联网',
-  cwd: '工作目录',
-  repo: '代码仓库',
-  branch: '分支',
-  url: '目标地址',
-  delaySeconds: '倒计时(秒)',
-  title: '标题',
-  body: '内容',
-  subject: '主题',
-  value: '记忆内容',
-  kind: '分类',
-  pinned: '置顶',
-  freshness: '时效范围',
-  count: '结果条数',
-  maxChars: '最大字数',
-};
-
 const RISK_META: Record<
   AgentApprovalRisk,
   { label: string; tone: 'accent' | 'warning' | 'danger' }
 > = {
   read: { label: '只读查询', tone: 'accent' },
-  write: { label: '写入文件', tone: 'warning' },
+  write: { label: '写入内容', tone: 'warning' },
   phone: { label: '手机操作', tone: 'warning' },
   dangerous: { label: '高风险操作', tone: 'danger' },
 };
@@ -329,7 +328,7 @@ export interface ApprovalActionSummary {
 }
 
 export function summarizeApprovalAction(
-  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'risk'>,
+  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'argumentLabels' | 'risk'>,
 ): ApprovalActionSummary {
   const meta = describeAgentTool(approval.toolName);
   const args = approval.arguments ?? {};
@@ -364,12 +363,7 @@ export function summarizeApprovalAction(
     .filter(([, value]) => value !== undefined && value !== null && String(value).length > 0)
     .slice(0, 2)
     .map(([key, value]) => ({
-      label:
-        key === 'key' && approval.toolName === 'memory_save'
-          ? '记忆键'
-          : key === 'query' && approval.toolName === 'web_search'
-            ? '搜索词'
-            : ARG_LABEL_MAP[key] ?? key,
+      label: approval.argumentLabels?.[key] ?? key,
       value: formatArgValue(value, 64),
     }));
 
@@ -403,18 +397,14 @@ export function summarizeTimelineSteps(
     };
   }
 
-  let finishedCount = 0;
-  let startedCount = 0;
   let hasError = false;
   let hasWarning = false;
   let latestActiveTool: string | null = null;
 
   for (const event of events) {
     if (event.type === 'tool_started') {
-      startedCount += 1;
       latestActiveTool = event.toolName;
     } else if (event.type === 'tool_finished') {
-      finishedCount += 1;
       if (event.status === 'ERROR') hasError = true;
       else if (event.status === 'DENIED') hasWarning = true;
     } else if (event.type === 'approval_expired') {
@@ -422,7 +412,8 @@ export function summarizeTimelineSteps(
     }
   }
 
-  const stepCount = Math.max(finishedCount, startedCount, events.length);
+  // A finished step is reported twice, when it starts and when it ends: count what the list shows.
+  const stepCount = pairTimelineSteps(events).length;
   const hasAlerts = hasError || hasWarning;
 
   if (running) {
@@ -477,8 +468,38 @@ function normalizeStepSnippet(raw: string | null | undefined, maxLen = 88): stri
   return `${clean.slice(0, maxLen - 1)}…`;
 }
 
+/** One readable line of a tool's answer; the full answer stays behind the row's arrow. */
+function briefToolResult(event: AgentRunEvent, expired: boolean): string {
+  const detail = event.detail ?? '';
+  if (event.status === 'DENIED' && /^approval rejected$/i.test(detail.trim())) {
+    return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
+  }
+  // What these answer is a note to the model.
+  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot'].includes(event.toolName ?? '')) return '';
+  if (event.status !== 'OK') {
+    const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
+    if (coded) {
+      // Advice that names tools is for the model.
+      const forUser = /^[“「\u4e00-\u9fff]/.test(coded[1]) && !/[a-z]+_[a-z]+/.test(coded[1]);
+      return forUser ? normalizeStepSnippet(coded[1]) : describeToolFailure(detail) ?? '';
+    }
+  }
+  // Screen reads answer with JSON, sometimes after a readable first line.
+  const text = detail.replace(/(^|\s)[{[]\s*["{[][\s\S]*$/, '');
+  // Phone actions confirm with a code such as "OPENED com.example.app".
+  if (event.status === 'OK' && event.toolName?.startsWith('phone_') && /^[A-Z][A-Z_]+(?![a-z])[^\u4e00-\u9fff]*$/.test(text.trim())) return '';
+  return normalizeStepSnippet(text);
+}
+
 export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTurnStep[] {
   const steps: TimelineTurnStep[] = [];
+  const expired = new Set<string>();
+  const waiting = (toolName: string | null | undefined): number => {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i].status === 'busy' && steps[i].toolName === (toolName ?? null)) return i;
+    }
+    return -1;
+  };
   for (const event of events) {
     if (event.type === 'tool_started') {
       steps.push({
@@ -504,17 +525,11 @@ export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTur
             : 'ok';
       const prefix =
         nextStatus === 'error' ? '失败' : nextStatus === 'warning' ? '已拦截' : '完成';
-      const brief = normalizeStepSnippet(event.detail);
+      const pairedIndex = waiting(event.toolName);
+      const brief = briefToolResult(event, pairedIndex >= 0 && expired.has(steps[pairedIndex].id));
       const label = brief ? `${prefix} · ${brief}` : prefix;
       const fullOut = event.fullDetail?.trim() || event.detail?.trim() || null;
 
-      let pairedIndex = -1;
-      for (let i = steps.length - 1; i >= 0; i -= 1) {
-        if (steps[i].status === 'busy' && steps[i].toolName === (event.toolName ?? null)) {
-          pairedIndex = i;
-          break;
-        }
-      }
       if (pairedIndex >= 0) {
         const existing = steps[pairedIndex];
         steps[pairedIndex] = {
@@ -542,6 +557,15 @@ export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTur
         });
       }
       continue;
+    }
+
+    if (event.type === 'approval_expired') {
+      // The tool's own refusal follows; the expiry only says why, it is not another step.
+      const index = waiting(event.toolName);
+      if (index >= 0) {
+        expired.add(steps[index].id);
+        continue;
+      }
     }
 
     const msg =

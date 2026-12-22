@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentHarness } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const label = '允许自动发送到微信文件传输助手';
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -101,7 +102,7 @@ test('outbound tools use MediaStore and a display-scoped FileProvider grant', ()
 });
 
 test('a delayed vivo accessibility bind does not remove phone tools for an entire run', () => {
-  const runtime = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   const bridge = read('android/app/src/main/java/com/dshpocket/agent/PhoneBridge.kt');
   assert.match(runtime, /PhoneBridge\.awaitConnected\(1500\)/);
   assert.match(bridge, /fun awaitConnected\(timeoutMs: Long\)[\s\S]+Thread\.sleep\(50\)[\s\S]+return isConnected\(\)/);

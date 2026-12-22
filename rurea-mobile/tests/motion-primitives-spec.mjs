@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 
 test('a sheet yields to a nested list until its scroll offset returns to the top', () => {
   const f = fixture();
@@ -78,8 +79,9 @@ test('all scrolling SheetPanel callers register their offset with the shared han
   }
 });
 
-function fixture() {
-  const slots = [], pending = [], animations = [];
+function fixture({ uiThread = false } = {}) {
+  const slotsOf = new Map(), pending = [], animations = [];
+  let slots = [];
   let cursor = 0, unmounted = false;
   const env = { reduced: false, listener: null, removed: false, initial: null, acceptsNavigationInput: true };
   const equal = (a,b) => a && b && a.length===b.length && a.every((v,i)=>Object.is(v,b[i]));
@@ -116,6 +118,8 @@ function fixture() {
       addEventListener(_event,listener){env.listener=listener;return {remove(){env.removed=true;}};},
     },
   };
+  // uiThread 打开后走真机的 Reanimated + RNGH 分支，默认仍是 Node 回退分支。
+  const ui = uiThread ? createUiThreadMock(react.useRef) : null;
   function load(file,extra='') {
     const source=fs.readFileSync(new URL('../src/'+file,import.meta.url),'utf8');
     const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2021}}).outputText;
@@ -123,6 +127,7 @@ function fixture() {
     vm.runInNewContext(code+extra,{exports,require(name){
       if(name==='react')return {...react,default:react};
       if(name==='react-native')return native;
+      if(ui&&name in ui.modules)return ui.modules[name];
       if(name==='../design/haptics')return {haptic() {}};
       if(name==='../nav/NavigationPane')return {useNavigationInput:()=>()=>env.acceptsNavigationInput};
       if(name==='../design/higLayout')return {};
@@ -134,8 +139,34 @@ function fixture() {
     }});
     return exports;
   }
-  return {env,native,animations,load,render(Component,props){cursor=0;const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const slot of slots)slot?.cleanup?.();}};
+  return {env,ui,native,animations,load,render(Component,props){cursor=0;if(!slotsOf.has(Component))slotsOf.set(Component,[]);slots=slotsOf.get(Component);const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const own of slotsOf.values())for(const slot of own)slot?.cleanup?.();}};
 }
+
+test('from Android 15 on, pop-ups behind the status bar make room for the keyboard', () => {
+  const popup = (Version, props) => {
+    const f = fixture();
+    f.native.Platform = { OS: 'android', Version };
+    f.native.requireNativeComponent = (name) => name;
+    const { MotionModal } = f.load('components/MotionModal.tsx');
+    const names = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.type === 'function') return walk(node.type(node.props));
+      names.push(node.type);
+      walk(node.children);
+    };
+    walk(f.render(MotionModal, { visible: true, onRequestClose() {}, ...props }));
+    assert.ok(names.includes('Modal'));
+    return names.includes('RureaKeyboardRoom');
+  };
+  for (const look of [{ transparent: true, animationType: 'fade', sheet: true }, { animationType: 'slide' }]) {
+    assert.equal(popup(35, { ...look, statusBarTranslucent: true }), true);
+    assert.equal(popup(36, { ...look, navigationBarTranslucent: true }), true);
+    assert.equal(popup(35, look), false, 'other pop-ups are resized by React Native itself');
+    assert.equal(popup(34, { ...look, statusBarTranslucent: true }), false, 'older systems resize every window');
+  }
+});
 
 test('handle zone claims the sheet at any content offset while content still yields', () => {
   const f = fixture();
@@ -386,3 +417,112 @@ test('drawer rotates and reveals via one 240ms progress, ignoring invalid measur
   h.animations.at(-1).finish();
   assert.equal(render(false).children[2], false);
 });
+
+test('MotionPressable fast-paths avoid Animated.Value and flatten for none/reduced targets and skip transforms for row targets', () => {
+  // 1. feedback="none" allocates zero Animated.Value and skips StyleSheet.flatten
+  let valueAllocs = 0;
+  let flattenCalls = 0;
+  let interpolateCalls = 0;
+  const h = fixture();
+  const OrigValue = h.native.Animated.Value;
+  h.native.Animated.Value = class TrackedValue extends OrigValue {
+    constructor(v) { super(v); valueAllocs += 1; }
+    interpolate(cfg) { interpolateCalls += 1; return super.interpolate(cfg); }
+  };
+  const origFlatten = h.native.StyleSheet.flatten;
+  h.native.StyleSheet.flatten = function trackedFlatten(v) { flattenCalls += 1; return origFlatten.call(this, v); };
+  const { MotionPressable } = h.load('components/MotionPressable.tsx');
+
+  const noneTree = h.render(MotionPressable, { feedback: 'none', style: { flex: 1 }, onPress() {}, children: 'dismiss' });
+  assert.equal(noneTree.type, 'Pressable');
+  assert.equal(valueAllocs, 0, 'feedback="none" must not allocate Animated.Value');
+  assert.equal(flattenCalls, 0, 'feedback="none" must not run StyleSheet.flatten');
+  assert.equal(interpolateCalls, 0);
+
+  // 2. reduced motion normal button allocates zero Animated.Value and zero interpolations
+  const hReduced = fixture();
+  hReduced.env.reduced = true;
+  let reducedValues = 0;
+  const OrigVal2 = hReduced.native.Animated.Value;
+  hReduced.native.Animated.Value = class TrackedValue2 extends OrigVal2 {
+    constructor(v) { super(v); reducedValues += 1; }
+  };
+  const { MotionPressable: ReducedMP } = hReduced.load('components/MotionPressable.tsx');
+  hReduced.render(ReducedMP, { feedback: 'button', onPress() {}, children: 'ok' });
+  assert.equal(reducedValues, 0, 'reduced-motion button must not allocate Animated.Value');
+
+  // 3. feedback="row" allocates zero interpolate nodes (only one lightweight opacity progress)
+  const hRow = fixture();
+  let rowInterpolates = 0;
+  const OrigVal3 = hRow.native.Animated.Value;
+  hRow.native.Animated.Value = class TrackedValue3 extends OrigVal3 {
+    interpolate(cfg) { rowInterpolates += 1; return super.interpolate(cfg); }
+  };
+  const { MotionPressable: RowMP } = hRow.load('components/MotionPressable.tsx');
+  hRow.render(RowMP, { feedback: 'row', onPress() {}, children: 'row item' });
+  assert.equal(rowInterpolates, 0, 'row feedback must not build unused scale/opacity interpolations');
+});
+
+// ── 真机分支：底部弹层的 UI 线程手势 ─────────────────────────────────────────
+function uiSheet(exportName, { reduced = false } = {}) {
+  const f = fixture({ uiThread: true });
+  f.env.reduced = reduced;
+  const mod = f.load('components/MotionModal.tsx', 'exports.dragContext = SheetDragContext;');
+  const shared = f.ui.modules['react-native-reanimated'].makeMutable;
+  const drag = {
+    dragY: new f.native.Animated.Value(0), scrimFactor: new f.native.Animated.Value(1),
+    uiProgress: shared(1), uiDragY: shared(0), uiScrimFactor: shared(1),
+    closed: 0, requestClose() { drag.closed += 1; },
+  };
+  mod.dragContext.value = drag;
+  // 先渲染 SheetPanel，再渲染它返回的 UI 线程面板；两个组件各有自己的 hook 槽位。
+  const outer = f.render(mod[exportName], {});
+  const detector = f.render(outer.type, { ...outer.props, children: outer.children });
+  detector.children[0].props.onLayout({ nativeEvent: { layout: { height: 400, width: 400, y: 0 } } });
+  const gesture = detector.props.gesture;
+  const pan = gesture.gestures?.find(item => item.handlers) ?? gesture;
+  const settle = () => {
+    f.ui.flush();
+    for (const animation of f.ui.animations) if (animation.live) animation.finish();
+    f.ui.flush();
+  };
+  return { drag, settle, finger: () => f.ui.finger(() => pan) };
+}
+
+for (const panel of ['SheetPanel', 'SheetScrollPanel']) {
+  test(`UI thread ${panel}: an active pull survives sideways drift and closes past the threshold`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    const pull = finger().down(200, 150).move(200, 180).move(260, 185).secondFinger().move(260, 330);
+    assert.equal(pull.active, true, 'intent checks only apply before activation');
+    pull.up(); settle();
+    assert.equal(drag.closed, 1);
+  });
+
+  test(`UI thread ${panel}: a pull cancelled by the system springs back instead of closing`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    finger().down(200, 150).move(200, 180).move(200, 340).cancel(); settle();
+    assert.equal(drag.closed, 0);
+    assert.equal(drag.uiDragY.value, 0);
+    assert.equal(drag.uiScrimFactor.value, 1);
+  });
+
+  test(`UI thread ${panel}: a stray tap while the sheet slides out does not bring it back`, () => {
+    const { drag, settle, finger } = uiSheet(panel);
+    finger().down(200, 150).move(200, 180).move(200, 340).up();
+    finger().down(200, 200).up(); settle();
+    assert.equal(drag.closed, 1);
+  });
+
+  test(`UI thread ${panel}: reduced motion still closes on a long pull and restores the scrim otherwise`, () => {
+    const long = uiSheet(panel, { reduced: true });
+    long.finger().down(200, 150).move(200, 180).move(200, 340).up(); long.settle();
+    assert.equal(long.drag.closed, 1);
+
+    for (const end of ['up', 'cancel']) {
+      const short = uiSheet(panel, { reduced: true });
+      short.finger().down(200, 150).move(200, 180).move(200, 200)[end](); short.settle();
+      assert.equal(short.drag.closed, 0);
+      assert.equal(short.drag.uiScrimFactor.value, 1, `scrim must recover after ${end}`);
+    }
+  });
+}

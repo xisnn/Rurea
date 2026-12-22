@@ -43,6 +43,7 @@ import { getModelThinkingSpec } from '../core/modelThinking';
 import { connectionRecordFor } from '../core/onboarding';
 import { haptic } from '../design/haptics';
 import { useTheme } from '../design/theme';
+import { AfterEnter } from '../nav/NavigationPane';
 import type { SettingsStyles } from './AgentSettingsStyles';
 
 const PROTOCOLS: AgentProtocol[] = [
@@ -1213,574 +1214,576 @@ export function AgentSettingsModelPage({
         ) : null}
       </View>
 
-      {catalogNotice ? (
-        <View style={styles.noticeBox}>
-          <View style={styles.noticeDot} />
-          <Text style={styles.notice}>{catalogNotice}</Text>
-        </View>
-      ) : null}
+      <AfterEnter immediately={guided}>
+        {catalogNotice ? (
+          <View style={styles.noticeBox}>
+            <View style={styles.noticeDot} />
+            <Text style={styles.notice}>{catalogNotice}</Text>
+          </View>
+        ) : null}
 
-      {availableModels.length > 0 ? (
-        <>
-          <SectionLabel text={`可用模型（已启用 ${enabledModels.length} / ${availableModels.length}）`} />
-          <View style={styles.card}>
-            <View style={styles.catalogToolbar}>
+        {availableModels.length > 0 ? (
+          <>
+            <SectionLabel text={`可用模型（已启用 ${enabledModels.length} / ${availableModels.length}）`} />
+            <View style={styles.card}>
+              <View style={styles.catalogToolbar}>
+                <TextInput
+                  style={[styles.input, styles.catalogSearchInput]}
+                  value={modelFilter}
+                  onChangeText={setModelFilter}
+                  placeholder="筛选模型名称…"
+                  placeholderTextColor={tv.colors.textFaint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="筛选已拉取的模型"
+                />
+                <Pressable
+                  onPress={selectAllCatalogModels}
+                  accessibilityRole="button"
+                  accessibilityLabel="全选模型"
+                  style={styles.softCardBtn}
+                >
+                  <Text style={styles.softCardBtnText}>全选</Text>
+                </Pressable>
+                <Pressable
+                  onPress={invertCatalogModels}
+                  accessibilityRole="button"
+                  accessibilityLabel="反选模型"
+                  style={styles.softCardBtn}
+                >
+                  <Text style={styles.softCardBtnText}>反选</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.hint}>
+                已默认全勾，轻点取消不需要的模型即可；勾选中的模型会出现在聊天快捷切换池。
+              </Text>
+              <View style={styles.catalogList}>
+                {filteredAvailableModels.slice(0, 60).map((item) => {
+                  const checked = enabledModels.includes(item);
+                  const isCurrent = effectiveModel.trim() === item;
+                  const spec = getModelThinkingSpec(effectiveProtocol, item);
+                  return (
+                    <Pressable
+                      key={item}
+                      onPress={() => toggleCatalogModel(item)}
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={`启用模型 ${item}`}
+                      accessibilityState={{ checked }}
+                      style={[styles.catalogRow, checked ? styles.catalogRowChecked : null]}
+                    >
+                      <View style={[styles.checkboxBox, checked ? styles.checkboxBoxChecked : null]}>
+                        {checked ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                      </View>
+                      <View style={styles.catalogRowMain}>
+                        <Text style={styles.catalogModelId} numberOfLines={1}>
+                          {item}
+                        </Text>
+                        <View style={styles.catalogBadges}>
+                          {isCurrent ? (
+                            <View style={styles.catalogActivePill}>
+                              <Text style={styles.catalogActivePillText}>当前</Text>
+                            </View>
+                          ) : null}
+                          {spec.mode !== 'none' ? (
+                            <View style={styles.catalogThinkPill}>
+                              <Text style={styles.catalogThinkPillText}>
+                                {spec.mode === 'fixed_on' ? '内置思考' : '支持思考'}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {filteredAvailableModels.length > 60 ? (
+                  <Text style={styles.hint}>
+                    还有 {filteredAvailableModels.length - 60} 个模型，请输入关键词缩小筛选范围。
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          </>
+        ) : null}
+
+        {catalogFallback || availableModels.length === 0 || advancedOpen ? (
+          <>
+            <SectionLabel text="默认模型" />
+            <View style={styles.card}>
+              <Text style={[styles.label, { marginTop: 0 }]}>模型名</Text>
               <TextInput
-                style={[styles.input, styles.catalogSearchInput]}
-                value={modelFilter}
-                onChangeText={setModelFilter}
-                placeholder="筛选模型名称…"
+                style={styles.input}
+                value={effectiveModel}
+                onChangeText={(value) => {
+                  setModel(value);
+                  setSaved(false);
+                  setProbeResult(null);
+                }}
+                placeholder={activePreset.defaultModel || '例如 deepseek-chat'}
                 placeholderTextColor={tv.colors.textFaint}
                 autoCapitalize="none"
                 autoCorrect={false}
-                accessibilityLabel="筛选已拉取的模型"
+                accessibilityLabel="模型名"
               />
-              <Pressable
-                onPress={selectAllCatalogModels}
-                accessibilityRole="button"
-                accessibilityLabel="全选模型"
-                style={styles.softCardBtn}
-              >
-                <Text style={styles.softCardBtnText}>全选</Text>
-              </Pressable>
-              <Pressable
-                onPress={invertCatalogModels}
-                accessibilityRole="button"
-                accessibilityLabel="反选模型"
-                style={styles.softCardBtn}
-              >
-                <Text style={styles.softCardBtnText}>反选</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.hint}>
-              已默认全勾，轻点取消不需要的模型即可；勾选中的模型会出现在聊天快捷切换池。
-            </Text>
-            <View style={styles.catalogList}>
-              {filteredAvailableModels.slice(0, 60).map((item) => {
-                const checked = enabledModels.includes(item);
-                const isCurrent = effectiveModel.trim() === item;
-                const spec = getModelThinkingSpec(effectiveProtocol, item);
-                return (
-                  <Pressable
-                    key={item}
-                    onPress={() => toggleCatalogModel(item)}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={`启用模型 ${item}`}
-                    accessibilityState={{ checked }}
-                    style={[styles.catalogRow, checked ? styles.catalogRowChecked : null]}
-                  >
-                    <View style={[styles.checkboxBox, checked ? styles.checkboxBoxChecked : null]}>
-                      {checked ? <Text style={styles.checkboxMark}>✓</Text> : null}
-                    </View>
-                    <View style={styles.catalogRowMain}>
-                      <Text style={styles.catalogModelId} numberOfLines={1}>
-                        {item}
-                      </Text>
-                      <View style={styles.catalogBadges}>
-                        {isCurrent ? (
-                          <View style={styles.catalogActivePill}>
-                            <Text style={styles.catalogActivePillText}>当前</Text>
-                          </View>
-                        ) : null}
-                        {spec.mode !== 'none' ? (
-                          <View style={styles.catalogThinkPill}>
-                            <Text style={styles.catalogThinkPillText}>
-                              {spec.mode === 'fixed_on' ? '内置思考' : '支持思考'}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {filteredAvailableModels.length > 60 ? (
-                <Text style={styles.hint}>
-                  还有 {filteredAvailableModels.length - 60} 个模型，请输入关键词缩小筛选范围。
-                </Text>
+
+              {activePreset.models.length > 0 ? (
+                <View style={styles.modelSuggestions}>
+                  {activePreset.models.map((candidate) => {
+                    const picked = effectiveModel.trim() === candidate;
+                    return (
+                      <Pressable
+                        key={candidate}
+                        onPress={() => {
+                          setModel(candidate);
+                          setSaved(false);
+                          setProbeResult(null);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`使用推荐模型 ${candidate}`}
+                        style={[styles.modelChip, picked ? styles.modelChipActive : null]}
+                      >
+                        <Text style={[styles.modelChipText, picked ? styles.modelChipTextActive : null]}>
+                          {candidate}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               ) : null}
             </View>
-          </View>
-        </>
-      ) : null}
+          </>
+        ) : null}
 
-      {catalogFallback || availableModels.length === 0 || advancedOpen ? (
-        <>
-          <SectionLabel text="默认模型" />
-          <View style={styles.card}>
-            <Text style={[styles.label, { marginTop: 0 }]}>模型名</Text>
-            <TextInput
-              style={styles.input}
-              value={effectiveModel}
-              onChangeText={(value) => {
-                setModel(value);
-                setSaved(false);
-                setProbeResult(null);
-              }}
-              placeholder={activePreset.defaultModel || '例如 deepseek-chat'}
-              placeholderTextColor={tv.colors.textFaint}
-              autoCapitalize="none"
-              autoCorrect={false}
-              accessibilityLabel="模型名"
-            />
-
-            {activePreset.models.length > 0 ? (
-              <View style={styles.modelSuggestions}>
-                {activePreset.models.map((candidate) => {
-                  const picked = effectiveModel.trim() === candidate;
+        {!guided && activeThinkingSpec.mode === 'fixed_on' ? (
+          <>
+            <SectionLabel text="思考强度" />
+            <View style={styles.card}>
+              <Text style={styles.capTitle}>{activeThinkingSpec.label}</Text>
+              <Text style={styles.hint}>{activeThinkingSpec.hint}</Text>
+            </View>
+          </>
+        ) : !guided && visibleThinkingOptions.length > 0 ? (
+          <>
+            <SectionLabel text={activeThinkingSpec.label || '思考强度'} />
+            <View style={styles.card}>
+              <View style={styles.effortRow}>
+                {visibleThinkingOptions.map((opt) => {
+                  const selected = thinkingEffort === opt.value;
                   return (
                     <Pressable
-                      key={candidate}
-                      onPress={() => {
-                        setModel(candidate);
-                        setSaved(false);
-                        setProbeResult(null);
-                      }}
+                      key={opt.value}
+                      onPress={() => void chooseThinkingEffort(opt.value)}
                       accessibilityRole="button"
-                      accessibilityLabel={`使用推荐模型 ${candidate}`}
-                      style={[styles.modelChip, picked ? styles.modelChipActive : null]}
+                      accessibilityLabel={`选择推理深度 ${opt.label}`}
+                      style={[styles.effortChip, selected ? styles.presetChipActive : null]}
                     >
-                      <Text style={[styles.modelChipText, picked ? styles.modelChipTextActive : null]}>
-                        {candidate}
+                      <Text style={[styles.effortChipText, selected ? styles.presetNameActive : null]}>
+                        {opt.label}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            ) : null}
-          </View>
-        </>
-      ) : null}
+              <Text style={styles.hint}>
+                {(visibleThinkingOptions.find((item) => item.value === thinkingEffort) ?? visibleThinkingOptions[0]).hint}
+              </Text>
+            </View>
+          </>
+        ) : null}
 
-      {!guided && activeThinkingSpec.mode === 'fixed_on' ? (
-        <>
-          <SectionLabel text="思考强度" />
-          <View style={styles.card}>
-            <Text style={styles.capTitle}>{activeThinkingSpec.label}</Text>
-            <Text style={styles.hint}>{activeThinkingSpec.hint}</Text>
-          </View>
-        </>
-      ) : !guided && visibleThinkingOptions.length > 0 ? (
-        <>
-          <SectionLabel text={activeThinkingSpec.label || '思考强度'} />
-          <View style={styles.card}>
-            <View style={styles.effortRow}>
-              {visibleThinkingOptions.map((opt) => {
-                const selected = thinkingEffort === opt.value;
-                return (
+        {!guided ? (
+          <>
+            <SectionLabel text="任务执行步数" />
+            <View style={styles.card}>
+              <Text style={styles.capTitle}>单次任务最大步数</Text>
+              <Text style={styles.hint}>复杂搜集任务可使用更长预算。当前上限 {maxSteps} 步，支持 10–200 步。</Text>
+              <View style={styles.presetGrid}>
+                {([['标准', 48], ['长任务', 80], ['深度', 120]] as const).map(([label, value]) => (
                   <Pressable
-                    key={opt.value}
-                    onPress={() => void chooseThinkingEffort(opt.value)}
+                    key={value}
+                    onPress={() => void saveMaxSteps(value)}
                     accessibilityRole="button"
-                    accessibilityLabel={`选择推理深度 ${opt.label}`}
-                    style={[styles.effortChip, selected ? styles.presetChipActive : null]}
+                    accessibilityLabel={label + ' ' + value + ' 步'}
+                    style={[styles.presetChip, maxSteps === value ? styles.presetChipActive : null]}
                   >
-                    <Text style={[styles.effortChipText, selected ? styles.presetNameActive : null]}>
-                      {opt.label}
-                    </Text>
+                    <Text style={[styles.presetName, maxSteps === value ? styles.presetNameActive : null]}>{label}</Text>
+                    <Text style={[styles.presetBadge, maxSteps === value ? styles.presetBadgeActive : null]}>{value} 步</Text>
                   </Pressable>
-                );
-              })}
+                ))}
+              </View>
+              <Text style={styles.label}>自定义步数</Text>
+              <TextInput
+                value={stepDraft}
+                onChangeText={(value) => {
+                  setStepDraft(value.replace(/[^0-9]/g, '').slice(0, 3));
+                  setStepError(null);
+                }}
+                onSubmitEditing={() => void saveMaxSteps(Number(stepDraft))}
+                onBlur={() => void saveMaxSteps(Number(stepDraft))}
+                keyboardType="number-pad"
+                returnKeyType="done"
+                accessibilityLabel="自定义最大执行步数"
+                style={styles.input}
+              />
+              {stepError ? <Text style={styles.inlineError}>{stepError}</Text> : null}
             </View>
-            <Text style={styles.hint}>
-              {(visibleThinkingOptions.find((item) => item.value === thinkingEffort) ?? visibleThinkingOptions[0]).hint}
-            </Text>
-          </View>
-        </>
-      ) : null}
+          </>
+        ) : null}
 
-      {!guided ? (
-        <>
-          <SectionLabel text="任务执行步数" />
-          <View style={styles.card}>
-            <Text style={styles.capTitle}>单次任务最大步数</Text>
-            <Text style={styles.hint}>复杂搜集任务可使用更长预算。当前上限 {maxSteps} 步，支持 10–200 步。</Text>
-            <View style={styles.presetGrid}>
-              {([['标准', 48], ['长任务', 80], ['深度', 120]] as const).map(([label, value]) => (
-                <Pressable
-                  key={value}
-                  onPress={() => void saveMaxSteps(value)}
-                  accessibilityRole="button"
-                  accessibilityLabel={label + ' ' + value + ' 步'}
-                  style={[styles.presetChip, maxSteps === value ? styles.presetChipActive : null]}
-                >
-                  <Text style={[styles.presetName, maxSteps === value ? styles.presetNameActive : null]}>{label}</Text>
-                  <Text style={[styles.presetBadge, maxSteps === value ? styles.presetBadgeActive : null]}>{value} 步</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.label}>自定义步数</Text>
-            <TextInput
-              value={stepDraft}
-              onChangeText={(value) => {
-                setStepDraft(value.replace(/[^0-9]/g, '').slice(0, 3));
-                setStepError(null);
-              }}
-              onSubmitEditing={() => void saveMaxSteps(Number(stepDraft))}
-              onBlur={() => void saveMaxSteps(Number(stepDraft))}
-              keyboardType="number-pad"
-              returnKeyType="done"
-              accessibilityLabel="自定义最大执行步数"
-              style={styles.input}
-            />
-            {stepError ? <Text style={styles.inlineError}>{stepError}</Text> : null}
-          </View>
-        </>
-      ) : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {saved ? <Text style={styles.saved}>✓ 设置已保存，返回主页即可开始对话。</Text> : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {saved ? <Text style={styles.saved}>✓ 设置已保存，返回主页即可开始对话。</Text> : null}
-
-      {probeResult ? (
-        <View
-          style={[styles.probeOkCard, !probeResult.ok ? styles.probeErrCard : null]}
-          accessibilityLiveRegion="polite"
-        >
-          <View style={styles.probeHeaderRow}>
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: probeResult.ok ? tv.colors.success : tv.colors.danger },
-              ]}
-            />
-            <Text style={[styles.probeOkTitle, !probeResult.ok ? { color: tv.colors.danger } : null]}>
-              {probeResult.ok ? '连接正常 · ' + probeResult.latencyMs + ' ms' : probeResult.errorCode === 'timeout' ? '连接超时' : '连接失败'}
-            </Text>
-          </View>
-          <View style={styles.probeBadgeRow}>
-            <View
-              style={[
-                styles.probeCapBadge,
-                {
-                  backgroundColor:
-                    probeResult.vision === 'supported'
-                      ? tv.colors.successWash
-                      : probeResult.vision === 'unsupported'
-                        ? tv.colors.warningWash
-                        : tv.colors.fillControl,
-                },
-              ]}
-            >
-              <Text
+        {probeResult ? (
+          <View
+            style={[styles.probeOkCard, !probeResult.ok ? styles.probeErrCard : null]}
+            accessibilityLiveRegion="polite"
+          >
+            <View style={styles.probeHeaderRow}>
+              <View
                 style={[
-                  styles.probeCapText,
+                  styles.statusDot,
+                  { backgroundColor: probeResult.ok ? tv.colors.success : tv.colors.danger },
+                ]}
+              />
+              <Text style={[styles.probeOkTitle, !probeResult.ok ? { color: tv.colors.danger } : null]}>
+                {probeResult.ok ? '连接正常 · ' + probeResult.latencyMs + ' ms' : probeResult.errorCode === 'timeout' ? '连接超时' : '连接失败'}
+              </Text>
+            </View>
+            <View style={styles.probeBadgeRow}>
+              <View
+                style={[
+                  styles.probeCapBadge,
                   {
-                    color:
+                    backgroundColor:
                       probeResult.vision === 'supported'
-                        ? tv.colors.success
+                        ? tv.colors.successWash
                         : probeResult.vision === 'unsupported'
-                          ? tv.colors.warning
-                          : tv.colors.textSecondary,
+                          ? tv.colors.warningWash
+                          : tv.colors.fillControl,
                   },
                 ]}
               >
-                {probeResult.vision === 'supported' ? '✓ 支持看图' : probeResult.vision === 'unsupported' ? '不支持看图' : '看图能力待确认'}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.probeCapBadge,
-                {
-                  backgroundColor:
-                    probeResult.tools === 'supported'
-                      ? tv.colors.successWash
-                      : probeResult.tools === 'unsupported'
-                        ? tv.colors.warningWash
-                        : tv.colors.fillControl,
-                },
-              ]}
-            >
-              <Text
+                <Text
+                  style={[
+                    styles.probeCapText,
+                    {
+                      color:
+                        probeResult.vision === 'supported'
+                          ? tv.colors.success
+                          : probeResult.vision === 'unsupported'
+                            ? tv.colors.warning
+                            : tv.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {probeResult.vision === 'supported' ? '✓ 支持看图' : probeResult.vision === 'unsupported' ? '不支持看图' : '看图能力待确认'}
+                </Text>
+              </View>
+              <View
                 style={[
-                  styles.probeCapText,
+                  styles.probeCapBadge,
                   {
-                    color:
+                    backgroundColor:
                       probeResult.tools === 'supported'
-                        ? tv.colors.success
+                        ? tv.colors.successWash
                         : probeResult.tools === 'unsupported'
-                          ? tv.colors.warning
-                          : tv.colors.textSecondary,
+                          ? tv.colors.warningWash
+                          : tv.colors.fillControl,
                   },
                 ]}
               >
-                {probeResult.tools === 'supported' ? '✓ 支持工具调用' : probeResult.tools === 'unsupported' ? '不支持工具调用' : '工具调用能力待确认'}
-              </Text>
+                <Text
+                  style={[
+                    styles.probeCapText,
+                    {
+                      color:
+                        probeResult.tools === 'supported'
+                          ? tv.colors.success
+                          : probeResult.tools === 'unsupported'
+                            ? tv.colors.warning
+                            : tv.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {probeResult.tools === 'supported' ? '✓ 支持工具调用' : probeResult.tools === 'unsupported' ? '不支持工具调用' : '工具调用能力待确认'}
+                </Text>
+              </View>
             </View>
+            <Text style={styles.probeOkPreview}>
+              {!probeResult.ok || probeResult.vision === 'unknown' || probeResult.tools === 'unknown'
+                ? '请检查连接后重新测试。'
+                : probeResult.tools === 'supported'
+                  ? probeResult.vision === 'supported'
+                    ? '可用模式 · 图文与工具任务'
+                    : '可用模式 · 文字与结构化工具任务'
+                  : probeResult.vision === 'supported'
+                    ? '可用模式 · 图片问答与文字对话'
+                    : '可用模式 · 文字对话'}
+            </Text>
           </View>
-          <Text style={styles.probeOkPreview}>
-            {!probeResult.ok || probeResult.vision === 'unknown' || probeResult.tools === 'unknown'
-              ? '请检查连接后重新测试。'
-              : probeResult.tools === 'supported'
-                ? probeResult.vision === 'supported'
-                  ? '可用模式 · 图文与工具任务'
-                  : '可用模式 · 文字与结构化工具任务'
-                : probeResult.vision === 'supported'
-                  ? '可用模式 · 图片问答与文字对话'
-                  : '可用模式 · 文字对话'}
-          </Text>
-        </View>
-      ) : null}
+        ) : null}
 
-      {probeFailurePlan ? (
-        <View style={styles.probeFailWrap}>
-          <AgentRecoveryCard
-            plan={probeFailurePlan}
-            compact
-            onAction={(id) => {
-              if (id === 'dismiss') setProbeResult(null);
-              else if (id === 'retry_goal' || id === 'refresh_snapshot') void testConnection();
-            }}
-          />
-        </View>
-      ) : null}
+        {probeFailurePlan ? (
+          <View style={styles.probeFailWrap}>
+            <AgentRecoveryCard
+              plan={probeFailurePlan}
+              compact
+              onAction={(id) => {
+                if (id === 'dismiss') setProbeResult(null);
+                else if (id === 'retry_goal' || id === 'refresh_snapshot') void testConnection();
+              }}
+            />
+          </View>
+        ) : null}
 
-      <View style={styles.actions}>
-        {!guided && (
+        <View style={styles.actions}>
+          {!guided && (
+            <Pressable
+              onPress={confirmClear}
+              disabled={busy || fetchingCatalog}
+              accessibilityRole="button"
+              accessibilityLabel="清除模型设置"
+              style={[styles.dangerBtn, busy || fetchingCatalog ? styles.muted : null]}
+            >
+              <Text style={styles.dangerText}>清除</Text>
+            </Pressable>
+          )}
           <Pressable
-            onPress={confirmClear}
+            onPress={() => void testConnection()}
+            disabled={probing || busy || fetchingCatalog}
+            accessibilityRole="button"
+            accessibilityLabel="测试模型连接"
+            accessibilityState={{ disabled: probing || busy || fetchingCatalog }}
+            style={[styles.secondaryBtn, probing || busy || fetchingCatalog ? styles.muted : null]}
+          >
+            <Text style={styles.secondaryText}>{probing ? '自检中…' : '能力自检'}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void save()}
             disabled={busy || fetchingCatalog}
             accessibilityRole="button"
-            accessibilityLabel="清除模型设置"
-            style={[styles.dangerBtn, busy || fetchingCatalog ? styles.muted : null]}
+            accessibilityLabel="保存模型设置"
+            accessibilityState={{ disabled: busy || fetchingCatalog }}
+            style={[styles.primaryBtn, busy || fetchingCatalog ? styles.muted : null]}
           >
-            <Text style={styles.dangerText}>清除</Text>
+            <Text style={styles.primaryText}>{busy ? '保存中…' : guided ? '保存并继续' : '保存设置'}</Text>
           </Pressable>
-        )}
-        <Pressable
-          onPress={() => void testConnection()}
-          disabled={probing || busy || fetchingCatalog}
-          accessibilityRole="button"
-          accessibilityLabel="测试模型连接"
-          accessibilityState={{ disabled: probing || busy || fetchingCatalog }}
-          style={[styles.secondaryBtn, probing || busy || fetchingCatalog ? styles.muted : null]}
-        >
-          <Text style={styles.secondaryText}>{probing ? '自检中…' : '能力自检'}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => void save()}
-          disabled={busy || fetchingCatalog}
-          accessibilityRole="button"
-          accessibilityLabel="保存模型设置"
-          accessibilityState={{ disabled: busy || fetchingCatalog }}
-          style={[styles.primaryBtn, busy || fetchingCatalog ? styles.muted : null]}
-        >
-          <Text style={styles.primaryText}>{busy ? '保存中…' : guided ? '保存并继续' : '保存设置'}</Text>
-        </Pressable>
-      </View>
+        </View>
 
-      {!guided && (
-        <>
-          <SectionLabel text="联网搜索" />
-          <View style={styles.card}>
-            <Text style={[styles.label, { marginTop: 0 }]}>触发模式</Text>
-            <View style={styles.effortRow}>
-              {WEB_SEARCH_MODE_OPTIONS.map((opt) => {
-                const selected = webMode === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => void chooseWebSearchMode(opt.value)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`设置页切换联网搜索为 ${opt.label}`}
-                    style={[styles.effortChip, selected ? styles.presetChipActive : null]}
-                  >
-                    <Text style={[styles.effortChipText, selected ? styles.presetNameActive : null]}>
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={styles.hint}>
-              {(WEB_SEARCH_MODE_OPTIONS.find((item) => item.value === webMode) ?? WEB_SEARCH_MODE_OPTIONS[0]).hint}
-            </Text>
-
-            <Text style={styles.label}>搜索引擎</Text>
-            <View style={styles.presetGrid}>
-              {WEB_SEARCH_PROVIDER_PRESETS.map((preset) => {
-                const selected = webProvider === preset.id;
-                return (
-                  <Pressable
-                    key={preset.id}
-                    onPress={() => selectWebProvider(preset)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`选择搜索引擎 ${preset.name}`}
-                    accessibilityState={{ selected }}
-                    style={[styles.presetChip, selected ? styles.presetChipActive : null]}
-                  >
-                    <Text style={[styles.presetName, selected ? styles.presetNameActive : null]}>
-                      {preset.name}
-                    </Text>
-                    <Text style={[styles.presetBadge, selected ? styles.presetBadgeActive : null]}>
-                      {preset.badge}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={styles.hint}>{activeWebPreset.description}</Text>
-
-            {webProvider !== 'free_auto' ? (
-              <>
-                <View style={styles.keyRow}>
-                  <Text style={styles.label}>搜索 API Key</Text>
-                  <View style={styles.keyStatusWrap}>
-                    <View
-                      style={[
-                        styles.statusDot,
-                        { backgroundColor: webHasKey ? tv.colors.success : tv.colors.textFaint },
-                      ]}
-                    />
-                    <Text style={[styles.keyState, webHasKey ? styles.keySaved : null]}>
-                      {webHasKey ? '已加密保存在本机' : activeWebPreset.requiresKey ? '需填写' : '可选'}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.keyInputWrap}>
-                  <TextInput
-                    style={styles.keyInput}
-                    value={webApiKey}
-                    onChangeText={(value) => {
-                      setWebApiKey(value);
-                      setWebSaved(false);
-                      setWebProbeResult(null);
-                    }}
-                    placeholder={webHasKey ? '留空沿用已保存 Key；输入新 Key 则覆盖' : activeWebPreset.keyPlaceholder}
-                    placeholderTextColor={tv.colors.textFaint}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry={!webShowKey}
-                    accessibilityLabel="搜索引擎 API Key"
-                  />
-                  {webApiKey.length > 0 ? (
+        {!guided && (
+          <>
+            <SectionLabel text="联网搜索" />
+            <View style={styles.card}>
+              <Text style={[styles.label, { marginTop: 0 }]}>触发模式</Text>
+              <View style={styles.effortRow}>
+                {WEB_SEARCH_MODE_OPTIONS.map((opt) => {
+                  const selected = webMode === opt.value;
+                  return (
                     <Pressable
-                      onPress={() => setWebShowKey((prev) => !prev)}
+                      key={opt.value}
+                      onPress={() => void chooseWebSearchMode(opt.value)}
                       accessibilityRole="button"
-                      accessibilityLabel={webShowKey ? '隐藏输入中的搜索 Key' : '显示输入中的搜索 Key'}
-                      style={styles.eyeBtn}
+                      accessibilityLabel={`设置页切换联网搜索为 ${opt.label}`}
+                      style={[styles.effortChip, selected ? styles.presetChipActive : null]}
                     >
-                      <Text style={styles.eyeText}>{webShowKey ? '隐藏' : '显示'}</Text>
+                      <Text style={[styles.effortChipText, selected ? styles.presetNameActive : null]}>
+                        {opt.label}
+                      </Text>
                     </Pressable>
-                  ) : null}
-                </View>
+                  );
+                })}
+              </View>
+              <Text style={styles.hint}>
+                {(WEB_SEARCH_MODE_OPTIONS.find((item) => item.value === webMode) ?? WEB_SEARCH_MODE_OPTIONS[0]).hint}
+              </Text>
 
-                {/* 单层「高级」折叠：SearXNG 实例地址、自定义端点与局域网 HTTP */}
-                <CollapsibleDrawer title="高级" open={webAdvancedOpen} onToggle={() => setWebAdvancedOpen(prev => !prev)}
-                  accessibilityLabel={webAdvancedOpen ? '收起搜索高级设置' : '展开搜索高级设置'}
-                  subtitle={webProvider === 'searxng' ? 'SearXNG 实例地址 · 局域网 HTTP' : '自定义请求端点'} style={styles.advancedToggle}>
-                  <View style={styles.advancedBox}>
-                    <Text style={[styles.label, { marginTop: 0 }]}>
-                      {webProvider === 'searxng' ? 'SearXNG 实例地址' : '自定义请求端点（可选）'}
-                    </Text>
+              <Text style={styles.label}>搜索引擎</Text>
+              <View style={styles.presetGrid}>
+                {WEB_SEARCH_PROVIDER_PRESETS.map((preset) => {
+                  const selected = webProvider === preset.id;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      onPress={() => selectWebProvider(preset)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`选择搜索引擎 ${preset.name}`}
+                      accessibilityState={{ selected }}
+                      style={[styles.presetChip, selected ? styles.presetChipActive : null]}
+                    >
+                      <Text style={[styles.presetName, selected ? styles.presetNameActive : null]}>
+                        {preset.name}
+                      </Text>
+                      <Text style={[styles.presetBadge, selected ? styles.presetBadgeActive : null]}>
+                        {preset.badge}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.hint}>{activeWebPreset.description}</Text>
+
+              {webProvider !== 'free_auto' ? (
+                <>
+                  <View style={styles.keyRow}>
+                    <Text style={styles.label}>搜索 API Key</Text>
+                    <View style={styles.keyStatusWrap}>
+                      <View
+                        style={[
+                          styles.statusDot,
+                          { backgroundColor: webHasKey ? tv.colors.success : tv.colors.textFaint },
+                        ]}
+                      />
+                      <Text style={[styles.keyState, webHasKey ? styles.keySaved : null]}>
+                        {webHasKey ? '已加密保存在本机' : activeWebPreset.requiresKey ? '需填写' : '可选'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.keyInputWrap}>
                     <TextInput
-                      style={styles.input}
-                      value={webCustomUrl}
+                      style={styles.keyInput}
+                      value={webApiKey}
                       onChangeText={(value) => {
-                        setWebCustomUrl(value);
+                        setWebApiKey(value);
                         setWebSaved(false);
                         setWebProbeResult(null);
                       }}
-                      placeholder={activeWebPreset.defaultBaseUrl || 'https://search.example.com'}
+                      placeholder={webHasKey ? '留空沿用已保存 Key；输入新 Key 则覆盖' : activeWebPreset.keyPlaceholder}
                       placeholderTextColor={tv.colors.textFaint}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      keyboardType="url"
-                      accessibilityLabel="搜索引擎地址"
+                      secureTextEntry={!webShowKey}
+                      accessibilityLabel="搜索引擎 API Key"
                     />
-                    {webProvider === 'searxng' ? (
+                    {webApiKey.length > 0 ? (
                       <Pressable
-                        onPress={() => {
-                          setWebAllowLanHttp((prev) => !prev);
-                          setWebSaved(false);
-                        }}
+                        onPress={() => setWebShowKey((prev) => !prev)}
                         accessibilityRole="button"
-                        accessibilityLabel="切换 SearXNG 允许局域网 HTTP"
-                        style={styles.capRow}
+                        accessibilityLabel={webShowKey ? '隐藏输入中的搜索 Key' : '显示输入中的搜索 Key'}
+                        style={styles.eyeBtn}
                       >
-                        <View style={styles.capMain}>
-                          <Text style={styles.capTitle}>允许局域网 / Tailscale HTTP</Text>
-                          <Text style={styles.capSub}>
-                            默认强制 HTTPS；仅内网或 Tailscale 自建实例开启
-                          </Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.softCardBtn,
-                            webAllowLanHttp ? styles.presetChipActive : null,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.softCardBtnText,
-                              webAllowLanHttp ? styles.presetNameActive : null,
-                            ]}
-                          >
-                            {webAllowLanHttp ? '已允许' : '未开启'}
-                          </Text>
-                        </View>
+                        <Text style={styles.eyeText}>{webShowKey ? '隐藏' : '显示'}</Text>
                       </Pressable>
                     ) : null}
                   </View>
-                </CollapsibleDrawer>
-              </>
-            ) : null}
 
-            {webError ? <Text style={styles.inlineError}>{webError}</Text> : null}
-            {webSaved ? <Text style={[styles.saved, { marginHorizontal: 0 }]}>✓ 联网设置已保存</Text> : null}
-            {webProbeResult ? (
-              webProbeResult.ok ? (
-                <View style={[styles.probeOkCard, { marginHorizontal: 0 }]}>
-                  <Text style={styles.probeOkTitle}>
-                    ✓ 搜索可用（{webProbeResult.providerUsed ?? webProvider}）· {webProbeResult.resultCount ?? 0} 条 · {webProbeResult.latencyMs} ms
-                  </Text>
-                  {webProbeResult.preview ? (
-                    <Text style={styles.probeOkPreview} numberOfLines={2}>
-                      {webProbeResult.preview}
+                  {/* 单层「高级」折叠：SearXNG 实例地址、自定义端点与局域网 HTTP */}
+                  <CollapsibleDrawer title="高级" open={webAdvancedOpen} onToggle={() => setWebAdvancedOpen(prev => !prev)}
+                    accessibilityLabel={webAdvancedOpen ? '收起搜索高级设置' : '展开搜索高级设置'}
+                    subtitle={webProvider === 'searxng' ? 'SearXNG 实例地址 · 局域网 HTTP' : '自定义请求端点'} style={styles.advancedToggle}>
+                    <View style={styles.advancedBox}>
+                      <Text style={[styles.label, { marginTop: 0 }]}>
+                        {webProvider === 'searxng' ? 'SearXNG 实例地址' : '自定义请求端点（可选）'}
+                      </Text>
+                      <TextInput
+                        style={styles.input}
+                        value={webCustomUrl}
+                        onChangeText={(value) => {
+                          setWebCustomUrl(value);
+                          setWebSaved(false);
+                          setWebProbeResult(null);
+                        }}
+                        placeholder={activeWebPreset.defaultBaseUrl || 'https://search.example.com'}
+                        placeholderTextColor={tv.colors.textFaint}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        accessibilityLabel="搜索引擎地址"
+                      />
+                      {webProvider === 'searxng' ? (
+                        <Pressable
+                          onPress={() => {
+                            setWebAllowLanHttp((prev) => !prev);
+                            setWebSaved(false);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="切换 SearXNG 允许局域网 HTTP"
+                          style={styles.capRow}
+                        >
+                          <View style={styles.capMain}>
+                            <Text style={styles.capTitle}>允许局域网 / Tailscale HTTP</Text>
+                            <Text style={styles.capSub}>
+                              默认强制 HTTPS；仅内网或 Tailscale 自建实例开启
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.softCardBtn,
+                              webAllowLanHttp ? styles.presetChipActive : null,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.softCardBtnText,
+                                webAllowLanHttp ? styles.presetNameActive : null,
+                              ]}
+                            >
+                              {webAllowLanHttp ? '已允许' : '未开启'}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </CollapsibleDrawer>
+                </>
+              ) : null}
+
+              {webError ? <Text style={styles.inlineError}>{webError}</Text> : null}
+              {webSaved ? <Text style={[styles.saved, { marginHorizontal: 0 }]}>✓ 联网设置已保存</Text> : null}
+              {webProbeResult ? (
+                webProbeResult.ok ? (
+                  <View style={[styles.probeOkCard, { marginHorizontal: 0 }]}>
+                    <Text style={styles.probeOkTitle}>
+                      ✓ 搜索可用（{webProbeResult.providerUsed ?? webProvider}）· {webProbeResult.resultCount ?? 0} 条 · {webProbeResult.latencyMs} ms
                     </Text>
-                  ) : null}
-                </View>
-              ) : (
-                <Text style={styles.inlineError}>
-                  {webProbeResult.errorCode ? `${webProbeResult.errorCode}: ` : ''}
-                  {webProbeResult.message ?? '联网搜索测试失败'}
-                </Text>
-              )
-            ) : null}
+                    {webProbeResult.preview ? (
+                      <Text style={styles.probeOkPreview} numberOfLines={2}>
+                        {webProbeResult.preview}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  <Text style={styles.inlineError}>
+                    {webProbeResult.errorCode ? `${webProbeResult.errorCode}: ` : ''}
+                    {webProbeResult.message ?? '联网搜索测试失败'}
+                  </Text>
+                )
+              ) : null}
 
-            <View style={[styles.actions, { marginHorizontal: 0, marginTop: tv.space.md }]}>
-              {webHasKey ? (
+              <View style={[styles.actions, { marginHorizontal: 0, marginTop: tv.space.md }]}>
+                {webHasKey ? (
+                  <Pressable
+                    onPress={() => void saveWebSearch(true)}
+                    disabled={webBusy}
+                    accessibilityRole="button"
+                    accessibilityLabel="清除搜索 Key"
+                    style={[styles.dangerBtn, webBusy ? styles.muted : null]}
+                  >
+                    <Text style={styles.dangerText}>清 Key</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
-                  onPress={() => void saveWebSearch(true)}
+                  onPress={() => void probeWebSearch()}
+                  disabled={webProbing || webBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel="测试联网搜索"
+                  style={[styles.secondaryBtn, webProbing || webBusy ? styles.muted : null]}
+                >
+                  <Text style={styles.secondaryText}>{webProbing ? '测试中…' : '测试搜索'}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void saveWebSearch(false)}
                   disabled={webBusy}
                   accessibilityRole="button"
-                  accessibilityLabel="清除搜索 Key"
-                  style={[styles.dangerBtn, webBusy ? styles.muted : null]}
+                  accessibilityLabel="保存联网设置"
+                  style={[styles.primaryBtn, webBusy ? styles.muted : null]}
                 >
-                  <Text style={styles.dangerText}>清 Key</Text>
+                  <Text style={styles.primaryText}>{webBusy ? '保存中…' : '保存联网设置'}</Text>
                 </Pressable>
-              ) : null}
-              <Pressable
-                onPress={() => void probeWebSearch()}
-                disabled={webProbing || webBusy}
-                accessibilityRole="button"
-                accessibilityLabel="测试联网搜索"
-                style={[styles.secondaryBtn, webProbing || webBusy ? styles.muted : null]}
-              >
-                <Text style={styles.secondaryText}>{webProbing ? '测试中…' : '测试搜索'}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void saveWebSearch(false)}
-                disabled={webBusy}
-                accessibilityRole="button"
-                accessibilityLabel="保存联网设置"
-                style={[styles.primaryBtn, webBusy ? styles.muted : null]}
-              >
-                <Text style={styles.primaryText}>{webBusy ? '保存中…' : '保存联网设置'}</Text>
-              </Pressable>
+              </View>
             </View>
-          </View>
-        </>
-      )}
+          </>
+        )}
+      </AfterEnter>
     </>
   );
 }

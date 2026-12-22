@@ -6,6 +6,7 @@ import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.AppPlaybookExplorer
 import com.dshpocket.agent.core.ModelImagePart
+import com.dshpocket.agent.core.ScreenCapture
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
 import com.dshpocket.agent.core.ToolRisk
@@ -111,12 +112,12 @@ internal class PlaybookLearningPhone(
     private fun screenshot(): ToolOutput {
         val before = verified(snapshot()) ?: return failure(ActionSafetyPolicy.EXPLORE_WRITE_DENIED)
         val reader = service ?: return failure("ACCESSIBILITY_NOT_CONNECTED")
-        val revision = reader.windowRevision
+        val revision = reader.windowRevision(displayId)
         val visible = reader.unobscuredBounds(displayId, before.windowId, false) ?: return failure("SCREEN_REDACTION_UNAVAILABLE")
-        val shot = controller.captureScreenshotJpeg(displayId) ?: service?.captureDisplayJpeg(displayId)?.getOrNull()
+        val shot = ScreenCapture.secondScreen({ reader.captureDisplayJpeg(displayId) }) { controller.captureScreenshotJpeg(displayId) }.getOrNull()
             ?: return failure("EXPLORE_SCREENSHOT_UNAVAILABLE")
         val after = verified(snapshot()) ?: return failure(ActionSafetyPolicy.EXPLORE_WRITE_DENIED)
-        if (service !== reader || revision != reader.windowRevision || visible != reader.unobscuredBounds(displayId, after.windowId, false) ||
+        if (service !== reader || revision != reader.windowRevision(displayId) || visible != reader.unobscuredBounds(displayId, after.windowId, false) ||
             before.windowId != after.windowId || OutpostAccessibilityService.fingerprintOf(before) != OutpostAccessibilityService.fingerprintOf(after)) {
             return failure("SCREEN_CHANGED_DURING_CAPTURE")
         }

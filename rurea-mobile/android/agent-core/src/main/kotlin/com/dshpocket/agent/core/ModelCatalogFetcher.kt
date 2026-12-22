@@ -61,6 +61,23 @@ object ModelCatalogFetcher {
         val message: String? = null,
     )
 
+    /** Providers answer with raw English JSON: say what to do instead, keep their text only when unsure. */
+    internal fun explainStatus(status: Int, detail: String): String = when (status) {
+        401 -> "API Key 不正确或已失效，请核对后重试"
+        403 -> "服务商拒绝了这个 API Key，请确认它有访问权限"
+        404, 405 -> "这个地址没有提供模型列表，请核对服务地址，或手动填写模型名"
+        429 -> "请求太频繁或额度不足，请稍后再试"
+        in 500..599 -> "服务商暂时出错，请稍后再试"
+        else -> detail.ifBlank { "拉取模型列表失败" }
+    } + "（HTTP $status）"
+
+    internal fun explainTransport(error: Exception, detail: String): String = when (error) {
+        is java.net.UnknownHostException -> "找不到这个服务地址，请检查网络和地址是否写对"
+        is java.net.SocketTimeoutException -> "连接超时，请检查网络后重试"
+        is java.net.ConnectException -> "连不上这个服务地址，请检查网络和地址是否写对"
+        else -> "连接失败，请检查网络和服务地址（$detail）"
+    }
+
     fun parseCustomHeaders(raw: String?): Map<String, String> {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return emptyMap()
@@ -147,7 +164,7 @@ object ModelCatalogFetcher {
             )
         } catch (error: Exception) {
             val detail = redact(error.message ?: error.javaClass.simpleName, cleanKey)
-            return Result(false, emptyList(), elapsed(), "model-transport", detail.take(240))
+            return Result(false, emptyList(), elapsed(), "model-transport", explainTransport(error, detail.take(160)))
         }
         if (response.status !in 200..299) {
             val detail = redact(response.body, cleanKey).replace(Regex("\\s+"), " ").trim().take(240)
@@ -156,7 +173,7 @@ object ModelCatalogFetcher {
                 emptyList(),
                 elapsed(),
                 "http-${response.status}",
-                detail.ifBlank { "拉取模型列表失败（HTTP ${response.status}）" },
+                explainStatus(response.status, detail),
             )
         }
         val items = parseModels(protocol, response.body)

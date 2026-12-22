@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import {componentHarness} from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 function loadPureTs(rel) {
@@ -156,10 +157,10 @@ test('pinned desktop shortcut, icon rendering, and cold/warm launch routing are 
   ]) {
     assert.ok(shortcuts.includes(part), `MiniAppShortcuts.kt missing: ${part}`);
   }
-  const runtime = read(android + 'AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   assert.ok(runtime.includes('MiniAppIconAttachmentLoader'));
   assert.ok(runtime.includes('uploads/'));
-  const moduleKt = read(android + 'AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   assert.ok(moduleKt.includes('MiniAppShortcuts.enrichListWithIconUris('));
   assert.ok(read('src/screens/MiniAppsScreen.tsx').includes('app.iconUri'));
   assert.ok(read('src/components/AgentThreadMessageRow.tsx').includes('app.iconUri'));
@@ -193,7 +194,7 @@ test('assistant cards, quick creator workbench, 2-col shelf, and runner actions 
   }
   assert.ok(read('src/components/AgentThreadMessageRow.tsx').includes('message.miniApps?.map'));
   assert.ok(read('src/screens/AgentButlerScreen.tsx').includes("nav.push('MiniApps')"));
-  assert.ok(read(android + 'AgentRuntime.kt').includes('miniAppCards.values.toList()'));
+  assert.ok(kotlinClass('AgentRuntime').includes('miniAppCards.values.toList()'));
 });
 
 test('workbench pure helpers format creation/edit drafts, badges, pairs, and missing shortcut notices', () => {
@@ -297,7 +298,7 @@ test('R27.28 pin permission outcome classification and MIUI OP_INSTALL_SHORTCUT 
   assert.ok(screen.includes('去开启权限'));
   assert.ok(screen.includes('没看到弹窗？去开权限'));
   assert.ok(screen.includes('openShortcutSettings'));
-  const moduleKt = read(android + 'AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   assert.ok(moduleKt.includes('openShortcutPermissionSettings'));
   assert.ok(moduleKt.includes('"openShortcutSettings"'));
 });
@@ -379,7 +380,7 @@ test('R27.28 continue-edit routes to source session when alive, creates dedicate
   assert.ok(intake.includes('agentClient.switchSession'));
   assert.ok(intake.includes('agentClient.createSession'));
   assert.ok(intake.includes('subscribePendingComposerIntent'));
-  const runtimeKt = read(android + 'AgentRuntime.kt');
+  const runtimeKt = kotlinClass('AgentRuntime');
   assert.ok(runtimeKt.includes('sourceSessionId = targetSessionId'));
 });
 
@@ -419,7 +420,7 @@ test('R27.29 Leg 1 controlled public network, audio, askAI bridge, permission br
     assert.ok(aiExec.includes(part), `MiniAppAiExecutor.kt missing: ${part}`);
   }
 
-  const moduleKt = read(android + 'AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   for (const part of [
     '"getPermissions"',
     'fun setMiniAppPermissions(',
@@ -613,6 +614,6 @@ test('R27.29 Leg 2 runtime permission modal decision matrix and UI/prompt wiring
   ]) {
     assert.ok(screen.includes(token), `MiniAppsScreen.tsx missing Leg 2 UI token: ${token}`);
   }
-  const runtimeKt = read(android + 'AgentRuntime.kt');
+  const runtimeKt = kotlinClass('AgentRuntime');
   assert.ok(runtimeKt.includes('MiniAppPromptGuide.PACK_GUIDE'));
 });

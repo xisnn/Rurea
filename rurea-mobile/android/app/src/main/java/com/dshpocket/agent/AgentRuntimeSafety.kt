@@ -1,0 +1,122 @@
+package com.dshpocket.agent
+
+import com.dshpocket.agent.core.ActionSafetyPolicy
+import com.dshpocket.agent.core.AgentTool
+import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
+import com.dshpocket.agent.core.ScreenGuard
+import com.dshpocket.agent.core.SystemAssistantGuard
+import com.dshpocket.agent.core.SystemAssistantMcp
+import com.dshpocket.agent.core.ToolCall
+import com.dshpocket.agent.core.ToolRisk
+import com.dshpocket.agent.core.WeChatFileTransfer
+
+// What an action would touch, and the safety verdict on it.
+
+internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.ActionContext {
+    val isPhone = tool.risk == ToolRisk.PHONE || tool.spec.name in BackgroundKeepAlivePolicy.visionTools ||
+        tool.spec.name == "phone_wait_for" || tool.spec.name == "phone_screen" ||
+        tool.spec.name == "phone_screenshot" || tool.spec.name == "phone_share_file"
+    val displayId = if (isPhone) PhoneBridge.currentDisplayId() else 0
+    val snap = if (isPhone) OutpostAccessibilityService.instance?.snapshotSummary(displayId) else null
+    val elementId = call.arguments["element"] as? String
+    val el = if (tool.spec.name == "phone_tap_xy") {
+        phoneCoordinatePoint(app, call, displayId).getOrNull()?.let { point ->
+            val hits = snap?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
+            fun labels(element: PhoneElement) = listOf(element.text, element.description, element.hintText, element.resourceId.substringAfterLast('/'))
+            hits.firstOrNull { it.paymentTarget }
+                ?: hits.firstOrNull { labels(it).any(ActionSafetyPolicy::isPublicationLabel) }
+        }
+    } else if (!elementId.isNullOrBlank()) snap?.elements?.firstOrNull { it.id == elementId } else null
+    val shortcutTool = tool as? AppShortcutOpenTool
+    val targetPkg = when {
+        tool.spec.name == "phone_open" || shortcutTool != null -> call.arguments["package"] as? String
+        tool.spec.name in setOf("phone_share_file", "workspace_export_public") -> call.arguments["targetPackage"] as? String
+        else -> null
+    }
+    val targetInstalled = shortcutTool != null && targetPkg != null &&
+        PhoneBridge.installedTarget(app, targetPkg) != null
+    val shortcutValidated = shortcutTool != null && targetPkg != null && targetInstalled &&
+        snap != null && !snap.locked && !PhoneBridge.isDeviceLocked(app) &&
+        (snap.error == null || (snap.error == "ACCESSIBILITY_NO_ACTIVE_WINDOW" && displayId > 0)) &&
+        shortcutTool.validate(call, targetPkg) != null
+    val reasonArg = (call.arguments["reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    val settings = AgentSettingsStore(app)
+    val weChatConfirmation = if (tool.spec.name == "phone_tap" && snap?.packageName == WeChatFileTransfer.PACKAGE &&
+        snap.error == null && !snap.truncated && !snap.locked && !snap.sensitive && el != null &&
+        (ActionSafetyPolicy.isOutwardText(el.text) || ActionSafetyPolicy.isOutwardText(el.description))
+    ) {
+        workspaceDocuments.pendingWeChatDocument(displayId)?.let { name ->
+            OutpostAccessibilityService.instance?.weChatConfirmation(displayId, name)
+        }
+    } else null
+    return ActionSafetyPolicy.ActionContext(
+        toolName = tool.spec.name,
+        risk = tool.risk,
+        arguments = call.arguments,
+        targetPackage = targetPkg,
+        screenPackage = snap?.packageName,
+        targetText = if (tool.spec.name == "phone_tap_xy" && el?.paymentTarget == true) "Pay" else el?.text ?: reasonArg,
+        targetDescription = el?.description,
+        screenSensitiveReason = snap?.sensitiveReason?.takeIf { shortcutTool == null || openScreenSensitive(app, snap) },
+        sensitivePackage = !targetPkg.isNullOrBlank() && PhoneBridge.isSensitivePackage(targetPkg),
+        approvalMode = settings.approvalMode(),
+        targetResolved = !elementId.isNullOrBlank() && el != null,
+        targetClassName = el?.className,
+        targetHintText = el?.hintText,
+        targetResourceId = el?.resourceId,
+        targetClickable = el?.clickable == true,
+        targetEditable = el?.editable == true,
+        targetPassword = el?.isPassword == true,
+        screenSensitive = if (shortcutTool != null && snap != null) openScreenSensitive(app, snap) else snap?.sensitive == true,
+        sensitiveScreenPackage = PhoneBridge.isSensitivePackage(snap?.packageName),
+        targetTextIsHint = el?.textIsHint == true,
+        targetBrowsingContent = el?.browsingContent == true,
+        screenVerified = snap != null && snap.error == null && !snap.locked && !snap.truncated && el != null &&
+            !ScreenGuard.isStaleForElement(OutpostAccessibilityService.fingerprintOf(snap), el.id),
+        selfScreen = snap?.packageName == app.packageName,
+        blockedPackages = settings.blockedPackages(),
+        shortcutValidated = shortcutValidated,
+        targetInstalled = targetInstalled,
+        allowWeChatFileTransfer = weChatConfirmation != null && settings.allowsWeChatFileTransfer(),
+        weChatFileTransfer = weChatConfirmation,
+        unattended = activeUnattended,
+    )
+}
+
+internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {
+    // R27.9.8 本机系统助手：第二层护栏优先于一切审批模式。资金/凭据/外发/
+    // 破坏性指令在任何模式（含完全访问）下都硬拒；只读查询全自主；其余按
+    // 审批策略走；无人值守下动作类返回「审批不可用」而不死卡。
+    if (call.name.startsWith("assistant_")) {
+        if (activeUnattended) return SystemAssistantGuard.unattended(call.name, call.arguments)
+        val guard = SystemAssistantGuard.evaluate(call.name, call.arguments)
+        if (!guard.allowed) {
+            return ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.HARD_DENY, guard.code, guard.reason)
+        }
+        return if (SystemAssistantMcp.isReadOnly(call.name, call.arguments)) {
+            ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.AUTONOMOUS, "ASSISTANT_READ_ONLY", "系统助手只读查询")
+        } else {
+            ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "ASSISTANT_ACTION_APPROVAL",
+                "通过系统助手改变设备或系统状态需要用户审批")
+        }
+    }
+    val ctx = buildSafetyContext(tool, call)
+    val verdict = ActionSafetyPolicy.evaluate(ctx)
+    if (verdict.tier == ActionSafetyPolicy.Tier.HARD_DENY) return verdict
+    if (call.name in setOf("directory_list", "directory_read", "directory_write")) return if (activeUnattended) ActionSafetyPolicy.unattendedDenied()
+        else ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "DIRECTORY_APPROVAL", "访问此伙伴已授权的手机目录")
+    if (tool is PhoneGestureTool) tool.verdict(call)?.let { return it }
+    if (ctx.toolName == "phone_tap" &&
+        ctx.targetResolved && verdict.tier != ActionSafetyPolicy.Tier.HARD_DENY &&
+        verdict.code != ActionSafetyPolicy.WECHAT_FILE_TRANSFER_AUTONOMOUS
+    ) {
+        val restriction = OutpostAccessibilityService.instance?.tapActionRestriction(
+            ctx, call.arguments["element"] as String, PhoneBridge.currentDisplayId(),
+        )
+        if (restriction?.tier == ActionSafetyPolicy.Tier.HARD_DENY || restriction?.code == "OUTWARD_ACTION_APPROVAL" ||
+            (restriction != null && verdict.tier == ActionSafetyPolicy.Tier.AUTONOMOUS &&
+                restriction.code != "TAP_NEEDS_FALLBACK")
+        ) return restriction
+    }
+    return verdict
+}

@@ -380,6 +380,13 @@ object VendorSetupProfile {
         }
     }
 
+    /** 手动连点版本号的路径；直接有总开关的机器返回 null。没核对过的机器给通用路径。 */
+    fun versionPath(route: DeveloperOptionsRoute?): String? {
+        if (route?.action == RouteAction.ENABLE_SWITCH) return null
+        return listOfNotNull("关于手机", route?.intermediateLabel, route?.targetLabels?.firstOrNull() ?: "版本号")
+            .joinToString(" → ")
+    }
+
     private fun oplusRoute(layout: WirelessLayout) = DeveloperOptionsRoute(
         start = RouteStart.ABOUT_PHONE,
         intermediateLabel = "版本信息",

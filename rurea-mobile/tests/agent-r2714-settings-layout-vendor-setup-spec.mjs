@@ -523,7 +523,7 @@ test('前置条件：顺序即严重度，Android 11 及以下只报系统太旧
 });
 
 test('引导页永不卡死：无状态纯函数 + 三条逃生通道 + 死路只给说明卡', () => {
-  assert.deepEqual([...GUIDE_STEP_ORDER], ['accessibility', 'developer', 'usb', 'wireless', 'pairing']);
+  assert.deepEqual([...GUIDE_STEP_ORDER], ['accessibility', 'developer', 'wireless', 'pairing']);
   assert.deepEqual([...SKIPPABLE_STEPS], ['accessibility']);
 
   const base = {
@@ -531,7 +531,6 @@ test('引导页永不卡死：无状态纯函数 + 三条逃生通道 + 死路�
     developerOptionsEnabled: false,
     wirelessDebuggingAvailable: true,
     wirelessDebuggingEnabled: false,
-    usbDebuggingEnabled: false,
     accessibility: 'off',
     assistantRunning: true,
     pairingNeeded: true,
@@ -571,11 +570,16 @@ test('引导页永不卡死：无状态纯函数 + 三条逃生通道 + 死路�
     ...base,
     accessibility: 'on',
     developerOptionsEnabled: true,
-    usbDebuggingEnabled: true,
   });
   assert.equal(later.currentId, 'wireless');
   assert.equal(later.steps[0].revisitable, true);
-  assert.equal(later.steps[3].revisitable, false);
+  assert.equal(later.steps[2].revisitable, false);
+
+  // 系统没有无线调试：只留无障碍这一步，并说明原因
+  const limited = vendorSetupGuide({ ...base, wirelessDebuggingAvailable: false });
+  assert.deepEqual(limited.steps.map((step) => step.id), ['accessibility']);
+  assert.equal(limited.limitHintKey, 'guide.noWireless');
+  assert.equal(start.limitHintKey, null);
 
   // 失败时指出最可能的原因
   const failed = vendorSetupGuide({ ...base, lastFailure: 'turnedBack' });

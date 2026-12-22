@@ -50,11 +50,13 @@ const testRoot = path.join(androidDir, 'agent-core', 'src', 'test', 'kotlin', 'c
 
 /** agent-core 各测试类及其预期 @Test 数量。 */
 const EXPECTED = {
-  'AccessibilityKeepalivePolicyTest.kt': 9,
+  'AccessibilityKeepalivePolicyTest.kt': 10,
   'AccessibilityRepairMonitorTest.kt': 5,
   'AccessibilityRepairPolicyTest.kt': 3,
   'AppAccessPolicyTest.kt': 3,
   'AudioMuteLedgerTest.kt': 4,
+  // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
+  'TcpKeepalivePolicyTest.kt': 7,
   'ScrollFallbackPolicyTest.kt': 4,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 11,
@@ -75,12 +77,15 @@ const EXPECTED = {
   // R27.12：跨步 & 跨轮 Prompt Cache 前缀命中率量化基准（三类高频场景，优化前 vs 优化后）。
   'PromptCacheEfficiencyTest.kt': 6,
   'ModelCapabilityProbeTest.kt': 5,
+  'ModelCatalogFetcherTest.kt': 3,
   'FixedPhoneLocatorTest.kt': 1,
   // C3 记忆与持久化深度，及 R9 Office 交付物持久化。
   'FileRunStoreTest.kt': 20,
   'PublishedWorkspaceTest.kt': 2,
   'RunRecoveryTest.kt': 7,
-  'StorageMigratorTest.kt': 8,
+  'StorageMigratorTest.kt': 10,
+  // 对话归档分块：提交顺序、断电恢复、冲突拒写、清理边界与只读模式。
+  'ThreadArchiveFilesTest.kt': 8,
   // P4-0.1 P0-3 设备控制安全：屏幕生成绑定 + phone_open 预发射拒绝。
   // P4-0.2 新增 4 个 isStaleScreen 安全方向负向测试（10 -> 14）。
   'ScreenGuardTest.kt': 20,
@@ -97,7 +102,6 @@ const EXPECTED = {
   // R1 电脑节点 / Streamable HTTP MCP 客户端与安全门适配（14）。
   'McpClientTest.kt': 14,
   'RemoteMcpBoundaryTest.kt': 8,
-  'ArcQuickLauncherTest.kt': 4,
   'AssistantPageTest.kt': 3,
   // R3 手机独立助理策略校验（URL/提醒/技能Slug/安全门扩展）（10）。
   'LocalAssistantPolicyTest.kt': 10,
@@ -143,6 +147,10 @@ const EXPECTED = {
   'MiniAppTest.kt': 16,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
+  'UnsentMessagesTest.kt': 4,
+  'VisibleAreaTest.kt': 4,
+  'ScreenCaptureTest.kt': 5,
+  'BatchHandoffTextTest.kt': 2,
   'AgentRuntimeQueueTest.kt': 1,
   'PhoneSeatSchedulerTest.kt': 7,
   'PhoneDataPolicyTest.kt': 9,
@@ -200,19 +208,27 @@ const EXPECTED = {
   // 直接写系统设置的 settle·退避·收回·去掉再加回·退出码标记（12）/
   // 检测改推送·配对码·厂商 ROM 字符串·高亮跳转（9）。
   'R2714VendorSetupProfileTest.kt': 10,
-  'R2714AssistedVendorSetupTest.kt': 22,
+  'R2714AssistedVendorSetupTest.kt': 34,
   'R2714SystemSettingsWriteTest.kt': 12,
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
-  // R27.26：后台副屏默认桌面策略（优先安全 SECONDARY_HOME，拒绝主屏桌面/singleTask/singleInstance，HyperOS 回退隔离待机桌面）。
-  'BackgroundDisplayHomePolicyTest.kt': 7,
+  'WirelessAdbFailureTest.kt': 4,
+  'ApprovalWordingTest.kt': 4,
+  // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
+  'BackgroundDisplayHomePolicyTest.kt': 2,
+  // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
+  'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。
   'CapsuleDragMotionTest.kt': 9,
+  // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
+  'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
   // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
   'MiniAppCapabilitiesTest.kt': 11,
+  // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
+  'CrashRecordsTest.kt': 16,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 
@@ -293,7 +309,7 @@ check(
   'test job runs the standalone Rurea MCP node tests',
 );
 const jvmCode = jobs['jvm-tests']?.code ?? '';
-for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin']) {
+for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin', ':app:testDebugUnitTest']) {
   check(
     jvmCode.split('\n').some((line) => line.includes('gradlew') && line.trim().split(/\s+/).includes(task)),
     `jvm-tests executes ${task}`,
@@ -301,6 +317,7 @@ for (const task of [':adb-pairing:testDebugUnitTest', ':app:compileDebugKotlin']
 }
 check(
   /\('adb-pairing', 'testDebugUnitTest'\)/.test(jvmCode) &&
+    /\('app', 'testDebugUnitTest'\)/.test(jvmCode) &&
     /counts\['tests'\] == 0 or counts\['failures'\] or counts\['errors'\]/.test(jvmCode) &&
     /if counts\['skipped'\]:/.test(jvmCode),
   'jvm-tests requires nonempty reports with zero failures, errors and skips',

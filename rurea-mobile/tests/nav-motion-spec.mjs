@@ -4,13 +4,14 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 
 // Exercise the real components with deterministic hooks/Animated, without RN's
 // native runtime. Late completion callbacks deliberately remain callable so races
 // between an interrupted pop, a new push and unmount are covered.
 const require = createRequire(import.meta.url);
-function fixture() {
-  const env = { reduced: false, width: 400, height: 800, fontScale: 1, keyboard: {}, animations: [], back: null };
+function fixture({ uiThread = false } = {}) {
+  const env = { reduced: false, width: 400, height: 800, fontScale: 1, keyboard: {}, animations: [], timers: [], back: null };
   let owner;
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const react = {
@@ -118,6 +119,9 @@ function fixture() {
     '../design/haptics': { haptic() {} },
     '../design/theme': { useTheme: () => ({ colors: {}, type: {}, weight: {} }) },
   };
+  // 默认走 Node 回退分支；uiThread 打开后走真机的 Reanimated + RNGH 分支。
+  const ui = uiThread ? createUiThreadMock(react.useRef) : null;
+  if (ui) Object.assign(modules, ui.modules);
   function load(path) {
     const src = readFileSync(new URL(path, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(src, {
@@ -125,6 +129,7 @@ function fixture() {
     });
     const exports = {};
     vm.runInNewContext(outputText, {
+      setTimeout: (fn, ms) => env.timers.push({ fn, ms }), clearTimeout: () => {},
       exports,
       require: (id) => {
         if (id === '../core/gesturePhysics') return load('../src/core/gesturePhysics.ts');
@@ -148,6 +153,7 @@ function fixture() {
           current.renderUpdate = false;
           owner = current;
           try { this.tree = component(props); } finally { current.rendering = false; owner = null; }
+          assert.equal(current.cursor, current.hookCount ??= current.cursor, 'a component must call the same hooks on every render');
         } while (current.renderUpdate);
         current.effects.forEach((effect) => effect());
         return this.tree;
@@ -167,15 +173,20 @@ function fixture() {
   function host(render = (screen) => screen.name, rootIsList = false) {
     const result = mount(nav.NavHost, { initial: { name: 'Home' }, render, rootIsList });
     result.render();
-    const paneContainer = () => result.tree.props.children.find(child => child?.props?.onPanResponderMove || child?.type === 'View');
+    const paneContainer = () => {
+      const root = result.tree.props.children.find(child =>
+        child?.props?.onPanResponderMove || child?.type === 'View' || child?.type === 'GestureDetector');
+      return root.type === 'GestureDetector' ? root.props.children : root;
+    };
     Object.defineProperties(result, {
       nav: { get: () => result.tree.props.value },
       panes: { get: () => paneContainer().props.children },
       gesture: { get: () => paneContainer().props },
+      edgeGesture: { get: () => result.tree.props.children.find(child => child?.type === 'GestureDetector').props.gesture },
     });
     return result;
   }
-  return { env, load, mount, host };
+  return { env, ui, load, mount, host };
 }
 
 const names = (host) => Array.from(host.nav.stack, (screen) => screen.name);
@@ -460,6 +471,82 @@ test('settings pages share one first-frame offset for the whole page and reverse
   view.unmount();
 });
 
+test('moving between settings pages renders only the page that is new', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const rendered = [];
+  const children = id => { rendered.push(id); return { body: id }; };
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children });
+  const body = (tree, id) => Array.from(tree.props.children).filter(Boolean)
+    .find(element => element.props.testID === 'settings-page-' + id)?.props.children;
+  const at = (page, next = children) => view.render({ page, active: true, children: next });
+  const home = body(at('home'), 'home');
+  const entered = at('phone');
+  assert.equal(body(entered, 'home'), home);
+  const phone = body(entered, 'phone');
+  f.env.animations.at(-1).finish();
+  assert.equal(body(at('phone'), 'phone'), phone, 'settling must not render the page again');
+  assert.equal(body(at('home'), 'home'), home);
+  f.env.animations.at(-1).finish(); at('home');
+  assert.deepEqual(rendered, ['home', 'phone']);
+  assert.notEqual(body(at('home', id => ({ body: id })), 'home'), home, 'changed contents must be shown');
+  view.unmount();
+});
+
+test('settings pages below the current one stay drawn, each on its own layer', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children: id => id });
+  const layers = page => Object.fromEntries(Array.from(view.render({ page, active: true, children: id => id }).props.children)
+    .filter(Boolean).map(pane => { assert.notEqual(pane.props.layoutStyle.display, 'none'); return [pane.props.children, pane.props.layoutStyle.zIndex]; }));
+  const settle = page => { layers(page); f.env.animations.at(-1).finish(); return layers(page); };
+  layers('home');
+  const moving = layers('advanced');
+  assert.deepEqual(settle('advanced'), moving, 'settling must not move views to another layer');
+  assert.deepEqual(settle('packs'), { home: 0, advanced: 1, packs: 2 });
+  const jump = layers('about');
+  assert.ok(jump.about > jump.packs, 'a page opened from a deeper one slides in above it');
+  assert.deepEqual(settle('about'), { home: 0, about: 1 });
+  view.unmount();
+});
+
+test('the lower part of a long page waits for the slide, except in the guide and without animations', () => {
+  const f = fixture();
+  const { AfterEnter } = f.load('../src/nav/NavigationPane.tsx');
+  const show = (view, props = {}) => view.render({ children: 'rest', ...props })?.props?.children ?? null;
+  const page = f.mount(AfterEnter, { children: 'rest' });
+  assert.equal(show(page), null);
+  assert.ok(f.env.timers.at(-1).ms > 220);
+  f.env.timers.at(-1).fn();
+  assert.equal(show(page), 'rest');
+  page.unmount();
+  const guide = f.mount(AfterEnter, { immediately: true, children: 'rest' });
+  assert.equal(show(guide, { immediately: true }), 'rest');
+  assert.equal(show(guide), 'rest', 'what is shown must not disappear again');
+  guide.unmount();
+  f.env.reduced = true;
+  const still = f.mount(AfterEnter, { children: 'rest' });
+  assert.equal(show(still), 'rest');
+  still.unmount();
+});
+
+test('a page slides in only after it is drawn, and leaves at once', () => {
+  const f = fixture();
+  const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
+  const view = f.mount(SettingsPageNavigator, { page: 'home', active: true, children: id => id });
+  const at = page => view.render({ page, active: true, children: id => id });
+  at('home'); at('phone');
+  assert.ok(f.env.animations.at(-1).config.delay > 0);
+  f.env.animations.at(-1).finish(); at('phone'); at('home');
+  assert.equal(f.env.animations.at(-1).config.delay, 0);
+  view.unmount();
+  const h = f.host(); h.nav.push('Detail'); h.render();
+  assert.ok(f.env.animations.at(-1).config.delay > 0);
+  f.env.animations.at(-1).finish(); h.render(); h.nav.pop(); h.render();
+  assert.equal(f.env.animations.at(-1).config.delay, 0);
+  h.unmount();
+});
+
 test('settings sibling and cross-level jumps move, and reduced motion settles without a stale completion', () => {
   const f = fixture();
   const { SettingsPageNavigator } = f.load('../src/nav/SettingsPageNavigator.tsx');
@@ -530,4 +617,159 @@ test('segment stretches on release, retargets during travel and stays still duri
   tree.props.onPressIn(touch(30)); tree.props.onResponderMove(touch(160));
   assert.equal(position.value, 0);
   segment.unmount();
+});
+
+test('NavHost caches inactive underlay panes and avoids re-rendering them during nested pushes, pops, and drag moving toggles', () => {
+  const f = fixture();
+  const counts = { Home: 0, Settings: 0, About: 0 };
+  const h = f.host((screen, active) => {
+    counts[screen.name] = (counts[screen.name] ?? 0) + 1;
+    return `${screen.name}:${active ? 'active' : 'bg'}`;
+  });
+  assert.equal(counts.Home, 1);
+
+  // Push Settings: Home transitions active->inactive once; Settings mounts once.
+  h.nav.push('Settings'); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 1);
+  const homeContentBeforeFinish = h.panes[0].props.children.props.children;
+  const settingsContentBeforeFinish = h.panes[1].props.children.props.children;
+
+  // Finishing the push transition toggles moving=false: NEITHER Home nor Settings may re-render!
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 1);
+  assert.equal(h.panes[0].props.children.props.children, homeContentBeforeFinish);
+  assert.equal(h.panes[1].props.children.props.children, settingsContentBeforeFinish);
+
+  // Pushing About on top of Settings must NOT re-render already-inactive Home!
+  h.nav.push('About'); h.render();
+  assert.equal(counts.Home, 2, 'inactive Home must not re-render on nested push');
+  assert.equal(counts.Settings, 2, 'Settings transitions active->inactive once');
+  assert.equal(counts.About, 1);
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 2);
+  assert.equal(counts.About, 1);
+
+  // Starting and cancelling an edge drag toggles moving=true->false with ZERO screen re-renders!
+  h.gesture.onPanResponderGrant(); h.render();
+  h.gesture.onPanResponderMove(null, { dx: 40 }); h.render();
+  h.gesture.onPanResponderTerminate(); h.render();
+  f.env.animations.at(-1).finish(); h.render();
+  assert.equal(counts.Home, 2);
+  assert.equal(counts.Settings, 2);
+  assert.equal(counts.About, 1);
+  h.unmount();
+});
+
+// ── 真机分支：Reanimated + RNGH ─────────────────────────────────────────────
+function uiHost() {
+  const f = fixture({ uiThread: true });
+  const h = f.host();
+  // 真机上状态变化必然带来重渲染；每一步都多渲染几次，专门暴露「渲染打断动画」的问题。
+  const settle = () => { for (let i = 0; i < 3; i += 1) { f.ui.flush(); h.render(); } };
+  const finishMotion = () => { f.ui.animations.at(-1).finish(); settle(); };
+  const push = (name) => { h.nav.push(name); settle(); finishMotion(); };
+  const topOffset = () => h.panes.at(-1).props.uiOffset.value;
+  settle();
+  return { f, h, settle, finishMotion, push, topOffset, finger: () => f.ui.finger(() => h.edgeGesture, settle) };
+}
+
+test('UI thread: push and pop transitions survive the re-renders they trigger', () => {
+  const { f, h, settle, finishMotion } = uiHost();
+  h.nav.push('Settings'); settle();
+  const enter = f.ui.animations.at(-1);
+  assert.equal(enter.toValue, 0);
+  assert.equal(enter.live, true, 're-rendering must not cancel the enter transition');
+  finishMotion();
+  assert.equal(h.panes.at(-1).props.active, true);
+
+  h.nav.pop(); settle();
+  const exit = f.ui.animations.at(-1);
+  assert.equal(exit.toValue, 1);
+  assert.equal(exit.live, true, 're-rendering must not cancel the exit transition');
+  assert.deepEqual(names(h), ['Home', 'Settings'], 'the page leaves only after its exit transition');
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+  h.unmount();
+});
+
+test('UI thread: a page keeps its mounted content while it sinks and resurfaces in a deep stack', () => {
+  const { f, h, settle, finishMotion, push } = uiHost();
+  const home = f.mount(h.panes[0].type, h.panes[0].props);
+  const type = home.render().type;
+  const check = (where) => assert.equal(home.render(h.panes[0].props).type, type, where);
+  push('Settings'); check('directly below the top page');
+  push('About'); check('two levels down');
+  push('Licenses'); check('three levels down');
+  f.env.reduced = true; settle(); check('animations turned off');
+  f.env.reduced = false; settle(); check('animations turned on again');
+  for (let depth = 3; depth > 0; depth -= 1) { h.nav.pop(); settle(); finishMotion(); check(`back at depth ${depth}`); }
+  assert.deepEqual(names(h), ['Home']);
+  home.unmount(); h.unmount();
+});
+
+test('UI thread: edge drag follows the finger to the end, then dismisses or springs back', () => {
+  const { h, push, finger, finishMotion, topOffset } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(20).move(100).move(240);
+  assert.equal(drag.active, true, 'the drag must stay active after React learns about it');
+  assert.equal(topOffset(), 235 / 400);
+  drag.up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+
+  push('About');
+  finger().down(5, 300).move(20).move(60).up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'About']);
+  assert.equal(topOffset(), 0);
+  assert.equal(h.panes.at(-1).props.active, true, 'input returns after the spring back');
+  h.unmount();
+});
+
+test('UI thread: an active edge drag tolerates vertical drift and a second finger', () => {
+  const { h, push, finger, finishMotion } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(40).move(60, 420).secondFinger().move(260, 420);
+  assert.equal(drag.active, true);
+  drag.up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home']);
+  h.unmount();
+});
+
+test('UI thread: a drag cancelled by the system never navigates back', () => {
+  const { h, push, finger, finishMotion, topOffset } = uiHost();
+  push('Settings');
+  finger().down(5, 300).move(20).move(300).cancel();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'Settings']);
+  assert.equal(topOffset(), 0);
+  h.unmount();
+});
+
+test('UI thread: navigating mid-drag resets the dragged page and ignores the rest of that drag', () => {
+  const { h, push, finger, settle, finishMotion } = uiHost();
+  push('Settings');
+  const drag = finger().down(5, 300).move(20).move(200);
+  const dragged = h.panes.at(-1).props.uiOffset;
+  h.nav.push('About'); settle();
+  drag.move(260).up();
+  finishMotion();
+  assert.deepEqual(names(h), ['Home', 'Settings', 'About']);
+  assert.equal(dragged.value, 0, 'the page underneath must not stay displaced');
+  h.unmount();
+});
+
+test('UI thread: touches away from the edge or on the root page never start a drag', () => {
+  const { h, push, finger, topOffset } = uiHost();
+  assert.equal(finger().down(5, 300).move(200).up().active, false);
+  push('Settings');
+  assert.equal(finger().down(120, 300).move(320).up().active, false);
+  assert.equal(finger().down(5, 300).move(8, 360).move(200, 380).up().active, false, 'vertical intent yields to scrolling');
+  assert.equal(topOffset(), 0);
+  assert.deepEqual(names(h), ['Home', 'Settings']);
+  h.unmount();
 });

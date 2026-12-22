@@ -10,7 +10,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -36,6 +35,8 @@ import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.BackgroundDirectInputPolicy
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
+import com.dshpocket.agent.core.TcpKeepalivePolicy
+import com.dshpocket.agent.core.WirelessAdbFailure
 import com.dshpocket.agent.background.adb.AdbClient
 import com.dshpocket.agent.background.adb.AdbKey
 import com.dshpocket.agent.background.adb.AdbMdnsDiscovery
@@ -112,6 +113,9 @@ class BackgroundDisplayController private constructor(
                 instance = null
             }
         }
+
+        /** Why the last automatic reconnect could not run, or null when the keepalive switch is not the cause. */
+        fun accessibilityReconnectBlock(): AccessibilityKeepalivePolicy.ReconnectBlock? = instance?.currentReconnectBlock()
 
         /** Called by AgentRuntime after the queue drains; no-op if nothing is running. */
         fun stopIfRunning(): JSONObject? = instance?.stop(keepRepair = true)
@@ -196,7 +200,6 @@ class BackgroundDisplayController private constructor(
     private var service: IBackgroundDisplayService? = null
     private var reader: ImageReader? = null
     private var displayId = -1
-    @Volatile private var secondaryHomePackage: String? = null
     private var latestDisplaySize: Pair<Int, Int>? = null
     private var latestFrame: Bitmap? = null
     private var latestVisionFrame: Bitmap? = null
@@ -399,9 +402,40 @@ class BackgroundDisplayController private constructor(
     fun setTcpKeepaliveEnabled(enabled: Boolean): JSONObject {
         modeStore.setTcpKeepaliveEnabled(enabled)
         BackgroundDisplayBinderProvider.syncAccessibilityRepairConfig(react)
+        val closed = if (enabled) null else closeTcpKeepalivePort()
+        if (enabled) {
+            // A reconnect may have just failed for want of this switch; do not make the user wait or reopen the app.
+            lastRepairReconnectFailureMs = 0L
+            requestAccessibilityRepair()
+        }
         maybeRefreshDeviceStatusAsync()
-        return status()
+        return status().put("tcpKeepaliveClose", closed?.name ?: JSONObject.NULL)
     }
+
+    /**
+     * Closes 5555 right away when nothing depends on it. Runs on [daemonExecutor] like every daemon
+     * launch, so a launch cannot slip in between the check and the adbd restart that would kill it.
+     */
+    private fun closeTcpKeepalivePort(): TcpKeepalivePolicy.CloseOutcome = runCatching {
+        daemonExecutor.submit<TcpKeepalivePolicy.CloseOutcome> {
+            TcpKeepalivePolicy.close(
+                listening = ::probeTcpKeepalive,
+                paired = modeStore.builtinPaired(),
+                daemonInUse = {
+                    synchronized(lock) { service != null } ||
+                        BackgroundDisplayBinderProvider.awaitRetainedBinder(react) != null
+                },
+                requestClose = {
+                    AdbClient("127.0.0.1", TcpKeepalivePolicy.PORT, adbKey).use { client ->
+                        client.connect(4_000, offerPublicKey = false)
+                        client.disableTcpip(2_000, modeStore::sendIfTcpKeepaliveDisabled)
+                    }
+                },
+                pause = Thread::sleep,
+            ).also { if (it == TcpKeepalivePolicy.CloseOutcome.CLOSED) cachedFallbackEndpoint = null }
+        }.get(12, TimeUnit.SECONDS)
+    }.onFailure { Log.w(TAG, "Closing the keepalive port failed", it) }
+        .getOrDefault(TcpKeepalivePolicy.CloseOutcome.FAILED)
 
     fun startDiscovery(): JSONObject {
         mdns.start()
@@ -628,7 +662,12 @@ class BackgroundDisplayController private constructor(
         }
         val targetHost = mdnsState.pairing?.host?.ifBlank { "127.0.0.1" } ?: "127.0.0.1"
 
-        AdbPairingClient(targetHost, targetPort, cleaned, adbKey).start()
+        try {
+            AdbPairingClient(targetHost, targetPort, cleaned, adbKey).start()
+        } catch (error: Exception) {
+            Log.w(TAG, "wireless pairing failed on port $targetPort", error)
+            throw IllegalStateException(WirelessAdbFailure.pairing(error, targetPort), error)
+        }
         modeStore.setBuiltinPaired(true)
         synchronized(lock) {
             error = null
@@ -681,7 +720,7 @@ class BackgroundDisplayController private constructor(
                 }
                 error = when {
                     !wifiOn && !keepaliveEnabled ->
-                        "5G 保活已关闭；请连接 Wi-Fi 并开启系统「无线调试」，也可使用 Shizuku"
+                        "请先连接 Wi-Fi 并开启系统「无线调试」，也可使用 Shizuku"
                     modeStore.builtinPaired() && !wifiOn ->
                         "当前处于移动数据（未连接 Wi-Fi）且本机 5555 保活尚未激活；请先连一次 Wi-Fi 开启系统「无线调试」，激活后切回 5G 也能继续用"
                     modeStore.builtinPaired() ->
@@ -985,7 +1024,7 @@ class BackgroundDisplayController private constructor(
                     return@execute
                 }
                 // Zero-PC 5G keepalive promotion: when connected via Wireless Debugging TLS port,
-                // promote adbd to also listen on loopback 127.0.0.1:5555 BEFORE spawning the daemon
+                // promote adbd to also listen on port 5555 (all interfaces) BEFORE spawning the daemon
                 // (so adbd's TCP listener restart never kills our newly spawned daemon process).
                 var launchEndpoint = endpoint
                 if (modeStore.tcpKeepaliveEnabled() && endpoint.port != 5555 && !probeTcpKeepalive()) {
@@ -1474,65 +1513,15 @@ class BackgroundDisplayController private constructor(
         cancelRetry()
         cancelPermissionWatch()
         cancelBindTimeout()
-        // Auto-start lands safely on a secondary-display Home (dedicated
-        // CATEGORY_SECONDARY_HOME launcher when safe, otherwise Rurea's isolated
-        // standby desktop). Never launches primary CATEGORY_HOME or contacts.
+        // Auto-start lands on Rurea's own standby desktop. Never launches a system
+        // launcher (Android would move it to the main screen) or contacts.
         runCatching { launchDefaultHome(remote, id) }
             .onFailure { Log.w(TAG, "default home launch failed", it) }
     }
 
     private fun launchDefaultHome(remote: IBackgroundDisplayService, id: Int) {
         if (!BackgroundDisplayHomePolicy.isSafeSecondaryDisplay(id)) return
-        val pm = react.packageManager
-        val primaryHomeComponents = runCatching {
-            pm.queryIntentActivities(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                PackageManager.MATCH_ALL,
-            ).mapNotNull { info ->
-                val ai = info.activityInfo ?: return@mapNotNull null
-                "${ai.packageName}/${ai.name}"
-            }.toSet()
-        }.getOrDefault(emptySet())
-        val secondaryCandidates = runCatching {
-            pm.queryIntentActivities(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME),
-                PackageManager.MATCH_ALL,
-            ).mapNotNull { info ->
-                val ai = info.activityInfo ?: return@mapNotNull null
-                val flat = "${ai.packageName}/${ai.name}"
-                val isSystem = (ai.applicationInfo?.flags ?: 0) and
-                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                BackgroundDisplayHomePolicy.HomeCandidate(
-                    packageName = ai.packageName,
-                    className = ai.name,
-                    launchMode = ai.launchMode,
-                    isPrimaryHome = flat in primaryHomeComponents,
-                    isSystemApp = isSystem,
-                )
-            }
-        }.getOrDefault(emptyList())
-        val standbyClassName = BackgroundDisplayHomeActivity::class.java.name
-        val standbyComponent = "${react.packageName}/$standbyClassName"
-        val plan = BackgroundDisplayHomePolicy.selectDefaultHome(
-            secondaryHomeCandidates = secondaryCandidates,
-            primaryHomeComponents = primaryHomeComponents,
-            selfPackage = react.packageName,
-            standbyHomeClassName = standbyClassName,
-            blockedPackages = runCatching { AgentSettingsStore(react).blockedPackages() }.getOrDefault(emptySet()),
-        )
-        if (plan.kind == BackgroundDisplayHomePolicy.PlanKind.SYSTEM_SECONDARY_HOME) {
-            val launchedSystem = runCatching {
-                launchHomeComponent(remote, id, plan.component)
-            }.onFailure {
-                Log.w(TAG, "system secondary home ${plan.component} failed, falling back to standby home", it)
-            }.isSuccess
-            if (launchedSystem) {
-                secondaryHomePackage = plan.packageName
-                return
-            }
-        }
-        secondaryHomePackage = null
-        launchHomeComponent(remote, id, standbyComponent)
+        launchHomeComponent(remote, id, "${react.packageName}/${BackgroundDisplayHomeActivity::class.java.name}")
     }
 
     private fun launchHomeComponent(remote: IBackgroundDisplayService, id: Int, component: String) {
@@ -1875,6 +1864,18 @@ class BackgroundDisplayController private constructor(
     private val repairReconnectInFlight = java.util.concurrent.atomic.AtomicBoolean()
     @Volatile private var lastRepairReconnectFailureMs = 0L
     @Volatile private var repairCheckedAt = 0L
+    @Volatile private var reconnectBlock: AccessibilityKeepalivePolicy.ReconnectBlock? = null
+
+    private fun currentReconnectBlock() = reconnectBlock?.takeIf {
+        !modeStore.tcpKeepaliveEnabled() && AgentSettingsStore(react).accessibilityRepairEnabled() &&
+            !OutpostAccessibilityService.hasResponsiveBinding()
+    }
+
+    private fun updateReconnectBlock(next: AccessibilityKeepalivePolicy.ReconnectBlock?) {
+        if (reconnectBlock == next) return
+        reconnectBlock = next
+        PhoneBridge.notifyCapabilitiesChanged("accessibility_reconnect_block")
+    }
 
     private fun builtinHelper() = synchronized(lock) {
         service?.takeIf { activeBackend == BackendMode.BUILTIN && it.asBinder().isBinderAlive }
@@ -1949,6 +1950,7 @@ class BackgroundDisplayController private constructor(
                     if (closed) return@execute
                     val binder = ensureRepairDaemonBinder()
                     if (binder != null && binder.isBinderAlive) {
+                        updateReconnectBlock(null)
                         lastRepairReconnectFailureMs = 0L
                         BackgroundDisplayBinderProvider.syncAccessibilityRepairConfig(react)
                         val result = runCatching {
@@ -1992,20 +1994,22 @@ class BackgroundDisplayController private constructor(
         val screenInteractive = runCatching {
             react.getSystemService(PowerManager::class.java)?.isInteractive != false
         }.getOrDefault(true)
-        val action = AccessibilityKeepalivePolicy.decideForegroundRecovery(
-            AccessibilityKeepalivePolicy.ForegroundRecoveryInputs(
-                repairEnabled = settings.accessibilityRepairEnabled(),
-                accessibilityConnected = OutpostAccessibilityService.hasResponsiveBinding(),
-                priorGrantAuthorized = settings.accessibilityEverAuthorized(),
-                systemGrantPresent = OutpostAccessibilityService.systemGrantPresent(react),
-                builtinPaired = modeStore.builtinPaired(),
-                tcpKeepaliveEnabled = modeStore.tcpKeepaliveEnabled(),
-                hasLiveDaemonBinder = false,
-                hasReachableConnectEndpoint = endpoint != null,
-                screenInteractive = screenInteractive,
-                keyguardLocked = keyguardLocked,
-            ),
+        val inputs = AccessibilityKeepalivePolicy.ForegroundRecoveryInputs(
+            repairEnabled = settings.accessibilityRepairEnabled(),
+            accessibilityConnected = OutpostAccessibilityService.hasResponsiveBinding(),
+            priorGrantAuthorized = settings.accessibilityEverAuthorized(),
+            systemGrantPresent = OutpostAccessibilityService.systemGrantPresent(react),
+            builtinPaired = modeStore.builtinPaired(),
+            tcpKeepaliveEnabled = modeStore.tcpKeepaliveEnabled(),
+            hasLiveDaemonBinder = false,
+            hasReachableConnectEndpoint = endpoint != null,
+            screenInteractive = screenInteractive,
+            keyguardLocked = keyguardLocked,
         )
+        val block = AccessibilityKeepalivePolicy.reconnectBlock(inputs, tcpKeepaliveActive, isWifiConnected())
+        if (block != null) Log.i(TAG, "Accessibility reconnect needs the keepalive switch: $block")
+        updateReconnectBlock(block)
+        val action = AccessibilityKeepalivePolicy.decideForegroundRecovery(inputs)
         if (action != AccessibilityKeepalivePolicy.ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR || endpoint == null) {
             return null
         }
@@ -2045,6 +2049,7 @@ class BackgroundDisplayController private constructor(
         if (binder == null) {
             return RepairStatus(when {
                 !paired -> "NOT_PAIRED"
+                currentReconnectBlock() != null -> "KEEPALIVE_OFF"
                 shellRepairStatus != null || modeStore.daemonResumeToken() != null || state == "disconnected" -> "SHELL_DISCONNECTED"
                 else -> "SHELL_NOT_STARTED"
             })
@@ -2179,7 +2184,6 @@ class BackgroundDisplayController private constructor(
         val isHome = BackgroundDisplayHomePolicy.isHomeForegroundPackage(
             packageName = pkg,
             selfPackage = react.packageName,
-            secondaryHomePackages = secondaryHomePackage?.let(::setOf).orEmpty(),
         )
         val label = if (isHome) BackgroundDisplayHomePolicy.DEFAULT_HOME_LABEL else appLabelForPackage(pkg)
         return JSONObject()
@@ -2339,7 +2343,6 @@ class BackgroundDisplayController private constructor(
     }
 
     private fun closeReaderLocked() {
-        secondaryHomePackage = null
         reader?.close()
         reader = null
         latestDisplaySize = null
@@ -2355,9 +2358,10 @@ class BackgroundDisplayController private constructor(
             bindHandler.post { markPermissionRevoked() }
             return
         }
+        Log.w(TAG, prefix, error)
         synchronized(lock) {
             state = "error"
-            this.error = "$prefix：${error.message ?: error.javaClass.simpleName}"
+            this.error = "$prefix：${WirelessAdbFailure.connecting(error) ?: error.message ?: error.javaClass.simpleName}"
         }
         scheduleRetry(prefix)
     }

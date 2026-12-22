@@ -10,6 +10,7 @@ import {
 } from '../src/design/hapticPolicy.ts';
 import { parsePowerShellFile } from './support/powershell.mjs';
 import { componentHarness } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const mobileDir = path.resolve(import.meta.dirname, '..');
 const repoDir = path.resolve(mobileDir, '..');
@@ -83,9 +84,9 @@ test('single-message deletion button renders on user and assistant rows and pass
 });
 
 test('native and UI wiring enforces active-run/downgrade guards and haptic intensity controls', () => {
-  const runtime = readRepo('rurea-mobile/android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   const threadStore = readRepo('rurea-mobile/android/app/src/main/java/com/dshpocket/agent/AgentThreadStore.kt');
-  const moduleKt = readRepo('rurea-mobile/android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const hapticKt = readRepo('rurea-mobile/android/app/src/main/java/com/dshpocket/agent/HapticFeedbackModule.kt');
   const butler = [
     'rurea-mobile/src/screens/AgentButlerScreen.tsx',

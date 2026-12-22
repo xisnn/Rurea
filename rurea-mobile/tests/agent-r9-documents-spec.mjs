@@ -34,6 +34,29 @@ test('Mammoth reads generated Word headings, escaped text and table cells', asyn
     JSON.stringify([['项目', '金额'], ['云服务', '120']]));
 });
 
+// CVE-2023-30533：批注引用写成 __proto__ 时，旧版 xlsx 会改写全局 Object.prototype。
+test('a crafted workbook opened in the viewer cannot pollute Object.prototype', () => {
+  const book = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([['内容']]);
+  XLSX.utils.cell_add_comment(sheet.A1, '批注', '作者');
+  XLSX.utils.book_append_sheet(book, sheet, '表一');
+  const zip = XLSX.CFB.read(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' });
+  const comments = zip.FileIndex.find((file) => /^comments\d*\.xml$/.test(file.name));
+  comments.content = Buffer.from(Buffer.from(comments.content).toString('utf8').replaceAll('ref="A1"', 'ref="__proto__"'));
+  comments.size = comments.content.length;
+  assert.match(comments.content.toString('utf8'), /__proto__/, 'the crafted reference must be in the file');
+  const crafted = Buffer.from(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' })).toString('base64');
+
+  const before = Reflect.ownKeys(Object.prototype);
+  try {
+    const parsed = XLSXMini.read(crafted, { type: 'base64', sheetStubs: true });
+    assert.equal(parsed.Sheets['表一'].A1.v, '内容');
+    assert.deepEqual(Reflect.ownKeys(Object.prototype), before);
+  } finally {
+    for (const key of Reflect.ownKeys(Object.prototype)) if (!before.includes(key)) delete Object.prototype[key];
+  }
+});
+
 test('SheetJS reads generated Excel values, formula, filter and frozen header', () => {
   const bytes = fixture('xlsx');
   const workbook = XLSX.read(bytes, { bookFiles: true, cellFormula: true, sheetStubs: true });

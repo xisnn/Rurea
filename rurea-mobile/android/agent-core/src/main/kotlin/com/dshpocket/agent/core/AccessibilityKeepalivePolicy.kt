@@ -1,12 +1,12 @@
 package com.dshpocket.agent.core
 
 /**
- * Pure policy for 5G loopback ADB keepalive (`127.0.0.1:5555`), package lifecycle
+ * Pure policy for the opt-in 5G ADB keepalive (port 5555, reached here through loopback), package lifecycle
  * (`FLAG_STOPPED` / disabled / uninstalled), and foreground accessibility recovery.
  */
 object AccessibilityKeepalivePolicy {
 
-    const val KEEPALIVE_ADB_PORT = 5555
+    const val KEEPALIVE_ADB_PORT = TcpKeepalivePolicy.PORT
 
     enum class ShellChannelStatus {
         AVAILABLE,
@@ -26,6 +26,15 @@ object AccessibilityKeepalivePolicy {
         NONE,
         REPAIR_VIA_EXISTING_DAEMON,
         RECONNECT_DAEMON_AND_REPAIR,
+    }
+
+    /** The keepalive switch is what keeps the accessibility service from being reconnected. */
+    enum class ReconnectBlock {
+        /** adbd still listens on [KEEPALIVE_ADB_PORT], so switching keepalive on is enough. */
+        SWITCH_OFF,
+
+        /** The port is closed too; it opens after one Wi-Fi session with Wireless Debugging. */
+        SWITCH_OFF_NEEDS_WIFI,
     }
 
     data class ForegroundRecoveryInputs(
@@ -55,7 +64,7 @@ object AccessibilityKeepalivePolicy {
      * Evaluates whether an authorized local shell channel is alive.
      *
      * Wireless Debugging (`adb_wifi_enabled == 1`) is always sufficient.
-     * On mobile data (`adb_wifi_enabled == 0`), the zero-PC loopback keepalive
+     * On mobile data (`adb_wifi_enabled == 0`), the zero-PC keepalive port
      * (`service.adb.tcp.port == 5555` AND loopback `127.0.0.1:5555` reachable)
      * keeps the channel alive only while [tcpKeepaliveAllowed] is enabled.
      */
@@ -160,6 +169,25 @@ object AccessibilityKeepalivePolicy {
         if (!inputs.builtinPaired) return ForegroundRecoveryAction.NONE
         if (!inputs.hasReachableConnectEndpoint) return ForegroundRecoveryAction.NONE
         return ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR
+    }
+
+    /**
+     * Set when a wanted reconnect found no endpoint because keepalive is off. On Wi-Fi with the port
+     * closed the missing piece is Wireless Debugging, not the switch, so that is not reported here.
+     */
+    fun reconnectBlock(
+        inputs: ForegroundRecoveryInputs,
+        keepalivePortListening: Boolean,
+        wifiConnected: Boolean,
+    ): ReconnectBlock? {
+        if (inputs.tcpKeepaliveEnabled || inputs.hasReachableConnectEndpoint) return null
+        val wanted = decideForegroundRecovery(inputs.copy(hasReachableConnectEndpoint = true))
+        if (wanted != ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR) return null
+        return when {
+            keepalivePortListening -> ReconnectBlock.SWITCH_OFF
+            !wifiConnected -> ReconnectBlock.SWITCH_OFF_NEEDS_WIFI
+            else -> null
+        }
     }
 
     /**

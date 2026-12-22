@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const agentApproval = loadSource('core/agentApproval.ts');
 const {
@@ -51,10 +52,7 @@ test('agentApproval computes TTL remaining time, expiry, and disable state accur
 });
 
 test('AgentRuntime wires ActionSafetyPolicy, bounded TTL/RunDeadline waits, and InterruptPolicy flight state', () => {
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /val ctx = buildSafetyContext\(tool, call\)\s+val verdict = ActionSafetyPolicy\.evaluate\(ctx\)/);
   assert.match(runtime, /preExecute = [\s\S]*?evaluateActionSafety\(tool, call\)[\s\S]*?ActionSafetyPolicy\.Tier\.HARD_DENY/);
   assert.match(runtime, /safetyPolicy = [\s\S]*?evaluateActionSafety\(tool, call\)/);

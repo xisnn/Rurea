@@ -348,24 +348,21 @@ object CapsuleIdleFadePolicy {
         signal: CapsuleSignal,
         expanded: Boolean,
         interacting: Boolean,
-        arcOpen: Boolean,
     ): Boolean = !autoFade ||
         signal == CapsuleSignal.ATTENTION ||
         signal == CapsuleSignal.RUNNING ||
         expanded ||
-        interacting ||
-        arcOpen
+        interacting
 
     fun shouldDimAt(
         autoFade: Boolean,
         signal: CapsuleSignal,
         expanded: Boolean,
         interacting: Boolean,
-        arcOpen: Boolean,
         lastActivityMs: Long,
         nowMs: Long,
     ): Boolean {
-        if (shouldStayAwake(autoFade, signal, expanded, interacting, arcOpen)) return false
+        if (shouldStayAwake(autoFade, signal, expanded, interacting)) return false
         return nowMs - lastActivityMs >= IDLE_DELAY_MS
     }
 
@@ -375,9 +372,8 @@ object CapsuleIdleFadePolicy {
         signal: CapsuleSignal,
         expanded: Boolean,
         interacting: Boolean,
-        arcOpen: Boolean,
         style: CapsuleStyle = CapsuleStyle.DOT_MATRIX,
-    ): Float = if (shouldStayAwake(autoFade, signal, expanded, interacting, arcOpen) || !dimmed) {
+    ): Float = if (shouldStayAwake(autoFade, signal, expanded, interacting) || !dimmed) {
         ACTIVE_ALPHA
     } else {
         idleAlphaFor(style)

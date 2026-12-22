@@ -195,15 +195,74 @@ export function formatCrashRecoveryReason(
     : '上次进程中断，任务没有恢复。';
 }
 
+const RUN_END_REASONS: Record<string, string> = {
+  'stopped-by-user': '你停止了这次任务',
+  'rurea-paused': '你暂停了 Rurea，任务随之停止',
+  'voice-turn-ended': '语音通话的这一轮已结束',
+  'run-deadline-exceeded': '运行超过 30 分钟上限，已自动停止',
+  'fgs-system-timeout': '系统限制了后台运行时长，任务已停止',
+  'screen-off': '需要操作主屏，息屏后已停止',
+  'step-limit-synthesized': '达到步数上限，已根据现有结果整理回答',
+};
+
+/** Why a past run ended, in words. Null when its phase tag already says everything. */
+export function formatRunReason(
+  run: { phase: string; reason?: string | null; requiresReconciliation?: boolean },
+): string | null {
+  const reason = run.reason?.trim() ?? '';
+  const known = RUN_END_REASONS[reason];
+  if (known && !run.requiresReconciliation) return known;
+  if (run.phase === 'interrupted' || run.requiresReconciliation) {
+    return formatCrashRecoveryReason({ reason, requiresReconciliation: Boolean(run.requiresReconciliation) });
+  }
+  if (!reason || run.phase === 'completed') return null;
+  if (/[\u4e00-\u9fff]/.test(reason)) return reason;
+  return run.phase === 'failed' ? classifyAgentFailure({ source: 'run', raw: reason }).title : null;
+}
+
+/** Failure codes a tool can answer with, in words. The first match wins. */
+const TOOL_FAILURES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/PAYMENT_HARD_DENIED/i, '支付操作已硬禁止'],
+  [/SENSITIVE_SCREEN: DSH Outpost itself/, '当前是 Rurea 自己的页面，不读取也不操作'],
+  [/SENSITIVE_SCREEN|OPEN_SENSITIVE_PACKAGE|PASSWORD_FIELD/i, '敏感页面已拦截，可返回或换应用离开'],
+  [/ACCESSIBILITY_NOT_CONNECTED/i, '无障碍未连接'],
+  [/BACKGROUND_DISPLAY_LOST|BACKGROUND_DISPLAY_UNAVAILABLE/i, '后台屏已断开'],
+  [/STALE_NODE|STALE_SCREEN|SCREEN_CHANGED_DURING_CAPTURE/i, '页面已变化'],
+  [/SCREEN_LOCKED/i, '屏幕已锁定'],
+  [/OPEN_TIMEOUT/i, '打开应用超时'],
+  [/^skipped_for_new_message/i, '收到你的新消息，先不做这一步'],
+  [/^PHONE_SEAT_REQUIRED/, '手机正被另一个任务使用'],
+  [/^SCREEN_REDACTION_UNAVAILABLE|^VISION_FRAME_UNVERIFIABLE/, '画面无法确认安全，没有截图'],
+  [/^APP_BLOCKED/, '你已禁止 Rurea 使用这个应用'],
+  [/^APP_NOT_INSTALLED/, '手机上没有这个应用'],
+  [/^PACK_(OFF|NOT_MOUNTED|UNAVAILABLE)/, '这组工具没有开启'],
+  [/^LOOP_GUARD/, '重复的操作，已跳过'],
+  [/^WEB_URL_BLOCKED/, '这个网址不允许访问'],
+  [/^WEB_FETCH_ERROR|^HTTP_\d+/, '网页打不开'],
+  [/^(FILE|IMAGE|ATTACHMENT)_TOO_LARGE/, '文件太大'],
+  [/^MEDIA_PERMISSION_REQUIRED/, '没有读取照片和视频的权限'],
+  [/CANCELLED/i, '已取消'],
+];
+
+/**
+ * What went wrong, for the user. Tools answer the model with `CODE: text`, which is no help here.
+ * Null when the code has no wording of its own.
+ */
+export function describeToolFailure(detail: string | null | undefined): string | null {
+  const text = detail?.trim() ?? '';
+  return TOOL_FAILURES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+}
+
+/** `toolName` is what the user reads: pass `describeAgentTool(event.toolName).title`. */
 export function formatTimelineEvent(
   event: AgentRunEvent,
+  toolName: string = event.toolName ?? '工具',
 ): { label: string; tone: 'pending' | 'ok' | 'warning' | 'error' } {
-  const toolName = event.toolName ?? '工具';
   const detail = event.detail ?? '';
 
   if (event.type === 'sandbox_progress') return { label: detail, tone: 'pending' };
   if (event.type === 'tool_started') {
-    return { label: `调用 ${toolName}`, tone: 'pending' };
+    return { label: `正在${toolName}`, tone: 'pending' };
   }
   if (event.type === 'playbook_lifecycle') {
     return { label: detail, tone: 'ok' };
@@ -215,33 +274,11 @@ export function formatTimelineEvent(
     if (event.status === 'OK') {
       return { label: `${toolName} · 完成`, tone: 'ok' };
     }
+    const failure = describeToolFailure(detail);
     if (event.status === 'DENIED') {
-      if (/PAYMENT_HARD_DENIED/i.test(detail)) {
-        return { label: `${toolName} · 支付操作已硬禁止`, tone: 'warning' };
-      }
-      if (/SENSITIVE_SCREEN|OPEN_SENSITIVE_PACKAGE|PASSWORD_FIELD/i.test(detail)) {
-        return { label: `${toolName} · 敏感页面已拦截，可返回或换应用离开`, tone: 'warning' };
-      }
-      return { label: `${toolName} · 已拒绝`, tone: 'warning' };
+      return { label: `${toolName} · ${failure ?? '已拒绝'}`, tone: 'warning' };
     }
-    if (/ACCESSIBILITY_NOT_CONNECTED/i.test(detail)) {
-      return { label: `${toolName} · 无障碍未连接`, tone: 'error' };
-    }
-    if (/BACKGROUND_DISPLAY_LOST|BACKGROUND_DISPLAY_UNAVAILABLE/i.test(detail)) {
-      return { label: `${toolName} · 后台屏已断开`, tone: 'error' };
-    }
-    if (/STALE_NODE|STALE_SCREEN/i.test(detail)) {
-      return { label: `${toolName} · 页面已变化`, tone: 'error' };
-    }
-    if (/SCREEN_LOCKED/i.test(detail)) {
-      return { label: `${toolName} · 屏幕已锁定`, tone: 'error' };
-    }
-    if (/OPEN_TIMEOUT/i.test(detail)) {
-      return { label: `${toolName} · 打开应用超时`, tone: 'error' };
-    }
-    if (/CANCELLED/i.test(detail)) {
-      return { label: `${toolName} · 已取消`, tone: 'error' };
-    }
+    if (failure) return { label: `${toolName} · ${failure}`, tone: 'error' };
     return { label: `${toolName} · 执行错误`, tone: 'error' };
   }
   return { label: `${toolName} · ${event.type}`, tone: 'pending' };
@@ -338,7 +375,7 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
     let hint = '后台虚拟屏已断开或尚未就绪，任务不会悄悄切到主屏操作；可重试连接或打开后台屏设置查看原因。';
     const actions: AgentRecoveryAction[] = [];
 
-    const wifiRequired = bg?.wifiConnected === false && bg.tcpKeepaliveEnabled === false;
+    const wifiRequired = bg?.wifiConnected === false && bg.tcpKeepaliveEnabled !== true;
     if (bg && bg.state === 'wireless_setup_required') {
       title = '需要完成内置无线调试配对';
       hint =
@@ -352,7 +389,7 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
       title = '需要开启无线调试开关';
       hint =
         wifiRequired
-          ? '移动数据连接已关闭。请连上 Wi-Fi 并打开无线调试。'
+          ? '请先连上 Wi-Fi，再在开发者选项里打开无线调试。'
           : bg.wifiConnected === false && !bg.tcpKeepaliveActive
             ? '请先连上 Wi-Fi，在开发者选项里打开无线调试。连接成功后，切回移动数据也能继续使用。'
             : '这台手机已经配对。请在开发者选项里打开无线调试后重试。';

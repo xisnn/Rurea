@@ -118,7 +118,7 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
         val state = if (safe.denial != null) JSONObject().put("code", safe.denial) else JSONObject(PhoneBridge.screenJson(screen))
         if (abort?.reason in setOf("WAIT_TIMEOUT", "NO_PROGRESS")) {
             ledger.stop("第 "+abort!!.index+" 步 · "+abort.tool, abort.reason!!, safe.denial ?: safe.labels.filter(String::isNotBlank).take(4).joinToString("、"))
-            if (interrupt() == null && handoff(ledger.summary()) && interrupt() == null) {
+            if (interrupt() == null && handoff(BatchHandoffText.of(abort.index, ToolTitles.of(abort.tool), abort.reason!!)) && interrupt() == null) {
                 val current = observeRoutePage(context, false).second
                 if (current.unsafe(safe.display) == null) ledger.clearStop()
             }
@@ -159,9 +159,10 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
             }
         }
         var result = runner.run(plan)
-        val reason = result.failure?.reason
+        val failure = result.failure
+        val reason = failure?.reason
         if (reason != null && reason !in setOf("BACKGROUND_DISPLAY_LOST", "CANCELLED", "skipped_for_new_message", "PAYMENT_HARD_DENIED", "APP_BLOCKED", "SELF_UI_WRITE_DENIED") &&
-            interrupt() == null && handoff(ledger.summary()) && interrupt() == null) {
+            interrupt() == null && handoff(BatchHandoffText.of(failure.index, plan.actions[failure.index - 1].rule.name, reason, plan.item)) && interrupt() == null) {
             result = runner.run(plan)
         }
         val rows = result.receipts.map { JSONObject().put("step", it.index).put("tool", it.tool).put("status", it.status)

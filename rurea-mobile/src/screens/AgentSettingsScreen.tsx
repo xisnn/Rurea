@@ -4,7 +4,7 @@
  * - 模型/搜索页与各二级子页独立拆分到 `AgentSettingsModelPage` / `AgentSettingsSubpages`；
  * - 模型配置与连接状态通过 `agentStore` 单源同步。
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   BackHandler,
@@ -122,7 +122,9 @@ export function AgentSettingsScreen({
 }) {
   const showDialog = useDialog();
   const tv = useTheme();
-  const nav = useNav();
+  // useNav() returns a new object whenever another screen covers this one; its functions stay the same.
+  const { push, pop, isCurrent, canGoBack } = useNav();
+  const nav = useMemo(() => ({ push, pop, isCurrent }), [push, pop, isCurrent]);
   const displayName = useDisplayName();
   const styles = useMemo(() => makeSettingsStyles(tv), [tv]);
 
@@ -136,7 +138,7 @@ export function AgentSettingsScreen({
 
   const [searchQuery, setSearchQuery] = useState('');
   const focusHost = useRef(new FocusTargetHost()).current;
-  const [focusRequest, setFocusRequest] = useState<FocusTarget | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ page: SettingsPageId; target: FocusTarget } | null>(null);
   const [paused, setPaused] = useState<boolean | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
 
@@ -372,19 +374,25 @@ export function AgentSettingsScreen({
       focusHost.clear();
       setFocusRequest(null);
       Keyboard.dismiss();
-      setCurrentPage(target === 'phoneData' && phone === null ? target : settingsResolveVisiblePage(target, have));
+      const destination = target === 'phoneData' && phone === null ? target : settingsResolveVisiblePage(target, have);
+      setCurrentPage(destination);
       if (focus) {
         focusHost.request(focus);
-        setFocusRequest(focusHost.current);
+        if (focusHost.current) setFocusRequest({ page: destination, target: focusHost.current });
       }
     },
     [focusHost, have, phone, setCurrentPage],
   );
 
-  const latestPage = useCallback(
-    () => (requestedPage.current === currentPage ? visiblePage : requestedPage.current),
-    [currentPage, visiblePage],
-  );
+  // Read through a ref so that the page contents, which hold `back`, do not change with the page.
+  const shownPage = useRef({ currentPage, visiblePage });
+  useLayoutEffect(() => {
+    shownPage.current = { currentPage, visiblePage };
+  }, [currentPage, visiblePage]);
+  const latestPage = useCallback(() => {
+    const shown = shownPage.current;
+    return requestedPage.current === shown.currentPage ? shown.visiblePage : requestedPage.current;
+  }, []);
 
   const back = useCallback(() => {
     if (nav.isCurrent?.() === false) return;
@@ -517,7 +525,7 @@ export function AgentSettingsScreen({
   );
   const problem = statusCardProblem(preconditions);
 
-  const renderHomeRow = (row: HomeRowDef, first: boolean) => {
+  const renderHomeRow = useCallback((row: HomeRowDef, first: boolean) => {
     const state = rowStates[row.key];
     const title = settingsText(row.titleKey);
     return (
@@ -535,7 +543,7 @@ export function AgentSettingsScreen({
         onPress={row.trailing === 'switch' ? undefined : () => openRow(row)}
       />
     );
-  };
+  }, [openRow, rowStates]);
 
   const fixProblem = useCallback(() => {
     if (!problem) return;
@@ -552,13 +560,16 @@ export function AgentSettingsScreen({
   }, [goPage, nav, openAccessibility, phone?.notificationsEnabled, problem]);
 
   const guided = Boolean(onModelVerified);
-  const renderPage = (renderedPage: SettingsPageId) => {
+  const activeFocus = active ? focusRequest : null;
+  // Must not depend on the current page: SettingsPageNavigator reuses the pages it has already
+  // rendered for as long as this function stays the same.
+  const renderPage = useCallback((renderedPage: SettingsPageId) => {
     if (renderedPage === 'home') {
       const searching = searchQuery.trim().length > 0;
       return (
         <SettingsPageBody
           host={focusHost}
-          header={<Header title={settingsPageTitle('home')} onBack={back} showBack={nav.canGoBack || searching} />}
+          header={<Header title={settingsPageTitle('home')} onBack={back} showBack={canGoBack || searching} />}
           contentStyle={styles.content}
         >
           <SettingsSearchField
@@ -643,7 +654,7 @@ export function AgentSettingsScreen({
     return (
       <SettingsPageBody
         host={focusHost}
-        request={renderedPage === visiblePage && active ? focusRequest : null}
+        request={activeFocus?.page === renderedPage ? activeFocus.target : null}
         header={!guided && <Header title={settingsPageTitle(renderedPage)} onBack={back} />}
         contentStyle={styles.content}
       >
@@ -717,6 +728,7 @@ export function AgentSettingsScreen({
             onOpenMcpLog={() => nav.push('McpCallLog')}
             onOpenBrowser={() => nav.push('Browser')}
             onOpenDiagnostics={() => nav.push('BackgroundDisplay', { diagnostics: true })}
+            onOpenCrashLog={() => nav.push('CrashLog')}
           />
         )}
         {renderedPage === 'data' && (
@@ -736,7 +748,14 @@ export function AgentSettingsScreen({
         )}
       </SettingsPageBody>
     );
-  };
+  }, [
+    activeFocus, allowWeChatFileTransfer, approvalMode, back, backgroundIssue, canGoBack, chooseApprovalMode,
+    defaultAssistant, displayName, enableDanger, fixProblem, focusHost, goPage, guided,
+    handleHealthAction, handleModelSummaryChange, have, healthFocusKeys, initialModelBundle,
+    loadPhone, modelReady, modelSummary, nav, onModelVerified, openAccessibility, pauseBusy, paused,
+    phone, phoneError, problem, renderHomeRow, sandboxSummary, savingWeChatPermission, searchHits,
+    searchQuery, styles, toggleWeChatFileTransfer, togglePaused,
+  ]);
 
   if (guided) return <View style={styles.root}>{renderPage(visiblePage)}</View>;
   return (
@@ -772,6 +791,7 @@ function SettingsPageBody({
       <ScrollView
         ref={scrollRef}
         innerViewRef={contentRef}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={contentStyle}
         keyboardShouldPersistTaps="handled"
       >

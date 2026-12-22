@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.dshpocket.agent.core.ArcQuickConfig
 import com.dshpocket.agent.core.FloatingCapsuleAppearance
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
@@ -122,12 +121,6 @@ class AgentSettingsStore private constructor(context: Context) {
     fun confirmOverlayDataNotice() = prefs.edit().putBoolean("overlayDataConsent", true).apply()
     fun paused() = prefs.getBoolean("rureaPaused", false)
     fun setPaused(value: Boolean) = check(prefs.edit().putBoolean("rureaPaused", value).commit())
-    fun arcQuickConfig() = prefs.getString("capsuleArc", null)?.let {
-        runCatching { ArcQuickConfig.decode(it) }.getOrNull()
-    } ?: ArcQuickConfig()
-
-    fun saveArcQuickConfig(value: ArcQuickConfig) = prefs.edit().putString("capsuleArc", value.encode()).commit()
-
     fun capsuleVisible() = !paused() && capsuleEnabled()
     fun capsuleEnabled(): Boolean = prefs.getBoolean("floatingCapsule", false)
     fun setCapsuleEnabled(value: Boolean): Boolean = prefs.edit().putBoolean("floatingCapsule", value).commit()

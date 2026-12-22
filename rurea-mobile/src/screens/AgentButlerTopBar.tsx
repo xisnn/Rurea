@@ -30,7 +30,7 @@ export interface AgentButlerTopBarProps {
   onStop: () => void;
 }
 
-export function AgentButlerTopBar({
+export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
   styles,
   insetsTop,
   backgroundConnected,
@@ -135,12 +135,12 @@ export function AgentButlerTopBar({
               }}
               feedback="button"
               accessibilityRole="button"
-              accessibilityLabel={`当前对话：${activeSession?.title ?? '默认对话'}，点击修改标题`}
+              accessibilityLabel={activeSession ? `当前对话：${activeSession.title}，点击修改标题` : '正在打开对话'}
               accessibilityHint="长按查看会话详情与缓存用量"
               style={styles.sessionTitleHit}
             >
               <Text style={styles.sessionTitle} numberOfLines={1} ellipsizeMode="tail">
-                {truncateSessionTitle(activeSession?.title ?? '默认对话', 14)}
+                {activeSession ? truncateSessionTitle(activeSession.title, 14) : ''}
               </Text>
             </Pressable>
           )}
@@ -229,4 +229,4 @@ export function AgentButlerTopBar({
       <PhoneSeatNotice snapshot={snapshot} styles={styles} onView={onSelectSession} onCancel={onStop} />
     </>
   );
-}
+});

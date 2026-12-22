@@ -19,7 +19,7 @@ import {
   setModelSettingsLocal,
   setPhoneCapabilitiesLocal,
 } from '../core/agentStore';
-import { applyStreamEvent, isTerminalAgentPhase } from '../core/agentStream';
+import { applyStreamEvent, isTerminalAgentPhase, streamEventNeedsSnapshot } from '../core/agentStream';
 import {
   consumePendingComposerIntent,
   subscribePendingComposerIntent,
@@ -94,7 +94,6 @@ export function useAgentButlerIntake(params: {
   showSession: (next: AgentSessionsState) => void;
   handleDraftChange: (next: string) => void;
   voiceResult: (text: string, sendNow: boolean) => void;
-  openVoiceCall: () => void;
   reportError: (source: 'read' | 'action', failure: unknown) => void;
   showDialog: (title: string, message: string, buttons?: Array<{ text: string; style?: 'cancel' | 'destructive' | 'default'; onPress?: () => void }>) => void;
   nav: { push: (screen: string, params?: Record<string, unknown>) => void; popToRoot: () => void };
@@ -141,7 +140,6 @@ export function useAgentButlerIntake(params: {
     showSession,
     handleDraftChange,
     voiceResult,
-    openVoiceCall,
     reportError,
     showDialog,
     nav,
@@ -274,11 +272,9 @@ export function useAgentButlerIntake(params: {
       setSnapshot((prev) => applyStreamEvent(prev, event));
       if (event.threadChanged) {
         void refreshThread();
-        void refresh();
         void refreshSessions();
-      } else if (isTerminalAgentPhase(event.phase)) {
-        void refresh();
       }
+      if (streamEventNeedsSnapshot(event)) void refresh();
     });
     const unsubscribeCapabilities = subscribeLivePhoneCapabilities({
       onUpdate: (cap) => {
@@ -408,6 +404,7 @@ export function useAgentButlerIntake(params: {
           await Promise.all([refresh(), refreshThread(), refreshSettings()]);
         } else {
           showSession(currentSessions);
+          await refreshThread();
         }
       } catch (failure) {
         reportError('action', failure);
@@ -455,8 +452,6 @@ export function useAgentButlerIntake(params: {
       if (next.route === 'teach') patchUi({ teachOpen: true });
       else if (next.route === 'people') nav.push('PeopleContext');
       else if (next.route === 'attention') patchUi({ overlayAttention: true });
-      else if (next.route === 'mini_apps') nav.push('MiniApps');
-      else if (next.route === 'arc_voice') openVoiceCall();
       else if (next.route === 'voice_settings') nav.push('SpeechSettings');
       else if (next.route === 'voice_permission') {
         if (Platform.OS === 'android') {

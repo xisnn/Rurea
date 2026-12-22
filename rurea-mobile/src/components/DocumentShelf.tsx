@@ -5,7 +5,7 @@
  *   - 跨对话共用，只在聊天页显示；未收纳任何文档时零占位（返回 null，不拦截任何触摸）；
  *   - 默认靠屏幕右侧竖排，可上下及跨边拖动、松手吸边并记住位置；
  *   - 给输入框 / 键盘（viewport.bottom）、顶栏（viewport.top）、侧栏返回手势（左缘）与副屏小窗让位；
- *   - 书本是矢量图标；小屏同时露出 5 本，第六本起在架内滚动找到，绝不淘汰已收纳的文档；
+ *   - 每份文件是一张按类型分颜色的小纸页；小屏同时露出 5 本，第六本起在架内滚动找到，绝不淘汰已收纳的文档；
  *   - 长按报文件名；按住上下划过多本时书脊向内微弹 + 轻触感 + 气泡切换当前书名；
  *     抬手落在某本上才打开；滑出架子覆盖区域再松手彻底取消，普通触碰同样容错。
  */
@@ -21,7 +21,8 @@ import {
 } from 'react-native';
 
 import { registerShelfLayout } from '../core/useDocumentViewer';
-import { BookSpineGlyph } from './VectorGlyphs';
+import { docKindOf, type DocKind } from '../core/docx';
+import { FilePageGlyph } from './VectorGlyphs';
 import { useTheme } from '../design/theme';
 import { haptic } from '../design/haptics';
 import { useMotionPreference } from '../design/motion';
@@ -273,7 +274,8 @@ export function DocumentShelf({
                 key={entry.key}
                 style={[
                   styles.bookSlot,
-                  isHover && !reduceMotion ? { transform: [{ translateX: side === 'end' ? -4 : 4 }] } : null,
+                  // 选中的纸页向架子内侧探出，不被手指挡住。
+                  isHover && !reduceMotion ? { transform: [{ translateX: side === 'end' ? -6 : 6 }] } : null,
                   { top: shelfBookTop(index), height: SHELF_BOOK_HEIGHT },
                   index === count - 1 ? { marginBottom: 0 } : null,
                 ]}
@@ -283,13 +285,11 @@ export function DocumentShelf({
                 onAccessibilityTap={() => onOpen(entry, bookRectInShelf({ ...baseRect, y: finalY }, index, scrollY.current))}
                 accessibilityHint="轻点打开，长按后上下滑动可在多本之间选择"
               >
-                <BookSpineGlyph
-                  width={SHELF_BOOK_WIDTH}
-                  height={SHELF_BOOK_HEIGHT}
-                  color={isActive ? tv.colors.brand : tv.colors.textSecondary}
-                  spineColor={isActive ? tv.colors.brandWash : tv.colors.surfaceElevated}
-                  accent={isActive || isHover ? tv.colors.gold : tv.colors.brand}
-                  active={isHover}
+                <FilePageGlyph
+                  kind={docKindOf(entry.name)}
+                  color={pageColor(tv, docKindOf(entry.name))}
+                  surface={tv.colors.surfaceElevated}
+                  active={isActive || isHover}
                 />
               </View>
             );
@@ -303,20 +303,28 @@ export function DocumentShelf({
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.bubble,
+            styles.bubbleSlot,
             side === 'end' ? styles.bubbleEnd : styles.bubbleStart,
             { width: Math.min(210, viewport.width - SHELF_WIDTH - 30),
               top: 0, transform: [{translateY: bubbleY}] },
           ]}
           accessibilityLiveRegion="polite"
         >
-          <Text style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
-            {hover.name}
-          </Text>
+          <View style={styles.bubble}>
+            <Text style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
+              {hover.name}
+            </Text>
+          </View>
         </Animated.View>
       ) : null}
     </Animated.View>
   );
+}
+
+/** 表格绿、文档用品牌色、文本蓝，其余中性色；都取自主题，深色和换品牌时自动跟随。 */
+function pageColor(tv: ReturnType<typeof useTheme>, kind: DocKind): string {
+  const C = tv.colors;
+  return kind === 'sheet' ? C.success : kind === 'docx' ? C.brand : kind === 'unsupported' ? C.textTertiary : C.blue;
 }
 
 function makeStyles(tv: ReturnType<typeof useTheme>) {
@@ -324,7 +332,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
   return StyleSheet.create({
     shelf: {
       position: 'absolute',
-      borderRadius: 14,
+      borderRadius: SHELF_WIDTH / 2,
       backgroundColor: C.surfaceElevated,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
@@ -343,15 +351,16 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     scroll: { flex: 1 },
     bookSlot: {
       position: 'absolute',
-      left: SHELF_PADDING,
+      left: 0,
       width: SHELF_BOOK_WIDTH,
       height: SHELF_BOOK_HEIGHT,
       justifyContent: 'center',
       alignItems: 'center',
     },
+    // 定宽的透明外框只负责定位；里面的气泡按文件名长短收放，始终贴着架子。
+    bubbleSlot: { position: 'absolute' },
     bubble: {
-      position: 'absolute',
-      maxWidth: 210,
+      maxWidth: '100%',
       minHeight: 32,
       paddingHorizontal: 12,
       paddingVertical: 7,
@@ -361,9 +370,9 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderColor: C.borderStrong,
       justifyContent: 'center',
     },
-    // 气泡放在架子内侧，不遮住手指所在的书脊。
-    bubbleEnd: { right: SHELF_WIDTH + 8 },
-    bubbleStart: { left: SHELF_WIDTH + 8 },
+    // 气泡放在架子内侧，不遮住手指所在的纸页。
+    bubbleEnd: { right: SHELF_WIDTH + 8, alignItems: 'flex-end' },
+    bubbleStart: { left: SHELF_WIDTH + 8, alignItems: 'flex-start' },
     bubbleText: { color: C.text, fontSize: 12, fontWeight: '600' },
   });
 }

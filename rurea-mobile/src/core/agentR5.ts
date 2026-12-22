@@ -62,7 +62,8 @@ export function formatCheckpointSummary(checkpoint?: AgentRunCheckpoint | null):
   const parts: string[] = [`检查点第 ${checkpoint.step} 步`];
   if (checkpoint.modelName) parts.push(checkpoint.modelName);
   const lastLine = checkpoint.summaryLines?.[checkpoint.summaryLines.length - 1];
-  if (lastLine) parts.push(lastLine);
+  // "step 3: phone_open OK" is written for the model that resumes the run.
+  if (lastLine && !/^step \d+:/.test(lastLine)) parts.push(lastLine);
   return parts.join(' · ');
 }
 

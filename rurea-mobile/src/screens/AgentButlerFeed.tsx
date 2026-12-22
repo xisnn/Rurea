@@ -1,5 +1,17 @@
-import React from 'react';
-import { ScrollView, Text, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import React, { useMemo } from 'react';
+import { Platform, ScrollView, Text, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+
+function loadGestureDetector(): React.ComponentType<{ gesture: unknown; children: React.ReactNode }> | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('react-native-gesture-handler') as typeof import('react-native-gesture-handler');
+    return (mod?.GestureDetector as unknown as React.ComponentType<{ gesture: unknown; children: React.ReactNode }>) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const GestureDetectorComp = loadGestureDetector();
 
 import { AgentApprovalPrompt } from '../components/AgentApprovalPrompt';
 import {
@@ -75,6 +87,7 @@ export interface AgentButlerFeedProps {
   showFloatingAvatar: boolean;
   floatingAvatarInset: number;
   openPanHandlers: GestureResponderHandlers;
+  openGesture?: unknown;
   scrollRef: React.RefObject<ScrollView | null>;
   scrollOffsetRef: React.MutableRefObject<number>;
   attentionCardYRef: React.MutableRefObject<{ approval: number; handoff: number }>;
@@ -115,9 +128,9 @@ export interface AgentButlerFeedProps {
   onFloatingAvatarHeightChange: (height: number) => void;
   onViewportLayout: (height: number) => void;
   onScrollBeginDrag: () => void;
-  onScrollEndDrag: () => void;
+  onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onMomentumScrollBegin: () => void;
-  onMomentumScrollEnd: () => void;
+  onMomentumScrollEnd: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onContentSizeChange: (w: number, h: number) => void;
   onOpenSessionInfo: () => void;
@@ -157,7 +170,7 @@ export interface AgentButlerFeedProps {
   onQueueAction: (threadId: string, task: AgentQueuedTask, action: 'edit' | 'steer') => void;
 }
 
-export function AgentButlerFeed({
+export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   styles,
   displayName,
   visible,
@@ -173,6 +186,7 @@ export function AgentButlerFeed({
   showFloatingAvatar,
   floatingAvatarInset,
   openPanHandlers,
+  openGesture,
   scrollRef,
   scrollOffsetRef,
   attentionCardYRef,
@@ -253,11 +267,30 @@ export function AgentButlerFeed({
   const handoffBackground = handoff?.background === true;
   const handoffHandedOver = handoffBackground && handoff?.stage === 'handed_over';
   const handoffProblem = handoff?.problem ?? null;
+  const scrollContentStyle = useMemo(
+    () => [
+      styles.messages,
+      showFloatingAvatar ? { paddingTop: tv.space.sm + floatingAvatarInset } : null,
+      showWelcome ? styles.messagesWelcome : null,
+    ],
+    [floatingAvatarInset, showFloatingAvatar, showWelcome, styles.messages, styles.messagesWelcome, tv.space.sm],
+  );
+  const visibleTimelineEvents = useMemo(
+    () => (compactVisibility.showExecutionTimeline ? events.filter((event) => event.type !== 'batch_progress') : []),
+    [compactVisibility.showExecutionTimeline, events],
+  );
+  const historyBuddy = useMemo(
+    () =>
+      activeSession?.buddyId
+        ? activeBuddySession ?? sessions.find((item) => item.id === activeSession.buddyId)
+        : undefined,
+    [activeBuddySession, activeSession?.buddyId, sessions],
+  );
 
-  return (
+  const feedBody = (
     <View
       style={styles.bodyWrap}
-      {...openPanHandlers}
+      {...(openGesture && GestureDetectorComp ? {} : openPanHandlers)}
       onLayout={({
         nativeEvent: {
           layout: { width, height },
@@ -270,15 +303,12 @@ export function AgentButlerFeed({
         <ScrollView
           ref={scrollRef}
           nativeID="rurea-history"
+          removeClippedSubviews={Platform.OS === 'android'}
           maintainVisibleContentPosition={
             !hasAndroidImeInsets && reading && !searchWindow ? { minIndexForVisible: 0 } : undefined
           }
           style={styles.scroll}
-          contentContainerStyle={[
-            styles.messages,
-            showFloatingAvatar ? { paddingTop: tv.space.sm + floatingAvatarInset } : null,
-            showWelcome ? styles.messagesWelcome : null,
-          ]}
+          contentContainerStyle={scrollContentStyle}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={32}
           onLayout={(event) => {
@@ -393,11 +423,7 @@ export function AgentButlerFeed({
 
           <AgentThreadHistory
             onChild={onSelectSession}
-            buddy={
-              activeSession?.buddyId
-                ? sessions.find((item) => item.id === activeSession.buddyId)
-                : undefined
-            }
+            buddy={historyBuddy}
             thread={searchWindow?.rows ?? thread}
             highlight={searchWindow?.anchor}
             onHighlightLayout={searchWindow ? onScrollToHighlight : undefined}
@@ -450,7 +476,11 @@ export function AgentButlerFeed({
                   : '任务已暂停在下一步，不会切回主屏继续操作。重试后台屏恢复后可继续。'}
               </Text>
               {background?.error ? (
-                <Text style={styles.systemHint}>可在后台副屏的高级诊断中查看详情。</Text>
+                <Text style={styles.systemHint}>
+                  {/[\u4e00-\u9fff]/.test(background.error)
+                    ? `原因：${background.error}`
+                    : '可在后台副屏的高级诊断中查看详情。'}
+                </Text>
               ) : null}
               <View style={styles.actions}>
                 {background && !background.shizukuRunning && background.installed ? (
@@ -577,7 +607,7 @@ export function AgentButlerFeed({
 
           {compactVisibility.showExecutionTimeline ? (
             <AgentExecutionTimeline
-              events={events.filter((event) => event.type !== 'batch_progress')}
+              events={visibleTimelineEvents}
               running={running}
               onOpenAccessibility={
                 showTimelineA11yNotice || events.length > 0
@@ -835,4 +865,9 @@ export function AgentButlerFeed({
       />
     </View>
   );
-}
+
+  if (openGesture && GestureDetectorComp) {
+    return <GestureDetectorComp gesture={openGesture}>{feedBody}</GestureDetectorComp>;
+  }
+  return feedBody;
+});

@@ -251,6 +251,49 @@ test('settings search opens the same background screen as the phone row and reta
   assert.equal(pushed[1][0], 'BackgroundDisplay');
 });
 
+test('changing the settings page keeps the page contents, so that mounted pages are not rendered again', () => {
+  const nav = { pop() {}, push() {}, isCurrent: () => true };
+  const seen = [];
+  // The harness ignores hook dependencies; here they are the point, so keep them for the screen itself.
+  const slots = [];
+  let cursor = 0;
+  const memo = (make, deps) => {
+    if (cursor < 0) return make();
+    const index = cursor++;
+    const last = slots[index];
+    if (!last || !deps || deps.some((dep, i) => !Object.is(dep, last.deps[i]))) slots[index] = { value: make(), deps };
+    return slots[index].value;
+  };
+  const withDeps = react => Object.assign(react, { useMemo: memo, useCallback: (fn, deps) => memo(() => fn, deps) });
+  const screen = componentHarness('screens/AgentSettingsScreen.tsx', 'AgentSettingsScreen', {}, {
+    '../nav/NavHost': { useNav: () => ({ canGoBack: true, ...nav }) },
+    '../nav/SettingsPageNavigator': { SettingsPageNavigator: ({ page, children }) => { cursor = -1; seen.push([page, children[0]]); return children[0](page); } },
+    '../components/AppAccessPanel': { AppAccessPanel: 'access' },
+    '../components/PhoneHealthChecklist': { PhoneHealthChecklist: 'health' },
+    '../components/AgentScreenOffNotice': { AgentScreenOffNotice: () => null },
+    '../components/Header': { Header: 'header' },
+    '../components/MotionPressable': { MotionPressable: 'Pressable' },
+    'react-native': {
+      View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Switch: 'Switch',
+      NativeModules: { OutpostAgent: { setFloatingCapsule() {} } },
+      Platform: { OS: 'android', Version: 36, select: values => values.android ?? values.default },
+      Keyboard: { dismiss() {} },
+      StyleSheet: { create: value => value, hairlineWidth: 1, absoluteFill: {} },
+      Animated: { Value: class { interpolate() { return 0; } }, View: 'animated-view' },
+    },
+  }, withDeps);
+  const show = patch => { cursor = 0; screen.render(patch); cursor = -1; screen.text(); return seen.at(-1); };
+  const [, contents] = show();
+  screen.button('手机与副屏').props.onPress();
+  assert.deepEqual(show(), ['phone', contents]);
+  assert.deepEqual(show({ active: false }), ['phone', contents], 'opening another screen must not render the settings again');
+  assert.deepEqual(show({ active: true }), ['phone', contents]);
+  screen.find(node => node.type === 'header').props.onBack();
+  assert.deepEqual(show(), ['home', contents]);
+  screen.find(node => node.type === 'TextInput').props.onChangeText('备份');
+  assert.notEqual(show()[1], contents, 'a change in the contents must be shown');
+});
+
 test('the capsule search focus key is on the switch that persists the native setting', async () => {
   const writes = [];
   const { FOCUS_KEYS } = loadSource('core/settingsFocus.ts');
@@ -290,6 +333,8 @@ test('background pairing reuses the native guide and retries without claiming an
     '../components/BackgroundScreenFullscreenModal': { BackgroundScreenFullscreenModal: 'Modal' },
     '../components/SystemAssistantCard': { SystemAssistantCard: 'SystemAssistantCard' },
   });
+  screen.button('先跳过').props.onPress();
+  screen.render();
   assert.ok(screen.button('设置悬浮窗权限'));
   assert.equal(screen.button('无线调试 6 位配对码'), undefined);
   screen.button('手填配对码').props.onPress();

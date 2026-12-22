@@ -1,6 +1,7 @@
 package com.dshpocket.agent.background
 
 import android.content.Context
+import com.dshpocket.agent.core.TcpKeepalivePolicy
 
 /** Persisted "auto-start background display" preference; local-only. */
 class BackgroundModeStore(context: Context) {
@@ -47,7 +48,10 @@ class BackgroundModeStore(context: Context) {
         prefs.edit().putInt(KEY_LAST_CONNECT_PORT, port).apply()
     }
 
-    fun tcpKeepaliveEnabled(): Boolean = prefs.getBoolean(KEY_TCP_KEEPALIVE_ENABLED, true)
+    /** Off unless the user switched it on. The key is only ever written by that switch. */
+    fun tcpKeepaliveEnabled(): Boolean = TcpKeepalivePolicy.enabled(
+        if (prefs.contains(KEY_TCP_KEEPALIVE_ENABLED)) prefs.getBoolean(KEY_TCP_KEEPALIVE_ENABLED, false) else null,
+    )
 
     fun setTcpKeepaliveEnabled(value: Boolean) = synchronized(tcpKeepaliveLock) {
         prefs.edit().putBoolean(KEY_TCP_KEEPALIVE_ENABLED, value).apply()
@@ -56,6 +60,13 @@ class BackgroundModeStore(context: Context) {
     /** Serialize the ADB packet write with disabling the preference. */
     fun sendIfTcpKeepaliveEnabled(send: () -> Unit): Boolean = synchronized(tcpKeepaliveLock) {
         if (!tcpKeepaliveEnabled()) return@synchronized false
+        send()
+        true
+    }
+
+    /** Counterpart for closing the port: a switch turned back on in the meantime wins. */
+    fun sendIfTcpKeepaliveDisabled(send: () -> Unit): Boolean = synchronized(tcpKeepaliveLock) {
+        if (tcpKeepaliveEnabled()) return@synchronized false
         send()
         true
     }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(here, '..');
@@ -62,7 +63,7 @@ test('2. Android RureaCallLive2DView uses WebViewAssetLoader, blocks external or
   assert.match(kt, /"pushAudioLevel"/);
   assert.match(kt, /"bridgeCommand"/);
 
-  const agentModule = readMobile('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /RureaCallLive2DViewManager\(\)/);
 });
 

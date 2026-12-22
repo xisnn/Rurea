@@ -26,9 +26,13 @@ import {
   type AgentSessionSummary,
   type BackgroundDisplayStatus,
   type BackgroundForegroundApp,
+  type VendorSetupOutcome,
 } from '../core/agent';
 import { requestOrOpenNotificationPermission } from '../core/agentCapabilities';
 import { canStopBackgroundDisplay, isBackgroundFailureState } from '../core/agentRecovery';
+import { askTcpKeepaliveConsent } from '../core/tcpKeepaliveConsent';
+import { useVendorSetup } from '../core/useVendorSetup';
+import { VENDOR_SETUP_COPY as SETUP_COPY, type VendorSetupCopyKey } from '../core/vendorSetupCopy';
 
 const EMPTY: BackgroundDisplayStatus = {
   supported: false,
@@ -107,6 +111,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const [busy, setBusy] = useState(false);
   const [autoStart, setAutoStart] = useState(false);
   const [savingKeepalive, setSavingKeepalive] = useState(false);
+  const [keepaliveClose, setKeepaliveClose] = useState<BackgroundDisplayStatus['tcpKeepaliveClose']>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [pairCode, setPairCode] = useState('');
   const [pairPortInput, setPairPortInput] = useState('');
@@ -288,18 +293,24 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     }
   }, [pairCode, pairPortInput, connectPortInput]);
 
+  /** 打开系统敏感页之前先让空闲副屏让位；有任务在跑时返回 false。 */
+  const prepareAuthorization = useCallback(async () => {
+    const prep = await agentClient.prepareSystemAuthorization().catch(() => null);
+    if (prep?.action === 'blocked') {
+      errorSource.current = 'action';
+      setError(prep.hint || '请先停止当前任务，再进行系统授权/更新');
+      return false;
+    }
+    setAuthNotice(prep?.action === 'released' ? prep.hint : null);
+    return true;
+  }, []);
+
   const openWirelessSettings = useCallback(async () => {
     setBusy(true);
     errorSource.current = null;
     setError(null);
     try {
-      const prep = await agentClient.prepareSystemAuthorization().catch(() => null);
-      if (prep?.action === 'blocked') {
-        errorSource.current = 'action';
-        setError(prep.hint || '请先停止当前任务，再进行系统授权/更新');
-        return;
-      }
-      setAuthNotice(prep?.action === 'released' ? prep.hint : null);
+      if (!(await prepareAuthorization())) return;
       if (status.notificationsEnabled === false) {
         await requestOrOpenNotificationPermission(false).catch(() => undefined);
       }
@@ -317,7 +328,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     } finally {
       setBusy(false);
     }
-  }, [status.notificationsEnabled]);
+  }, [prepareAuthorization, status.notificationsEnabled]);
 
   const stopPairingGuide = useCallback(async () => {
     errorSource.current = null;
@@ -358,12 +369,15 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     }
   }, []);
 
-  const toggleTcpKeepalive = useCallback(async (enabled: boolean) => {
+  const saveTcpKeepalive = useCallback(async (enabled: boolean) => {
     setSavingKeepalive(true);
     errorSource.current = null;
     setError(null);
     try {
-      setStatus(await agentClient.setBackgroundTcpKeepalive(enabled));
+      const next = await agentClient.setBackgroundTcpKeepalive(enabled);
+      setStatus(next);
+      // While the display runs the notice already says why; keeping IN_USE would outlive the display.
+      setKeepaliveClose(next.connected ? null : next.tcpKeepaliveClose ?? null);
     } catch (failure) {
       errorSource.current = 'action';
       setError(failureText(failure));
@@ -371,6 +385,11 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
       setSavingKeepalive(false);
     }
   }, []);
+
+  const toggleTcpKeepalive = useCallback((enabled: boolean) => {
+    if (!enabled) return saveTcpKeepalive(false);
+    askTcpKeepaliveConsent(showDialog, () => void saveTcpKeepalive(true));
+  }, [saveTcpKeepalive, showDialog]);
 
   const retry = useCallback(async () => {
     setBusy(true);
@@ -436,20 +455,54 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const connectPortLabel = status.connectPort && status.connectPort > 0
     ? `${status.connectHost || '127.0.0.1'}:${status.connectPort}`
     : '未检测到（可开启无线调试或手填端口）';
-  const keepaliveEnabled = status.tcpKeepaliveEnabled ?? true;
+  const keepaliveEnabled = status.tcpKeepaliveEnabled ?? false;
   const offlineReady = keepaliveEnabled && status.tcpKeepaliveActive === true;
+  const portLeftOpen = !keepaliveEnabled && status.tcpKeepaliveActive === true;
+  const portNotice = status.connected
+    ? '5555 端口仍开着。停止副屏后可以关闭，重启手机也会关闭。'
+    : keepaliveClose === 'IN_USE'
+      ? '后台服务正在运行，暂时不能关闭 5555 端口。重启手机后会关闭。'
+      : keepaliveClose === 'FAILED'
+        ? '没能关闭 5555 端口，重启手机后会关闭。'
+        : '5555 端口仍开着，同一网络的其他设备可能发现它。可以现在关闭，重启手机也会关闭。';
   const showWifiWarning = !connected && status.wifiConnected === false && !offlineReady;
   const needsAttention = Boolean(error || needsAuthorize);
 
   const paired = Boolean(status.builtinPaired || status.connected);
-  const detected = paired ? 2 : status.wirelessDebugging ? 1 : 0;
-  const current = detected;
-  const recheck = useCallback(() => { void refresh(); onRecheck?.(); }, [refresh, onRecheck]);
-  const guideItems = [
-    ['打开无线调试', '连接 Wi-Fi，在「开发者选项」里打开「无线调试」。找不到开发者选项时，在「关于手机」里连续点版本号。'],
-    ['输入 6 位配对码', '点「使用配对码配对设备」，保留弹窗，在顶部输入或核对 6 位码，再点「确认配对」。'],
-    ['打开无障碍开关', '在系统无障碍设置里选择 Rurea，打开「使用 Rurea」。需要代点或读屏时再开启也可以。'],
-  ];
+  const vendor = useVendorSetup({ paired, wirelessOn: status.wirelessDebugging === true, accessibilityReady: phoneReady });
+  const recheck = async () => {
+    onRecheck?.();
+    const step = vendor.expandedId;
+    await Promise.all([refresh(), vendor.refresh()]);
+    vendor.setMissedId(step);
+  };
+  const autoOpen = async () => {
+    setBusy(true);
+    errorSource.current = null;
+    setError(null);
+    let outcome: VendorSetupOutcome | null = null;
+    try {
+      if (!(await prepareAuthorization())) return;
+      outcome = await agentClient.runVendorSetup();
+      vendor.setOutcome(outcome);
+      await Promise.all([refresh(), vendor.refresh()]);
+    } catch (failure) {
+      errorSource.current = 'action';
+      setError(failureText(failure));
+    } finally {
+      setBusy(false);
+    }
+    // 这台手机没有核对过的走法：直接接上手动步骤。
+    if (outcome === 'manual') await openWirelessSettings();
+  };
+  const openSystemPage = (open: () => Promise<unknown>) => {
+    errorSource.current = null;
+    setError(null);
+    void open().catch(failure => {
+      errorSource.current = 'action';
+      setError(failureText(failure));
+    });
+  };
   const manualForm = <>
     <View style={styles.inputRow}>
       <TextInput value={pairCode} onChangeText={setPairCode} placeholder="6 位配对码" placeholderTextColor={tv.colors.textFaint} keyboardType="number-pad" maxLength={6} accessibilityLabel="无线调试 6 位配对码" style={[styles.input, styles.inputFlex]} />
@@ -461,44 +514,32 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     </View>
   </>;
   const wizard = <View style={styles.card}>
-    <Text style={styles.heroTitle}>手机操作向导</Text>
-    {guideItems.map(([title, body], i) => {
-      const confirmed = i === 2 ? phoneReady : i < detected;
-      const expanded = !confirmed && current === i;
-      return <View key={title} style={styles.steps}>
-        <Text style={styles.stepTitle}>{confirmed ? '✓' : i + 1}  {title}</Text>
-        {expanded && <>
-          <Text style={styles.stepBody}>{body}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={i === 2 ? '打开无障碍设置' : '开始通知栏配对并打开无线调试'}
-            disabled={busy} style={[styles.primaryBtn, busy ? styles.muted : null]} onPress={() => i === 2 ? void agentClient.openAccessibilitySettings().catch(e => setError(failureText(e))) : void openWirelessSettings()}>
-            <Text style={styles.primaryText}>{i === 2 ? '打开无障碍设置' : '打开无线调试设置'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="我已打开，重新检查" style={styles.secondaryBtn} onPress={recheck}>
-            <Text style={styles.secondaryText}>我已打开，重新检查</Text>
-          </Pressable>
-        </>}
-      </View>;
-    })}
-    {!paired && <>
-      <Text style={styles.guideActiveHint}>允许悬浮窗后，系统设置页顶部会显示步骤和填码卡。无障碍已开启时可预填配对码，仍需你确认。也可点 Rurea 配对通知手填。</Text>
-      <View style={styles.advancedActions}>
+    <Text style={styles.heroTitle}>{SETUP_COPY['guide.title']}</Text>
+    <SetupSteps styles={styles} vendor={vendor} busy={busy} onRecheck={() => void recheck()} onAuto={() => void autoOpen()}
+      onManual={() => void openWirelessSettings()} onOpen={openSystemPage} />
+    {!paired && !vendor.model.limitHintKey && <>
+      <Text style={styles.guideActiveHint}>{vendor.setup?.accessibility === 'on'
+        ? '系统设置页顶部会显示步骤和填码卡，并预填配对码，仍需你确认。也可点 Rurea 配对通知手填。'
+        : '允许悬浮窗后，系统设置页顶部会显示步骤和填码卡。无障碍已开启时可预填配对码，仍需你确认。也可点 Rurea 配对通知手填。'}</Text>
+      {vendor.setup?.accessibility !== 'on' && <View style={styles.advancedActions}>
         <Pressable accessibilityRole="button" accessibilityLabel="设置悬浮窗权限" style={styles.secondaryBtn}
-          onPress={() => void agentClient.openOverlaySettings().catch(e => setError(failureText(e)))}>
+          onPress={() => openSystemPage(() => agentClient.openOverlaySettings())}>
           <Text style={styles.secondaryText}>设置悬浮窗权限</Text>
         </Pressable>
-      </View>
+      </View>}
       <CollapsibleDrawer title="手填配对码" open={manualOpen} onToggle={() => setManualOpen(open => !open)}
         style={styles.inlineDrawer}>
         <View style={styles.inlineContent}>
         <Text style={styles.hint}>分屏时可在这里填写。请保留系统弹窗，未发现端口时填写地址冒号后的数字。</Text>
         {manualForm}
         {errorSource.current === 'pairing' && <Text style={styles.error}>{error}</Text>}
+        {errorSource.current === 'pairing' && vendor.setup?.authHint && <Text style={styles.hint}>{SETUP_COPY[`guide.authFailure.${vendor.setup.authHint}`]}</Text>}
         </View>
       </CollapsibleDrawer>
     </>}
     {onFinish && phoneReady && <Pressable accessibilityRole="button" accessibilityLabel="进入对话（手机已就绪）" style={styles.primaryBtn} onPress={onFinish}><Text style={styles.primaryText}>进入对话</Text></Pressable>}
     {onChatOnly && !phoneReady && <Pressable accessibilityRole="button" accessibilityLabel="暂时只聊天" style={styles.secondaryBtn} onPress={onChatOnly}><Text style={styles.secondaryText}>暂时只聊天</Text></Pressable>}
-    {!onFinish && !paired && <Pressable accessibilityRole="button" accessibilityLabel="重新检查配对状态" style={styles.secondaryBtn} onPress={recheck}><Text style={styles.secondaryText}>重新检查配对状态</Text></Pressable>}
+    {!onFinish && !paired && <Pressable accessibilityRole="button" accessibilityLabel="重新检查配对状态" style={styles.secondaryBtn} onPress={() => void recheck()}><Text style={styles.secondaryText}>重新检查配对状态</Text></Pressable>}
   </View>;
   const renderError = error ? (
     <View style={styles.errorBox} accessibilityLiveRegion="polite">
@@ -529,6 +570,11 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
         ) : null}
         {status.accessibilityRepairStatus === 'NOT_PAIRED' && (
           <Text style={styles.hint}>自动重连待无线调试配对</Text>
+        )}
+        {status.accessibilityRepairStatus === 'KEEPALIVE_OFF' && (
+          <Text style={styles.hint}>无障碍没能自动重连。{status.tcpKeepaliveActive
+            ? '打开下面的「离开 Wi-Fi 后继续使用」就能重连。'
+            : '要打开下面的「离开 Wi-Fi 后继续使用」，再连一次 Wi-Fi 并启动副屏。'}</Text>
         )}
         {status.accessibilityRepairStatus === 'SHELL_NOT_STARTED' && (
           <Text style={styles.hint}>自动重连待内置后台服务启动</Text>
@@ -693,17 +739,23 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
           <View style={styles.preferenceRow}>
             <View style={styles.preferenceText}>
               <Text style={styles.preferenceTitle}>离开 Wi-Fi 后继续使用</Text>
-              <Text style={styles.preferenceBody}>离开 Wi-Fi 也能使用副屏。同一公共网络上的其他设备可能发现此连接，可随时关闭。</Text>
+              <Text style={styles.preferenceBody}>开启后，离开 Wi-Fi 也能使用副屏。手机会开放 5555 端口，同一网络的其他设备可能发现它。</Text>
             </View>
             <Switch value={keepaliveEnabled} {...switchColors(tv.colors, keepaliveEnabled)} disabled={!status.supported || savingKeepalive} onValueChange={toggleTcpKeepalive} accessibilityLabel="离开 Wi-Fi 后继续使用副屏" />
           </View>
-          {!keepaliveEnabled && status.tcpKeepaliveActive ? <Text style={styles.portNotice}>已停止自动开启。已有连接会在重启手机或关闭无线调试后彻底关闭。</Text> : null}
+          {keepaliveEnabled && connected && !offlineReady ? <Text style={styles.hint}>下次在 Wi-Fi 下启动副屏时生效。</Text> : null}
+          {portLeftOpen ? <Text style={styles.portNotice}>{portNotice}</Text> : null}
+          {portLeftOpen && !status.connected && status.builtinPaired ? (
+            <Pressable onPress={() => void saveTcpKeepalive(false)} disabled={savingKeepalive} accessibilityRole="button" accessibilityLabel="关闭 5555 端口" style={[styles.secondaryBtn, styles.wifiButton, savingKeepalive ? styles.muted : null]}>
+              <Text style={styles.secondaryText}>{savingKeepalive ? '正在关闭…' : '关闭端口'}</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {showWifiWarning ? (
           <View style={styles.wifiBanner}>
             <Text style={styles.wifiBannerTitle}>当前仅使用移动数据</Text>
-            <Text style={styles.wifiBannerBody}>{keepaliveEnabled ? '请连接 Wi-Fi 或热点并开启无线调试，激活后断开 Wi-Fi 也能启动副屏。' : '移动数据连接已关闭，请连接 Wi-Fi 或热点并开启无线调试。'}</Text>
+            <Text style={styles.wifiBannerBody}>{keepaliveEnabled ? '请连接 Wi-Fi 或热点并开启无线调试，激活后断开 Wi-Fi 也能启动副屏。' : '请连接 Wi-Fi 或热点并开启无线调试。想离开 Wi-Fi 后继续使用，可以在上方打开开关。'}</Text>
             <Pressable onPress={() => void openWifi()} disabled={busy} accessibilityRole="button" accessibilityLabel="去连接 Wi-Fi" style={[styles.secondaryBtn, styles.wifiButton, busy ? styles.muted : null]}>
               <Text style={styles.secondaryText}>去连接 Wi-Fi</Text>
             </Pressable>
@@ -735,7 +787,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
               <Row styles={styles} label="state" value={status.state} />
               <Row styles={styles} label="配对服务" value={pairingPortLabel} />
               <Row styles={styles} label="调试端口" value={connectPortLabel} good={status.builtinAvailable} />
-              <Row styles={styles} label="5G 保活端口（本机 5555）" value={status.tcpKeepaliveActive ? '仍在监听' : keepaliveEnabled ? '待激活' : '未检测到监听'} good={offlineReady} />
+              <Row styles={styles} label="5G 保活端口（5555）" value={status.tcpKeepaliveActive ? '仍在监听' : keepaliveEnabled ? '待激活' : '未检测到监听'} good={offlineReady} />
               <Text style={styles.advancedSectionTitle}>兼容与准备</Text>
               {status.installed && !status.shizukuRunning ? <Pressable onPress={() => void openShizuku()} disabled={busy} accessibilityRole="button" accessibilityLabel="打开外置 Shizuku" style={[styles.secondaryBtn, styles.shizukuButton, busy ? styles.muted : null]}><Text style={styles.secondaryText}>打开外置 Shizuku</Text></Pressable> : null}
               <Text style={styles.hint}>1. 首次激活先连接 Wi-Fi 或热点，使用悬浮窗或通知完成一次配对。</Text>
@@ -758,6 +810,59 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
       ) : null}
     </View>
   );
+}
+
+function SetupSteps({ styles, vendor, busy, onRecheck, onAuto, onManual, onOpen }: {
+  styles: ReturnType<typeof makeStyles>; vendor: ReturnType<typeof useVendorSetup>; busy: boolean;
+  onRecheck: () => void; onAuto: () => void; onManual: () => void; onOpen: (open: () => Promise<unknown>) => void;
+}) {
+  const { model, setup } = vendor;
+  const text = (key: string) => SETUP_COPY[key as VendorSetupCopyKey];
+  if (model.deadEnd) {
+    return <View style={styles.steps}>
+      <Text style={styles.stepTitle}>{text(model.deadEndTitleKey)}</Text>
+      <Text style={styles.stepBody}>{text(model.deadEndBodyKey)}</Text>
+    </View>;
+  }
+  const action = (label: string, onPress: () => void, primary = false, accessibilityLabel = label) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={busy} onPress={onPress}
+      style={[primary ? styles.primaryBtn : styles.secondaryBtn, busy ? styles.muted : null]}>
+      <Text style={primary ? styles.primaryText : styles.secondaryText}>{label}</Text>
+    </Pressable>
+  );
+  return <>
+    {model.steps.map((step, i) => {
+      const title = text(step.titleKey);
+      const expanded = vendor.expandedId === step.id;
+      const accessibility = step.id === 'accessibility';
+      const auto = !accessibility && !step.done && vendor.autoAvailable;
+      const missed = vendor.missedId === step.id && !step.done;
+      const canConfirm = missed && (step.id === 'developer' || step.id === 'wireless');
+      const heading = <Text style={styles.stepTitle}>{vendor.skipped.includes(step.id) ? '–' : step.done ? '✓' : i + 1}  {title}</Text>;
+      return <View key={step.id} style={styles.steps}>
+        {step.revisitable && step.done
+          ? <Pressable accessibilityRole="button" accessibilityLabel={`${text('guide.action.revisit')}：${title}`} onPress={() => vendor.revisit(step.id)}>{heading}</Pressable>
+          : heading}
+        {expanded && <>
+          <Text style={styles.stepBody}>{vendor.body(step)}</Text>
+          {accessibility && setup?.restricted && <Text style={styles.hint}>{text('guide.restricted')}</Text>}
+          {auto && <Text style={styles.hint}>{text('guide.auto.body')}</Text>}
+          {!step.done && model.failureHintKey && <Text style={styles.error}>{text(model.failureHintKey)}</Text>}
+          {accessibility
+            ? action('打开无障碍设置', () => onOpen(() => agentClient.openAccessibilitySettings()), true)
+            : auto && action(text('guide.action.auto'), onAuto, true)}
+          {accessibility && setup?.restricted && action(text('guide.action.appInfo'), () => onOpen(() => agentClient.openAppInfoSettings()))}
+          {!accessibility && action(auto ? text('guide.action.manual') : step.id === 'developer' ? '去打开开发者选项' : '打开无线调试设置',
+            onManual, !auto, '开始通知栏配对并打开无线调试')}
+          {missed && <Text style={styles.hint} accessibilityLiveRegion="polite">{text(canConfirm ? 'guide.missed.confirm' : 'guide.missed')}</Text>}
+          {!step.done && action('我已打开，重新检查', onRecheck)}
+          {canConfirm && action(text('guide.action.confirmed'), () => vendor.confirm(step.id))}
+          {step.canSkip && !step.done && action(text('guide.action.skip'), () => vendor.skip(step.id))}
+        </>}
+      </View>;
+    })}
+    {model.limitHintKey && <Text style={styles.hint}>{text(model.limitHintKey)}</Text>}
+  </>;
 }
 
 function Row({ styles, label, value, good }: { styles: ReturnType<typeof makeStyles>; label: string; value: string; good?: boolean }) {

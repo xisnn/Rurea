@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const rootUrl = new URL('../', import.meta.url);
 const readSrc = (rel) => fs.readFileSync(new URL(rel, rootUrl), 'utf8');
@@ -353,8 +354,8 @@ test('R8 Kotlin, Native Bridge, RN integration and Rurea isolation invariants ho
   const compactor = readSrc('android/agent-core/src/main/kotlin/com/dshpocket/agent/core/ContextCompactor.kt');
   const attachmentStore = readSrc('android/app/src/main/java/com/dshpocket/agent/AgentAttachmentStore.kt');
   const threadStore = readSrc('android/app/src/main/java/com/dshpocket/agent/AgentThreadStore.kt');
-  const runtime = readSrc('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
-  const module = readSrc('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const runtime = kotlinClass('AgentRuntime');
+  const module = kotlinClass('AgentModule');
   const phoneTools = readSrc('android/app/src/main/java/com/dshpocket/agent/PhoneTools.kt');
   const bgDisplay = readSrc('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt');
   const a11yXml = readSrc('android/app/src/main/res/xml/outpost_accessibility_service.xml');
@@ -396,7 +397,7 @@ test('R8 Kotlin, Native Bridge, RN integration and Rurea isolation invariants ho
   assert.match(phoneTools, /class PhoneScreenshotTool[\s\S]*override val risk = ToolRisk\.READ/);
   assert.match(bgDisplay, /fun captureScreenshotJpeg/);
   assert.match(a11yXml, /android:canTakeScreenshot="true"/);
-  assert.match(overlayKt, /"phone_screenshot" ->/);
+  assert.match(overlayKt, /ToolTitles\.of\(rawToolName\)/);
 
   assert.equal(AGENT_TOOL_META.phone_screenshot.title, '截取当前屏幕');
   assert.equal(describeAgentTool('phone_screenshot').title, '截取当前屏幕');

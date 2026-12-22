@@ -10,6 +10,7 @@ import com.dshpocket.agent.core.AssistedVendorSetup.MAX_SCROLL_DEVELOPER
 import com.dshpocket.agent.core.AssistedVendorSetup.MAX_SCROLL_OTHER
 import com.dshpocket.agent.core.AssistedVendorSetup.STABLE_MS
 import com.dshpocket.agent.core.AssistedVendorSetup.TOTAL_TIMEOUT_MS
+import com.dshpocket.agent.core.AssistedVendorSetup.USER_CONFIRM_MS
 import com.dshpocket.agent.core.AssistedVendorSetup.WINDOW_POLL_MS
 import com.dshpocket.agent.core.AssistedVendorSetup.findByLabels
 import com.dshpocket.agent.core.AssistedVendorSetup.findClickableAncestor
@@ -33,17 +34,30 @@ import com.dshpocket.agent.core.AssistedVendorSetup.unambiguous
  * 流程（用户点一次「自动打开」）：
  *   开发者选项没开 → 打开入口页 → 代点（版本号连点 / 总开关）
  *   需要配对 → USB 调试没开 → 打开高亮页 → 代点开关
- *   仍需配对 → 打开无线调试高亮页 → 开始配对 → 代点「使用配对码配对设备」
+ *   仍需配对 → 开始配对 → 进无线调试页 → 代点「使用配对码配对设备」
  *
+ * 系统确认框 / 锁屏密码：只提示，等用户自己处理完再接着走。
  * 失败处理：一旦失败且还停在系统设置里，就把 Rurea 叫回前台；这次引导剩下的**全走手动**。
+ * 唯一的例外是用户还没处理确认框：那时拉回前台会盖住它。
  */
-class AssistedSetupRunner(private val host: AssistedSetupHost) {
+class AssistedSetupRunner(
+    private val host: AssistedSetupHost,
+    private val wirelessLabels: List<String> = WIRELESS_LABELS,
+    private val pairingLabels: List<String> = PAIRING_LABELS,
+) {
 
     private var sawSettings = false
+    private var deadline = 0L
+    private var lastTarget: SettingsIntentPlan.SettingsTarget? = null
+
+    /** 已经点进「无线调试」详情页：这时再点同名的行，点到的会是总开关。 */
+    private var insideWirelessPage = false
 
     fun run(plan: AssistedPlan, route: DeveloperOptionsRoute?): AssistedOutcome {
-        val deadline = host.nowMs() + TOTAL_TIMEOUT_MS
+        deadline = host.nowMs() + TOTAL_TIMEOUT_MS
         sawSettings = false
+        lastTarget = null
+        insideWirelessPage = false
         host.overlay(OverlayHint.WORKING)
         var outcome: AssistedOutcome = AssistedOutcome.Done
         try {
@@ -51,7 +65,7 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                 outcome = if (route == null) {
                     AssistedOutcome.NeedsManual
                 } else {
-                    enableDeveloperOptions(route, deadline)
+                    enableDeveloperOptions(route)
                 }
             }
             if (outcome == AssistedOutcome.Done && plan.needUsbDebugging) {
@@ -60,7 +74,6 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                     USB_DEBUG_LABELS,
                     WirelessLayout.STANDARD,
                     MAX_SCROLL_DEVELOPER,
-                    deadline,
                 ) { host.usbDebuggingEnabled() }
             }
             if (outcome == AssistedOutcome.Done && plan.needWirelessDebugging) {
@@ -70,15 +83,14 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                 } else {
                     switchOn(
                         SettingsIntentPlan.SettingsTarget.WIRELESS_DEBUGGING,
-                        WIRELESS_LABELS,
+                        wirelessLabels,
                         route.wirelessLayout,
                         MAX_SCROLL_DEVELOPER,
-                        deadline,
                     ) { host.wirelessDebuggingEnabled() }
                 }
             }
             if (outcome == AssistedOutcome.Done && plan.needPairingCode) {
-                outcome = openPairingCode(deadline)
+                outcome = openPairingCode()
             }
         } finally {
             host.overlay(OverlayHint.NONE)
@@ -86,62 +98,56 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
         return finish(outcome)
     }
 
-    /** 代点失败且还停在系统设置里：把 Rurea 叫回前台。 */
+    /**
+     * 代点失败且还停在系统设置里：把 Rurea 叫回前台。
+     * 确认框还在等用户、或用户自己切到了别的应用时不动，不抢屏幕。
+     */
     private fun finish(outcome: AssistedOutcome): AssistedOutcome {
-        if (outcome != AssistedOutcome.Done && sawSettings) host.bringOwnAppToFront()
+        val leaveScreenAlone = outcome == AssistedOutcome.Done ||
+            outcome == AssistedOutcome.Failed(AssistedFailure.BLOCKED) ||
+            outcome == AssistedOutcome.Failed(AssistedFailure.OTHER_APP)
+        if (!leaveScreenAlone && sawSettings) host.bringOwnAppToFront()
         return outcome
+    }
+
+    private fun open(target: SettingsIntentPlan.SettingsTarget): Boolean {
+        val opened = host.launch(target)
+        if (opened) {
+            lastTarget = target
+            insideWirelessPage = false
+        }
+        return opened
     }
 
     // ── 步骤一：开发者选项 ─────────────────────────────────────
 
-    private fun enableDeveloperOptions(route: DeveloperOptionsRoute, deadline: Long): AssistedOutcome {
+    private fun enableDeveloperOptions(route: DeveloperOptionsRoute): AssistedOutcome {
         return when (route.start) {
             RouteStart.ABOUT_PHONE -> {
-                if (!host.launch(SettingsIntentPlan.SettingsTarget.ABOUT_PHONE)) {
-                    return AssistedOutcome.NeedsManual
-                }
+                if (!open(SettingsIntentPlan.SettingsTarget.ABOUT_PHONE)) return AssistedOutcome.NeedsManual
                 val intermediate = route.intermediateLabel
                 if (intermediate != null) {
-                    val opened = act(deadline, listOf(intermediate), MAX_SCROLL_DEVELOPER, false, null, 0L) { true }
+                    val opened = act(listOf(intermediate), MAX_SCROLL_DEVELOPER, false, null, 0L)
                     if (opened != AssistedOutcome.Done) return opened
                 }
                 var taps = 0
                 while (taps < route.maxTaps && host.nowMs() < deadline) {
                     if (host.developerOptionsEnabled()) return AssistedOutcome.Done
-                    val tapped = act(deadline, route.targetLabels, MAX_SCROLL_DEVELOPER, false, null, 0L) { true }
+                    val tapped = act(route.targetLabels, MAX_SCROLL_DEVELOPER, false, null, 0L)
                     if (tapped != AssistedOutcome.Done) return tapped
                     taps += 1
                 }
-                if (host.developerOptionsEnabled()) {
-                    AssistedOutcome.Done
-                } else {
-                    AssistedOutcome.Failed(AssistedFailure.REFUSED)
-                }
+                // 最后一下之后系统可能要锁屏密码：由用户输入，等他输完再看结果。
+                awaitResult(route.targetLabels) { host.developerOptionsEnabled() }
             }
 
             // OriginOS：不连点版本号，直接开开发者选项总开关。
-            RouteStart.DEVELOPER_OPTIONS -> {
-                if (!host.launch(SettingsIntentPlan.SettingsTarget.DEVELOPER_OPTIONS)) {
-                    return AssistedOutcome.NeedsManual
-                }
-                val clicked = act(
-                    deadline,
-                    route.targetLabels,
-                    MAX_SCROLL_DEVELOPER,
-                    true,
-                    WirelessLayout.DEVELOPER_OPTIONS_SWITCH,
-                    STABLE_MS,
-                ) { true }
-                if (clicked != AssistedOutcome.Done) return clicked
-                host.sleepMs(AFTER_CLICK_MS)
-                if (host.developerOptionsEnabled()) return AssistedOutcome.Done
-                host.sleepMs(STABLE_MS)
-                if (host.developerOptionsEnabled()) {
-                    AssistedOutcome.Done
-                } else {
-                    AssistedOutcome.Failed(AssistedFailure.TURNED_BACK)
-                }
-            }
+            RouteStart.DEVELOPER_OPTIONS -> switchOn(
+                SettingsIntentPlan.SettingsTarget.DEVELOPER_OPTIONS,
+                route.targetLabels,
+                WirelessLayout.DEVELOPER_OPTIONS_SWITCH,
+                MAX_SCROLL_DEVELOPER,
+            ) { host.developerOptionsEnabled() }
         }
     }
 
@@ -152,21 +158,25 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
         labels: List<String>,
         layout: WirelessLayout,
         maxScrolls: Int,
-        deadline: Long,
         verify: () -> Boolean,
     ): AssistedOutcome {
-        if (!host.launch(target)) return AssistedOutcome.NeedsManual
-        val clicked = act(deadline, labels, maxScrolls, true, layout, STABLE_MS) { true }
+        if (!open(target)) return AssistedOutcome.NeedsManual
+        val clicked = act(labels, maxScrolls, true, layout, STABLE_MS)
         if (clicked != AssistedOutcome.Done) return clicked
+        return awaitResult(labels, verify)
+    }
+
+    /** 点完之后看结果：系统弹了确认框就等用户处理，否则区分「没点动」和「被系统拨回去」。 */
+    private fun awaitResult(labels: List<String>, verify: () -> Boolean): AssistedOutcome {
         host.sleepMs(AFTER_CLICK_MS)
         if (verify()) return AssistedOutcome.Done
-        // 再等一个稳定期：区分「没点动」和「被系统拨回去」。
         host.sleepMs(STABLE_MS)
         if (verify()) return AssistedOutcome.Done
-        if (systemWindowOnTop(topWindow(host.snapshot().windows), host.settingsPackage())) {
-            // 点是点到了，但系统弹出确认框在等用户（AOSP 的「允许 USB 调试吗」就是这种）：不是「没点动」。
-            host.overlay(OverlayHint.CONFIRM)
-            return AssistedOutcome.Failed(AssistedFailure.BLOCKED)
+        if (needsUser(topWindow(host.snapshot().windows))) {
+            if (!waitForUser()) return AssistedOutcome.Failed(AssistedFailure.BLOCKED)
+            // 用户刚点完，系统把开关写回去要一点时间。
+            host.sleepMs(STABLE_MS)
+            return if (verify()) AssistedOutcome.Done else AssistedOutcome.Failed(AssistedFailure.TURNED_BACK)
         }
         return if (offSwitchStillVisible(labels)) {
             AssistedOutcome.Failed(AssistedFailure.TURNED_BACK)
@@ -185,9 +195,21 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
 
     // ── 步骤四：打开配对码入口 ─────────────────────────────────
 
-    private fun openPairingCode(deadline: Long): AssistedOutcome {
+    private fun openPairingCode(): AssistedOutcome {
         if (!host.beginPairing()) return AssistedOutcome.NeedsManual
-        return act(deadline, PAIRING_LABELS, MAX_SCROLL_OTHER, false, null, STABLE_MS) { true }
+        val wireless = SettingsIntentPlan.SettingsTarget.WIRELESS_DEBUGGING
+        if (lastTarget != wireless && !open(wireless)) return AssistedOutcome.NeedsManual
+        if (!insideWirelessPage) {
+            val step = nextProbe()
+            if (step is Step.Stop) return step.outcome
+            // 配对入口在详情页里；系统直接停在开发者选项时，先点进「无线调试」这一行。
+            if (findByLabels((step as Step.Ready).probe.root, pairingLabels).isEmpty()) {
+                val opened = act(wirelessLabels, MAX_SCROLL_DEVELOPER, false, null, STABLE_MS)
+                if (opened != AssistedOutcome.Done) return opened
+                insideWirelessPage = true
+            }
+        }
+        return act(pairingLabels, MAX_SCROLL_OTHER, false, null, STABLE_MS)
     }
 
     // ── 通用：等到设置页 → 找目标 → 稳定 → 重校验 → 点 ─────────
@@ -203,8 +225,30 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
         data class Stop(val outcome: AssistedOutcome) : Step
     }
 
+    /** 系统确认框 / 模态框 / 密码框正占着屏幕：只有用户能处理。 */
+    private fun needsUser(window: UiWindow?): Boolean {
+        val settingsPackage = host.settingsPackage()
+        if (systemWindowOnTop(window, settingsPackage)) return true
+        val root = window?.root ?: return false
+        return isSettingsWindow(window, settingsPackage) && pageBlocked(root)
+    }
+
+    /** 不代点系统安全确认弹窗 / 密码框：只提示用户，等他处理完；一直没处理返回 false。 */
+    private fun waitForUser(): Boolean {
+        host.overlay(OverlayHint.CONFIRM)
+        val started = host.nowMs()
+        while (host.nowMs() - started < USER_CONFIRM_MS) {
+            host.sleepMs(WINDOW_POLL_MS)
+            if (needsUser(topWindow(host.snapshot().windows))) continue
+            deadline += host.nowMs() - started
+            host.overlay(OverlayHint.WORKING)
+            return true
+        }
+        return false
+    }
+
     /** 铁律 1–4：等到「最上层的活动窗口就是系统设置，且页面没被模态框 / 系统确认框占住」。 */
-    private fun nextProbe(deadline: Long): Step {
+    private fun nextProbe(): Step {
         val settingsPackage = host.settingsPackage()
         while (true) {
             if (host.nowMs() >= deadline) {
@@ -215,26 +259,17 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                 return Step.Stop(AssistedOutcome.Failed(AssistedFailure.OTHER_APP))
             }
             val window = topWindow(snapshot.windows)
-            if (systemWindowOnTop(window, settingsPackage)) {
-                // 系统进程弹的确认框（「允许 USB 调试吗」）压在设置上面：不代点，也不干等超时。
-                host.overlay(OverlayHint.CONFIRM)
-                return Step.Stop(AssistedOutcome.Failed(AssistedFailure.BLOCKED))
+            if (needsUser(window)) {
+                if (!waitForUser()) return Step.Stop(AssistedOutcome.Failed(AssistedFailure.BLOCKED))
+                continue
             }
-            if (window == null || !isSettingsWindow(window, settingsPackage)) {
+            // 页面切换时窗口可能暂时没有内容：继续等，不当成被挡住。
+            val root = window?.root
+            if (window == null || root == null || !isSettingsWindow(window, settingsPackage)) {
                 host.sleepMs(WINDOW_POLL_MS)
                 continue
             }
             sawSettings = true
-            val root = window.root
-            if (pageBlocked(root)) {
-                // 不代点系统安全确认弹窗 / 密码框：只提示用户。
-                host.overlay(OverlayHint.CONFIRM)
-                return Step.Stop(AssistedOutcome.Failed(AssistedFailure.BLOCKED))
-            }
-            if (root == null) {
-                host.sleepMs(WINDOW_POLL_MS)
-                continue
-            }
             return Step.Ready(Probe(window, root, parentMap(root)))
         }
     }
@@ -244,22 +279,20 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
      * @param layout 无线调试布局；DETAILS_SWITCH 时找不到开关会先点进详情页
      */
     private fun act(
-        deadline: Long,
         labels: List<String>,
         maxScrolls: Int,
         wantSwitch: Boolean,
         layout: WirelessLayout?,
         stableMs: Long,
-        afterClick: () -> Boolean,
     ): AssistedOutcome {
         var scrolls = 0
         var idle = 0
-        var lastIds: Set<Long>? = null
+        var lastPage: List<Pair<Long, String?>>? = null
         var stableId: Long? = null
         var stableSince = 0L
         var detailsEntered = 0
         while (true) {
-            val step = nextProbe(deadline)
+            val step = nextProbe()
             if (step is Step.Stop) return step.outcome
             val probe = (step as Step.Ready).probe
 
@@ -283,14 +316,16 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                     val row = unambiguous(rowCandidates)
                     if (row != null && clickSafely(row, probe)) {
                         detailsEntered += 1
+                        insideWirelessPage = true
                         host.sleepMs(AFTER_CLICK_MS)
                         continue
                     }
                 }
                 // 铁律 11：翻页上限 + 空转 4 次就放弃。
                 if (scrolls >= maxScrolls) return AssistedOutcome.Failed(AssistedFailure.NOT_FOUND)
-                val ids = flatten(probe.root).map { it.id }.toSet()
-                if (lastIds != null && ids == lastIds) {
+                // 列表滚动会复用同一批节点（id 不变），所以连文字一起比。
+                val page = flatten(probe.root).map { it.id to it.text }
+                if (page == lastPage) {
                     idle += 1
                     if (idle >= IDLE_SCROLLS_BEFORE_GIVE_UP) {
                         return AssistedOutcome.Failed(AssistedFailure.NOT_FOUND)
@@ -298,7 +333,7 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                 } else {
                     idle = 0
                 }
-                lastIds = ids
+                lastPage = page
                 if (!host.scrollForward(probe.root)) {
                     return AssistedOutcome.Failed(AssistedFailure.NOT_FOUND)
                 }
@@ -326,7 +361,7 @@ class AssistedSetupRunner(private val host: AssistedSetupHost) {
                 continue
             }
             host.sleepMs(AFTER_CLICK_MS)
-            return if (afterClick()) AssistedOutcome.Done else AssistedOutcome.Failed(AssistedFailure.REFUSED)
+            return AssistedOutcome.Done
         }
     }
 

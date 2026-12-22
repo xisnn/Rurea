@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -143,7 +144,7 @@ test('Controller, RN bridge, TypeScript types, and UI isolate useApp() while pre
   assert.match(controller, /BackendMode\.SHIZUKU/);
   assert.match(controller, /if \(!retain && repairBinder != null\).*\.destroy\(\)/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const agentTs = read('src/core/agent.ts');
   for (const fn of [
     'backgroundStartDiscovery',
@@ -178,11 +179,16 @@ test('R6 gates 5555 promotion and connection on the preference while still repor
   const store = read(`${native}BackgroundModeStore.kt`);
   const controller = read(`${native}BackgroundDisplayController.kt`);
   const adb = read(`${native}adb/AdbClient.kt`);
-  assert.match(store, /prefs\.getBoolean\(KEY_TCP_KEEPALIVE_ENABLED, true\)/);
+  // Off by default; the saved value (or its absence) goes through the unit-tested policy.
+  assert.match(store, /fun tcpKeepaliveEnabled\(\): Boolean = TcpKeepalivePolicy\.enabled\(\s*if \(prefs\.contains\(KEY_TCP_KEEPALIVE_ENABLED\)\) prefs\.getBoolean\(KEY_TCP_KEEPALIVE_ENABLED, false\) else null,/);
+  assert.doesNotMatch(store, /KEY_TCP_KEEPALIVE_ENABLED, true\)/);
+  // The migration relies on the switch being the only writer of the key.
+  assert.equal(store.match(/putBoolean\(KEY_TCP_KEEPALIVE_ENABLED/g).length, 1);
+  assert.match(read(`${native}BackgroundDisplayUserService.kt`), /var tcpKeepaliveAllowed = false/);
   assert.match(store, /fun setTcpKeepaliveEnabled[\s\S]*synchronized\(tcpKeepaliveLock\)[\s\S]*putBoolean\(KEY_TCP_KEEPALIVE_ENABLED, value\)/);
   assert.match(store, /fun sendIfTcpKeepaliveEnabled[^\n]+synchronized\(tcpKeepaliveLock\)[\s\S]*if \(!tcpKeepaliveEnabled\(\)\) return@synchronized false\s+send\(\)/);
   assert.match(controller, /if \(modeStore\.tcpKeepaliveEnabled\(\) && endpoint\.port != 5555 && !probeTcpKeepalive\(\)\) \{[\s\S]*client\.enableTcpip\(5555, 4_000, modeStore::sendIfTcpKeepaliveEnabled\)/);
-  assert.match(adb, /val sent = sendIfEnabled \{\s*writePacket\([\s\S]*tcpip:\$tcpPort[\s\S]*if \(!sent\) return false/);
+  assert.match(adb, /val sent = sendIfAllowed \{\s*writePacket\([\s\S]*\$service\\u0000[\s\S]*if \(!sent\) return false/);
   assert.match(controller, /eligibleEndpoint\(mdnsStatus\.connect\) \?: eligibleEndpoint\(cachedFallbackEndpoint\)/);
   assert.match(controller, /client\.connect\(8_000, requireTls = !modeStore\.tcpKeepaliveEnabled\(\)\)/);
   assert.match(adb, /check\(!requireTls \|\| tlsActive\)/);
@@ -191,59 +197,220 @@ test('R6 gates 5555 promotion and connection on the preference while still repor
   assert.match(controller, /\.put\("tcpKeepaliveEnabled", keepaliveEnabled\)/);
 });
 
-test('R6 switch shows saved preference separately from an already-listening port', async () => {
+test('R6 switching keepalive off closes 5555 only from the launch thread and never under a live daemon', () => {
+  const native = 'android/app/src/main/java/com/dshpocket/agent/background/';
+  const store = read(`${native}BackgroundModeStore.kt`);
+  const controller = read(`${native}BackgroundDisplayController.kt`);
+  const adb = read(`${native}adb/AdbClient.kt`);
+  assert.match(controller, /val closed = if \(enabled\) null else closeTcpKeepalivePort\(\)/);
+  const close = controller.slice(controller.indexOf('private fun closeTcpKeepalivePort()'), controller.indexOf('fun startDiscovery()'));
+  assert.match(close, /daemonExecutor\.submit/);
+  assert.match(close, /daemonInUse = \{\s*synchronized\(lock\) \{ service != null \} \|\|\s*BackgroundDisplayBinderProvider\.awaitRetainedBinder\(react\) != null/);
+  assert.match(close, /offerPublicKey = false/);
+  assert.match(close, /disableTcpip\(2_000, modeStore::sendIfTcpKeepaliveDisabled\)/);
+  assert.match(adb, /requestAdbdRestart\("usb:", timeoutMs, sendIfDisabled\)/);
+  assert.match(store, /fun sendIfTcpKeepaliveDisabled[^\n]+synchronized\(tcpKeepaliveLock\)[\s\S]*if \(tcpKeepaliveEnabled\(\)\) return@synchronized false\s+send\(\)/);
+});
+
+function keepaliveScreen(initial, onSave) {
   const calls = [];
-  const background = {
+  const dialogs = [];
+  let current = {
     supported: true, installed: false, shizukuRunning: false, permissionGranted: false,
     connected: false, displayId: -1, frameAvailable: false, state: 'idle', error: null,
-    wifiConnected: false, tcpKeepaliveActive: true, builtinPaired: true,
+    wifiConnected: false, tcpKeepaliveActive: false, builtinPaired: true, ...initial,
   };
   const agentClient = {
     getBackgroundAutoStart: async () => ({ enabled: false }),
     backgroundStartDiscovery: async () => undefined,
-    backgroundStatus: async () => background,
-    backgroundStart: async () => ({ ...background, tcpKeepaliveEnabled: true }),
+    backgroundStatus: async () => current,
     async setBackgroundTcpKeepalive(enabled) {
       calls.push(enabled);
-      return { ...background, tcpKeepaliveEnabled: enabled };
+      const { close = null, ...changes } = onSave?.(enabled) ?? {};
+      current = { ...current, tcpKeepaliveEnabled: enabled, ...changes };
+      return { ...current, tcpKeepaliveClose: close };
     },
   };
   const h = componentHarness('screens/BackgroundDisplayScreen.tsx', 'BackgroundDisplayScreen', {}, {
     '../components/Header': { Header: 'Header' },
     '../components/MotionPressable': { MotionPressable: 'Pressable' },
     '../components/ui': { SectionLabel: 'SectionLabel' },
+    '../components/RureaDialog': { useDialog: () => (...args) => dialogs.push(args) },
     '../core/agent': { agentClient },
     '../core/agentCapabilities': {},
     '../core/agentRecovery': agentRecovery,
   });
-  const keepaliveSwitch = () => h.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '离开 Wi-Fi 后继续使用副屏');
-  assert.equal(keepaliveSwitch().props.disabled, true);
-  h.effects[0]();
-  const cleanup = h.effects[1]();
-  await new Promise((resolve) => setImmediate(resolve));
-  cleanup();
-  h.render();
-  const start = h.button('唤醒后台虚拟屏');
-  assert.ok(start);
-  start.props.onPress();
-  await new Promise((resolve) => setImmediate(resolve));
-  h.render();
-  assert.equal(keepaliveSwitch().props.disabled, false);
-  assert.equal(keepaliveSwitch().props.value, true);
-  assert.match(h.text(), /移动数据可用/);
-  assert.match(h.text(), /公共网络.*其他设备可能发现此连接/);
+  const settle = async () => { await new Promise((resolve) => setImmediate(resolve)); h.render(); };
+  return {
+    h, calls, dialogs, settle,
+    update: (changes) => { current = { ...current, ...changes }; },
+    toggle: () => h.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '离开 Wi-Fi 后继续使用副屏'),
+    async load() { const cleanup = h.effects[1](); await settle(); cleanup(); },
+  };
+}
 
-  await keepaliveSwitch().props.onValueChange(false);
-  h.render();
-  assert.equal(keepaliveSwitch().props.value, false);
-  assert.match(h.text(), /已停止自动开启。已有连接会在重启手机或关闭无线调试后彻底关闭/);
-  assert.doesNotMatch(h.text(), /移动数据可用/);
+test('R6 keepalive switch reads as off until the native side reports an opt-in', async () => {
+  const s = keepaliveScreen({ tcpKeepaliveActive: true });
+  assert.equal(s.toggle().props.disabled, true);
+  assert.equal(s.toggle().props.value, false);
+  await s.load();
+  assert.equal(s.toggle().props.disabled, false);
+  assert.equal(s.toggle().props.value, false);
+  assert.doesNotMatch(s.h.text(), /移动数据可用/);
+});
 
-  await keepaliveSwitch().props.onValueChange(true);
-  h.render();
-  assert.equal(keepaliveSwitch().props.value, true);
-  assert.doesNotMatch(h.text(), /已停止自动开启/);
-  assert.deepEqual(calls, [false, true]);
+test('R6 the display page says when the keepalive switch is what stops the accessibility reconnect', async () => {
+  const open = keepaliveScreen({ accessibilityRepairStatus: 'KEEPALIVE_OFF', tcpKeepaliveActive: true });
+  await open.load();
+  assert.match(open.h.text(), /无障碍没能自动重连。打开下面的「离开 Wi-Fi 后继续使用」就能重连/);
+  const closed = keepaliveScreen({ accessibilityRepairStatus: 'KEEPALIVE_OFF' });
+  await closed.load();
+  assert.match(closed.h.text(), /再连一次 Wi-Fi 并启动副屏/);
+  const other = keepaliveScreen({ accessibilityRepairStatus: 'SHELL_NOT_STARTED' });
+  await other.load();
+  assert.doesNotMatch(other.h.text(), /没能自动重连/);
+});
+
+function reconnectNotice(block, { save, stored = null } = {}) {
+  const calls = [];
+  const dialogs = [];
+  const storage = new Map(stored === null ? [] : [['rurea.accessibilityReconnectNotice.hidden', stored]]);
+  const h = componentHarness('components/AccessibilityReconnectNotice.tsx', 'AccessibilityReconnectNotice', { block, styles: {} }, {
+    './MotionPressable': { MotionPressable: 'Pressable' },
+    './RureaDialog': { useDialog: () => (...args) => dialogs.push(args) },
+    '../core/agent': { agentClient: { async setBackgroundTcpKeepalive(enabled) { calls.push(enabled); await save?.(); } } },
+    '../core/agentStore': { async refreshPhoneCapabilities() { calls.push('refresh'); } },
+    '@react-native-async-storage/async-storage': { __esModule: true, default: {
+      getItem: async (key) => storage.get(key) ?? null,
+      setItem: async (key, value) => { storage.set(key, value); },
+    } },
+  });
+  const settle = async () => { await new Promise((resolve) => setImmediate(resolve)); h.render(); };
+  return { h, calls, dialogs, storage, settle, async load() { h.effects[0](); await settle(); } };
+}
+
+test('R6 a reconnect blocked by the switch is announced, and enabling it still needs the exposure notice', async () => {
+  const s = reconnectNotice('switch_off');
+  assert.equal(s.h.text(), '', 'nothing flashes before the saved choice is known');
+  await s.load();
+  assert.match(s.h.text(), /无障碍没能自动重连/);
+
+  s.h.button('开启离开 Wi-Fi 后继续使用').props.onPress();
+  assert.deepEqual(s.calls, [], 'the port is not opened before the user confirms');
+  const [, message, buttons] = s.dialogs[0];
+  assert.match(message, /同一网络的其他设备可能发现/);
+  buttons.find((button) => button.text === '开启').onPress();
+  await s.settle();
+  assert.deepEqual(s.calls, [true, 'refresh']);
+});
+
+test('R6 the reconnect notice explains the Wi-Fi step, reports failures and can be turned off for good', async () => {
+  const s = reconnectNotice('switch_off_needs_wifi', { save: async () => { throw new Error('boom'); } });
+  await s.load();
+  assert.match(s.h.text(), /再连一次 Wi-Fi/);
+  s.h.button('开启离开 Wi-Fi 后继续使用').props.onPress();
+  assert.match(s.dialogs[0][1], /端口现在是关闭的/);
+  s.dialogs[0][2].find((button) => button.text === '开启').onPress();
+  await s.settle();
+  assert.deepEqual(s.dialogs[1].slice(0, 2), ['没能开启', 'boom']);
+
+  s.h.button('不再提示无障碍自动重连').props.onPress();
+  await s.settle();
+  assert.equal(s.h.text(), '');
+  const later = reconnectNotice('switch_off', { stored: s.storage.get('rurea.accessibilityReconnectNotice.hidden') });
+  await later.load();
+  assert.equal(later.h.text(), '');
+
+  const fine = reconnectNotice(null);
+  await fine.load();
+  assert.equal(fine.h.text(), '');
+});
+
+test('R6 native code reports the blocked reconnect to the chat and retries once the switch is on', () => {
+  const kotlin = (file) => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${file}`, import.meta.url), 'utf8');
+  const controller = kotlin('background/BackgroundDisplayController.kt');
+  assert.match(controller, /updateReconnectBlock\(block\)/);
+  assert.match(controller, /reconnectBlock = next\s+PhoneBridge\.notifyCapabilitiesChanged/);
+  assert.match(controller, /if \(enabled\) \{[^}]*lastRepairReconnectFailureMs = 0L\s+requestAccessibilityRepair\(\)/);
+  assert.match(kotlinClass('AgentModule'), /"accessibilityReconnectBlock",\s*BackgroundDisplayController\.accessibilityReconnectBlock\(\)/);
+  const activity = kotlin('../MainActivity.kt');
+  assert.match(activity, /isKeyguardLocked == true\) \{\s+window\.decorView\.postDelayed\(\{ if \(AppForegroundTracker\.isForeground\) reconnectAccessibility\(\)/);
+  const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /accessibilityReconnectBlock=\{phone\?\.accessibilityReconnectBlock\}/);
+});
+
+test('R6 turning keepalive on needs a confirmation that names the exposure', async () => {
+  const s = keepaliveScreen({}, (enabled) => ({ tcpKeepaliveActive: enabled }));
+  await s.load();
+
+  s.toggle().props.onValueChange(true);
+  await s.settle();
+  assert.deepEqual(s.calls, []);
+  assert.equal(s.toggle().props.value, false);
+  assert.equal(s.dialogs.length, 1);
+  const [title, message, buttons] = s.dialogs[0];
+  assert.match(title, /离开 Wi-Fi 后继续使用/);
+  assert.match(message, /同一网络的其他设备可能发现/);
+  assert.match(message, /未授权的设备仍需.*ADB 授权/);
+  assert.match(message, /重启手机后失效/);
+
+  const cancel = buttons.find((button) => button.style === 'cancel');
+  cancel.onPress?.();
+  await s.settle();
+  assert.deepEqual(s.calls, []);
+  assert.equal(s.toggle().props.value, false);
+
+  buttons.find((button) => button.text === '开启').onPress();
+  await s.settle();
+  assert.deepEqual(s.calls, [true]);
+  assert.equal(s.toggle().props.value, true);
+  assert.match(s.h.text(), /移动数据可用/);
+});
+
+test('R6 turning keepalive on mid-session says it applies from the next Wi-Fi start', async () => {
+  const s = keepaliveScreen({ connected: true, displayId: 7, tcpKeepaliveEnabled: true });
+  await s.load();
+  assert.match(s.h.text(), /下次在 Wi-Fi 下启动副屏时生效/);
+});
+
+test('R6 turning keepalive off is immediate and reports a port that really closed', async () => {
+  const s = keepaliveScreen({ tcpKeepaliveEnabled: true, tcpKeepaliveActive: true },
+    () => ({ tcpKeepaliveActive: false, close: 'CLOSED' }));
+  await s.load();
+  await s.toggle().props.onValueChange(false);
+  s.h.render();
+  assert.deepEqual(s.calls, [false]);
+  assert.equal(s.dialogs.length, 0);
+  assert.equal(s.toggle().props.value, false);
+  assert.doesNotMatch(s.h.text(), /5555 端口仍开着|没能关闭/);
+});
+
+test('R6 keeps the open-port notice while the display is in use, then offers to close it', async () => {
+  const busy = keepaliveScreen({ tcpKeepaliveEnabled: true, tcpKeepaliveActive: true, connected: true, displayId: 7 },
+    () => ({ close: 'IN_USE' }));
+  await busy.load();
+  await busy.toggle().props.onValueChange(false);
+  busy.h.render();
+  assert.match(busy.h.text(), /5555 端口仍开着。停止副屏后可以关闭，重启手机也会关闭/);
+  assert.equal(busy.h.button('关闭 5555 端口'), undefined);
+  busy.update({ connected: false, displayId: -1 });
+  await busy.load();
+  assert.match(busy.h.text(), /5555 端口仍开着，同一网络的其他设备可能发现它。可以现在关闭/);
+  assert.ok(busy.h.button('关闭 5555 端口'));
+
+  // Upgraded install: never opted in, but the old default left the port open until reboot.
+  let outcome = { close: 'FAILED' };
+  const idle = keepaliveScreen({ tcpKeepaliveEnabled: false, tcpKeepaliveActive: true }, () => outcome);
+  await idle.load();
+  assert.match(idle.h.text(), /5555 端口仍开着，同一网络的其他设备可能发现它/);
+  idle.h.button('关闭 5555 端口').props.onPress();
+  await idle.settle();
+  assert.match(idle.h.text(), /没能关闭 5555 端口，重启手机后会关闭/);
+  outcome = { close: 'CLOSED', tcpKeepaliveActive: false };
+  idle.h.button('关闭 5555 端口').props.onPress();
+  await idle.settle();
+  assert.deepEqual(idle.calls, [false, false]);
+  assert.doesNotMatch(idle.h.text(), /5555 端口仍开着|没能关闭/);
 });
 
 test('background poll retains a manual pairing failure until built-in pairing recovers', async () => {
@@ -615,7 +782,7 @@ test('AgentFloatingPip switches between compact, expanded, and hidden modes and 
 });
 
 test('On-demand lazy background display activation is wired in AgentRuntime and AgentButlerScreen', () => {
-  const runtimeKt = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtimeKt = kotlinClass('AgentRuntime');
   assert.match(runtimeKt, /ON_DEMAND_DISPLAY_TOOLS/);
   assert.match(runtimeKt, /BackgroundDisplayController\.get\(app\)\s*\.startAndWait\(/);
   assert.match(runtimeKt, /BACKGROUND_DISPLAY_LOST/);
@@ -640,7 +807,7 @@ test('On-demand lazy background display activation is wired in AgentRuntime and 
   assert.match(overlayKt, /removeViewImmediate\(/);
   assert.match(overlayKt, /RureaOverlayNoAnimation/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   assert.match(moduleKt, /fun setOverlayTheme\(/);
 
   const rureaApp = read('src/rurea/RureaApp.tsx');
@@ -665,7 +832,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
     'android/app/src/main/java/com/dshpocket/agent/background/adb/AdbClient.kt',
   );
   assert.match(adbClient, /fun enableTcpip\(/);
-  assert.match(adbClient, /tcpip:\$tcpPort\\u0000/);
+  assert.match(adbClient, /requestAdbdRestart\("tcpip:\$tcpPort", timeoutMs, sendIfEnabled\)/);
 
   const controller = read(
     'android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt',
@@ -683,7 +850,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
   assert.match(controller, /fun stopPairingGuide\(\)/);
   assert.match(controller, /fun submitNotificationPairCode\(/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const agentTs = read('src/core/agent.ts');
   for (const fn of [
     'backgroundStartPairingGuide',
@@ -714,6 +881,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
       state: 'wireless_setup_required',
       error: null,
       wifiConnected: false,
+      tcpKeepaliveEnabled: true,
       tcpKeepaliveActive: false,
     },
   });
@@ -736,12 +904,24 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
       state: 'wireless_connect_required',
       error: null,
       wifiConnected: false,
+      tcpKeepaliveEnabled: true,
       tcpKeepaliveActive: false,
     },
   });
   assert.equal(wifiOffConnect.title, '需要开启无线调试开关');
   assert.match(wifiOffConnect.hint, /无线调试.*移动数据/);
   assert.ok(wifiOffConnect.actions.some((a) => a.id === 'disable_auto_start'));
+
+  // Without an opt-in the hints must not promise that mobile data will keep working.
+  for (const state of ['wireless_setup_required', 'wireless_connect_required']) {
+    const optedOut = classifyAgentFailure({
+      raw: 'BACKGROUND_NOT_READY',
+      source: 'action',
+      background: { supported: true, connected: false, displayId: -1, state, error: null, wifiConnected: false },
+    });
+    assert.match(optedOut.hint, /Wi-Fi/);
+    assert.doesNotMatch(optedOut.hint, /5G|移动数据/);
+  }
 });
 
 test('R27.26 background display boots to safe Home instead of Contacts without touching main display', () => {
@@ -753,19 +933,26 @@ test('R27.26 background display boots to safe Home instead of Contacts without t
 
   assert.doesNotMatch(controller, /launchInternal\(remote,\s*id,\s*"com\.android\.contacts"\)/);
   assert.match(controller, /launchDefaultHome\(remote,\s*id\)/);
-  assert.match(controller, /CATEGORY_SECONDARY_HOME/);
-  assert.match(controller, /BackgroundDisplayHomePolicy\.selectDefaultHome/);
+  // The display carries no system decorations, so Android would open a system
+  // launcher on the main screen instead (HyperOS: an empty page over Rurea).
+  assert.doesNotMatch(service, /FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS\s*=|1 shl 9\b/);
+  for (const source of [controller, service]) {
+    assert.doesNotMatch(source, /Intent\.CATEGORY_SECONDARY_HOME/);
+  }
+  assert.doesNotMatch(manifest, /android\.intent\.category\.SECONDARY_HOME/);
   assert.match(controller, /BackgroundDisplayHomePolicy\.isHomeForegroundPackage/);
 
   assert.match(aidl, /void launchSecondaryHome\(int displayId, String component\) = 23;/);
   assert.match(service, /override fun launchSecondaryHome\(displayId: Int, component: String\)/);
   assert.match(service, /if \(displayId <= 0\) throw RemoteException\("refusing default display"\)/);
-  assert.match(service, /Intent\.CATEGORY_SECONDARY_HOME/);
+  assert.match(service, /if \(component != "\$\{BuildConfig\.APPLICATION_ID\}\/\$\{BackgroundDisplayHomeActivity::class\.java\.name\}"\)/);
   assert.match(service, /--activity-multiple-task/);
 
   assert.match(standby, /BackgroundDisplayHomePolicy\.shouldFinishStandbyHome\(currentDisplayId\(\)\)/);
-  assert.match(manifest, /android\.intent\.category\.SECONDARY_HOME/);
-  assert.match(manifest, /com\.dshpocket\.agent\.background\.BackgroundDisplayHomeActivity/);
+  // Its own process: otherwise the app's overlays and toasts follow it to the second screen.
+  assert.match(manifest, /android:name="com\.dshpocket\.agent\.background\.BackgroundDisplayHomeActivity"\s+android:process=":background_home"/);
+  assert.match(read('android/app/src/main/java/com/dshpocket/MainApplication.kt'),
+    /getProcessName\(\)\.endsWith\(":background_home"\)\) return[\s\S]*SoLoader\.init/);
   assert.match(manifest, /android:taskAffinity="\$\{applicationId\}\.background_home"/);
   assert.match(manifest, /android:excludeFromRecents="true"/);
 });

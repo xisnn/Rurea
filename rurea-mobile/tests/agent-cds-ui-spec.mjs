@@ -19,6 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -30,6 +31,7 @@ const {
   describeAgentTool,
   detectProviderPreset,
   formatModelBadge,
+  pairTimelineSteps,
   summarizeApprovalAction,
   summarizeTimelineSteps,
 } = agentUi;
@@ -113,6 +115,8 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
     ],
     false,
   );
+  assert.equal(doneSummary.stepCount, 1, 'the start and the end of a step are one step');
+  assert.equal(doneSummary.title, '已完成 1 个执行步骤');
   assert.equal(doneSummary.statusTone, 'success');
   assert.equal(doneSummary.hasAlerts, false);
 
@@ -127,6 +131,81 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
   assert.equal(formatModelBadge({ model: 'deepseek-chat', hasKey: false }).ready, false);
   assert.equal(formatModelBadge(null).text, '配置模型');
   assert.equal(RUREA_STARTER_PROMPTS.length, 4);
+});
+
+/** Every tool the model can call, read from where the tools are declared. */
+function declaredTools() {
+  const names = new Set();
+  const visit = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+      if (entry.isDirectory()) visit(file);
+      else if (entry.name.endsWith('.kt')) {
+        const text = fs.readFileSync(file, 'utf8');
+        for (const pattern of [
+          /ToolSpec\(\s*(?:name\s*=\s*)?"([a-z][a-z0-9_]+)"/g,
+          /\b(?:tool|outboundTool|Triple)\(\s*"([a-z][a-z0-9]*_[a-z0-9_]+)"/g,
+          /ToolSpec\(if \(\w+\) "([a-z_]+)"/g,
+        ]) for (const found of text.matchAll(pattern)) names.add(found[1]);
+      }
+    }
+  };
+  visit(new URL('../android/agent-core/src/main/kotlin/', import.meta.url));
+  visit(new URL('../android/app/src/main/java/', import.meta.url));
+  names.delete('confirm_sample'); // Only asked of the model while probing what it can do.
+  return [...names];
+}
+
+test('every tool has the same Chinese name in the app and on the floating card', () => {
+  const names = declaredTools();
+  assert.ok(names.length >= 85, `only ${names.length} tools found`);
+  for (const known of ['use_pack', 'phone_do_steps', 'browser_open', 'phone_share_file', 'schedule_task']) {
+    assert.ok(names.includes(known), known);
+  }
+  const native = Object.fromEntries([...fs.readFileSync(new URL(
+    '../android/agent-core/src/main/kotlin/com/dshpocket/agent/core/ToolTitles.kt', import.meta.url), 'utf8')
+    .matchAll(/"([a-z_]+)" to "([^"]+)"/g)].map((found) => [found[1], found[2]]));
+  for (const name of names) assert.match(describeAgentTool(name).title, /[\u4e00-\u9fff]/, `name this tool: ${name}`);
+  for (const name of new Set([...names, ...Object.keys(AGENT_TOOL_META)])) {
+    assert.equal(native[name], describeAgentTool(name).title, name);
+  }
+});
+
+test('step lines read as sentences: no JSON, no English refusals, no extra step for an expired approval', () => {
+  const finished = (seq, toolName, status, detail) => ({ seq, at: seq, type: 'tool_finished', toolName, status, detail });
+  const started = (seq, toolName) => ({ seq, at: seq, type: 'tool_started', toolName });
+  const labels = (events) => [...pairTimelineSteps(events)].map((step) => step.label);
+  assert.deepEqual(labels([
+    started(1, 'use_pack'), finished(2, 'use_pack', 'OK', 'Mounted phone. - If you need to choose an installed app'),
+    started(3, 'phone_open'), finished(4, 'phone_open', 'OK', 'OPENED com.google.android.deskclock\n{"screenId":9,"windowId":26}'),
+    started(5, 'phone_screen'), finished(6, 'phone_screen', 'OK', '{"screenId":17,"elements":[["n1"]]}'),
+    started(7, 'web_fetch'), finished(8, 'web_fetch', 'OK', 'Use {braces} freely'),
+    started(9, 'phone_screenshot'), finished(10, 'phone_screenshot', 'OK', 'Captured phone screenshot (image=576x1280, display=1080x2400, displayId=4, package=com.example.app).'),
+  ]), ['完成', '完成', '完成', '完成 · Use {braces} freely', '完成']);
+
+  // Failure codes are for the model: Chinese after the code stays, known codes get words, others say only "failed".
+  for (const [status, detail, label] of [
+    ['ERROR', 'BACKGROUND_DISPLAY_LOST: 已配对，请先开启系统「无线调试」开关后再启动', '失败 · 已配对，请先开启系统「无线调试」开关后再启动'],
+    ['ERROR', 'BACKGROUND_DISPLAY_LOST', '失败 · 后台屏已断开'],
+    ['ERROR', 'SCREEN_LOCKED: unlock the phone first', '失败 · 屏幕已锁定'],
+    ['ERROR', 'CANCELLED', '失败 · 已取消'],
+    ['ERROR', 'HTTP_404: failed to fetch https://example.com', '失败 · 网页打不开'],
+    ['ERROR', 'INVALID_ELEMENT', '失败'],
+    ['ERROR', 'exit 1: no such file', '失败 · exit 1: no such file'],
+    ['DENIED', 'APP_BLOCKED: com.example.pay is disabled in Rurea App access. Do not retry.', '已拦截 · 你已禁止 Rurea 使用这个应用'],
+    ['DENIED', 'SENSITIVE_SCREEN: DSH Outpost itself; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 当前是 Rurea 自己的页面，不读取也不操作'],
+    ['DENIED', 'SENSITIVE_SCREEN: password field; screen image is not sent to the model. 可调用 phone_open 打开其他非敏感应用', '已拦截 · 敏感页面已拦截，可返回或换应用离开'],
+    ['DENIED', 'VERIFIED_ROUTE_REQUIRED: 请用带条目和核验条件的 phone_do_steps', '已拦截'],
+    ['DENIED', 'skipped_for_new_message', '已拦截 · 收到你的新消息，先不做这一步'],
+  ]) assert.deepEqual(labels([started(1, 'phone_open'), finished(2, 'phone_open', status, detail)]), [label]);
+
+  const refused = [started(1, 'phone_clipboard_write'), finished(3, 'phone_clipboard_write', 'DENIED', 'approval rejected')];
+  assert.deepEqual(labels(refused), ['已拦截 · 你没有允许这一步']);
+  const timedOut = [refused[0], { seq: 2, at: 2, type: 'approval_expired', toolName: 'phone_clipboard_write', status: 'DENIED' }, refused[1]];
+  assert.deepEqual(labels(timedOut), ['已拦截 · 等待确认超时，已自动拒绝']);
+  assert.equal(summarizeTimelineSteps(timedOut, false).stepCount, 1);
+  // Nothing was waiting: the expiry is all there is to show.
+  assert.deepEqual(labels([timedOut[1]]), ['审批已超时自动拒绝']);
 });
 
 test('AgentApprovalCard folds raw parameters/digest by default, disables allow on expiry, and supports all palettes', () => {
@@ -292,10 +371,7 @@ test('CDS tokens, native probe endpoint guard, theme hydration, and Rurea shell 
   assert.match(settingsStore, /fun resolveProbeConfig\(/);
   assert.match(settingsStore, /savedEndpoint == null \|\| savedEndpoint != probeEndpoint/);
 
-  const agentModule = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /fun testModelConnection\(/);
   assert.match(agentModule, /ModelCapabilityProbe\.run\(CloudModelClient\(config,/);
 

@@ -19,6 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -45,6 +46,7 @@ test('agentUi and agentRecovery cover web_search / web_fetch metadata, presets, 
     toolName: 'web_search',
     risk: 'read',
     arguments: { query: 'Kotlin Android 2026', count: 5 },
+    argumentLabels: { query: '搜索词', count: '结果条数' },
   });
   assert.equal(searchApproval.headline, '联网搜索 · Kotlin Android 2026');
   assert.equal(searchApproval.previewArgs[0].label, '搜索词');
@@ -54,6 +56,7 @@ test('agentUi and agentRecovery cover web_search / web_fetch metadata, presets, 
     toolName: 'web_fetch',
     risk: 'read',
     arguments: { url: 'https://kotlinlang.org/docs/', maxChars: 6000 },
+    argumentLabels: { url: '目标地址' },
   });
   assert.equal(fetchApproval.headline, '读取网页正文 · https://kotlinlang.org/docs/');
   assert.equal(fetchApproval.previewArgs[0].label, '目标地址');
@@ -167,7 +170,7 @@ test('Phase R7 zero composer clutter invariant and cross-layer security wiring h
   assert.match(settingsStore, /fun setWebSearchMode\(/);
   assert.match(settingsStore, /fun saveSearchSettings\(/);
 
-  const runtime = readRel('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /WebSearchTool\(/);
   assert.match(runtime, /WebFetchTool\(/);
   assert.match(runtime, /WEB_SEARCH_APPROVAL/);
@@ -178,9 +181,9 @@ test('Phase R7 zero composer clutter invariant and cross-layer security wiring h
   assert.match(skillStore, /id = "builtin-search"/);
   assert.match(skillStore, /id = "builtin-digest"/);
 
-  const overlay = readRel('../android/app/src/main/java/com/dshpocket/agent/AgentOverlayController.kt');
-  assert.match(overlay, /"web_search" -> "联网搜索"/);
-  assert.match(overlay, /"web_fetch" -> "读取网页正文"/);
+  const titles = readRel('../android/agent-core/src/main/kotlin/com/dshpocket/agent/core/ToolTitles.kt');
+  assert.match(titles, /"web_search" to "联网搜索"/);
+  assert.match(titles, /"web_fetch" to "读取网页正文"/);
 
   for (const rel of [
     '../src/screens/AgentButlerScreen.tsx',

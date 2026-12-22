@@ -56,6 +56,7 @@ export const SETTINGS_STRINGS = {
   'row.outputs': '产出文件库',
   'row.backup': '备份与迁移',
   'row.mcplog': 'MCP 调用日志',
+  'row.crashlog': '崩溃记录',
   'row.phoneData': '手机数据权限',
   'row.advanced': '高级与诊断',
   'row.pause': '暂停 Rurea',

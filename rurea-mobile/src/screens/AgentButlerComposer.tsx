@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Platform, Text, View } from 'react-native';
 
+import { AccessibilityReconnectNotice } from '../components/AccessibilityReconnectNotice';
 import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundRecoveryNotice';
 import type { makeAgentButlerStyles } from '../components/AgentButlerStyles';
 import { AgentSlashSkillsTray } from '../components/AgentSlashSkillsTray';
@@ -12,6 +13,7 @@ import type {
   AgentSkill,
   AgentThinkingEffort,
   BackgroundDisplayStatus,
+  PhoneCapabilities,
 } from '../core/agent';
 import { THINKING_EFFORT_OPTIONS } from '../core/agentR4';
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
@@ -42,6 +44,7 @@ export interface AgentButlerComposerProps {
   backgroundIssueAction: string;
   backgroundBusy: boolean;
   autoStartEnabled: boolean;
+  accessibilityReconnectBlock?: PhoneCapabilities['accessibilityReconnectBlock'];
   showSlashTray: boolean;
   slashQuery: string | null;
   traySkills: AgentSkill[];
@@ -71,7 +74,7 @@ export interface AgentButlerComposerProps {
   onStop: () => void;
 }
 
-export function AgentButlerComposer({
+export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   styles,
   displayName,
   kbHeight,
@@ -92,6 +95,7 @@ export function AgentButlerComposer({
   backgroundIssueAction,
   backgroundBusy,
   autoStartEnabled,
+  accessibilityReconnectBlock,
   showSlashTray,
   slashQuery,
   traySkills,
@@ -121,6 +125,34 @@ export function AgentButlerComposer({
   onStop,
 }: AgentButlerComposerProps) {
   const tv = useTheme();
+  const mappedAttachments = useMemo(
+    () =>
+      stagedAttachments.map((att) => ({
+        id: att.id,
+        kind: att.kind,
+        uri: att.uri,
+        name: att.name,
+        mimeType: att.mimeType,
+        size: att.sizeBytes,
+        summary: att.screenSummary,
+      })),
+    [stagedAttachments],
+  );
+  const composerTools = useMemo(
+    () => [
+      { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
+      {
+        title: '技能',
+        icon: '✦',
+        label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
+        run: onToggleSlashTray,
+      },
+      ...(supportsTeachRurea
+        ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
+        : []),
+    ],
+    [displayName, onOpenAttachSheet, onOpenTeachSheet, onToggleSlashTray, showSlashTray],
+  );
 
   return (
     <View
@@ -145,6 +177,7 @@ export function AgentButlerComposer({
         onDisableAutoStart={() => void onDisableAutoStart()}
         onDismiss={onDismissBgNotice}
       />
+      <AccessibilityReconnectNotice block={accessibilityReconnectBlock} styles={styles} />
 
       <AgentSlashSkillsTray
         visible={showSlashTray}
@@ -157,15 +190,7 @@ export function AgentButlerComposer({
 
       <ChatComposer
         value={draft}
-        attachments={stagedAttachments.map((att) => ({
-          id: att.id,
-          kind: att.kind,
-          uri: att.uri,
-          name: att.name,
-          mimeType: att.mimeType,
-          size: att.sizeBytes,
-          summary: att.screenSummary,
-        }))}
+        attachments={mappedAttachments}
         sending={busy}
         uploading={stagingBusy}
         running={running}
@@ -223,18 +248,7 @@ export function AgentButlerComposer({
             </Text>
           </Pressable>
         }
-        tools={[
-          { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
-          {
-            title: '技能',
-            icon: '✦',
-            label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
-            run: onToggleSlashTray,
-          },
-          ...(supportsTeachRurea
-            ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
-            : []),
-        ]}
+        tools={composerTools}
         onChangeText={onDraftChange}
         onAddAttachment={onOpenAttachSheet}
         onRemoveAttachment={onRemoveAttachment}
@@ -247,4 +261,4 @@ export function AgentButlerComposer({
       />
     </View>
   );
-}
+});

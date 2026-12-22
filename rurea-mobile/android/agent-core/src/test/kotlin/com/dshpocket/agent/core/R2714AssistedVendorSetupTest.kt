@@ -79,17 +79,27 @@ class R2714AssistedVendorSetupTest {
         val clickedIds = mutableListOf<Long>()
         val gestureTargets = mutableListOf<UiNode>()
         var afterClickWindows: List<UiWindow>? = null
+        val launched = mutableListOf<SettingsIntentPlan.SettingsTarget>()
+        var onClick: (Long) -> Unit = {}
+        var onSleep: (Long) -> Unit = {}
+        var onScroll: (Int) -> Unit = {}
+        var onLaunch: (SettingsIntentPlan.SettingsTarget) -> Unit = {}
 
         override fun snapshot() = UiSnapshot(windows)
         override fun settingsPackage() = "com.android.settings"
         override fun ownPackage() = "com.dshpocket"
-        override fun launch(target: SettingsIntentPlan.SettingsTarget) = launchOk
+        override fun launch(target: SettingsIntentPlan.SettingsTarget): Boolean {
+            launched.add(target)
+            onLaunch(target)
+            return launchOk
+        }
         override fun beginPairing() = true
         override fun actionClick(target: UiNode): Boolean {
             if (!actionClickWorks) return false
             actionClicks += 1
             clickedIds.add(target.id)
             afterClickWindows?.let { windows = it }
+            onClick(target.id)
             return true
         }
 
@@ -102,6 +112,7 @@ class R2714AssistedVendorSetupTest {
 
         override fun scrollForward(target: UiNode): Boolean {
             scrolls += 1
+            onScroll(scrolls)
             return true
         }
 
@@ -120,6 +131,7 @@ class R2714AssistedVendorSetupTest {
         override fun nowMs() = now
         override fun sleepMs(ms: Long) {
             now += ms
+            onSleep(now)
         }
     }
 
@@ -312,7 +324,8 @@ class R2714AssistedVendorSetupTest {
         assertTrue(host.overlays.contains(OverlayHint.CONFIRM))
         assertEquals(0, host.actionClicks)
         assertEquals(0, host.gestureClicks)
-        assertEquals(1, host.broughtToFront)
+        // 确认框还开着：不能把 Rurea 拉回前台盖住它
+        assertEquals(0, host.broughtToFront)
     }
 
     @Test
@@ -550,4 +563,209 @@ class R2714AssistedVendorSetupTest {
         // 开关有一半在窗口外（bottom 860 > 窗口 800）：手势点落在可见交集 (780..800) 的中心，不是屏幕外的 820
         assertEquals(790, tapped.centerY)
         assertTrue(tapped.top >= 0 && tapped.bottom <= 800)
-    }}
+    }
+    // ── 接入真机前补的用例 ────────────────────────────────────
+
+    private val wirelessRoute = DeveloperOptionsRoute(
+        start = RouteStart.ABOUT_PHONE,
+        intermediateLabel = null,
+        targetLabels = listOf("版本号"),
+        action = RouteAction.TAP_VERSION,
+        wirelessLayout = WirelessLayout.STANDARD,
+        maxTaps = 2,
+    )
+
+    /** 原生设置里一行的真实结构：行 { 文字区 { 标题 }, 控件区 { 开关 } }。 */
+    private fun switchRow(id: Long, title: String, checked: Boolean = false) = node(
+        id, parentId = 0, clickable = true,
+        children = listOf(
+            node(id + 1, parentId = id, children = listOf(node(id + 2, parentId = id + 1, text = title))),
+            node(id + 3, parentId = id, children = listOf(
+                node(id + 4, parentId = id + 3, className = "android.widget.Switch", checkable = true, checked = checked),
+            )),
+        ),
+    )
+
+    private fun page(vararg rows: UiNode) = listOf(settingsWindow(node(0, right = 400, bottom = 800, children = rows.toList())))
+
+    private val wirelessDialog = UiWindow(
+        9, AssistedVendorSetup.WINDOW_TYPE_APPLICATION, 30, isActive = true, isFocused = true,
+        packageName = "com.android.systemui", root = node(90, text = "要允许通过此网络进行无线调试吗？"),
+    )
+
+    @Test
+    fun aSwitchOnlyMatchesTheLabelOfItsOwnRow() {
+        // 「无线调试」这一行没有开关；屏幕上唯一关着的开关属于另一行，绝不能点。
+        val wireless = node(1, parentId = 0, clickable = true, children = listOf(node(2, parentId = 1, text = "无线调试")))
+        val other = node(
+            10, parentId = 0, clickable = true,
+            children = listOf(
+                node(11, parentId = 10, text = "自动系统更新"),
+                node(12, parentId = 10, className = "android.widget.Switch", checkable = true),
+            ),
+        )
+        val root = node(0, children = listOf(wireless, other))
+        val switch = AssistedVendorSetup.offSwitches(root).single()
+        val parents = AssistedVendorSetup.parentMap(root)
+        assertFalse(AssistedVendorSetup.switchMatchesLabels(switch, parents, listOf("无线调试")))
+        assertTrue(AssistedVendorSetup.switchMatchesLabels(switch, parents, listOf("自动系统更新")))
+
+        val nested = node(0, children = listOf(switchRow(20, "USB 调试"), switchRow(30, "无线调试")))
+        val matched = AssistedVendorSetup.offSwitches(nested)
+            .filter { AssistedVendorSetup.switchMatchesLabels(it, AssistedVendorSetup.parentMap(nested), listOf("无线调试")) }
+        assertEquals(listOf(34L), matched.map { it.id })
+    }
+
+    @Test
+    fun waitsForTheUserToAnswerTheSystemDialogThenContinues() {
+        val host = FakeHost()
+        host.windows = page(switchRow(20, "无线调试"))
+        host.onClick = { host.windows = listOf(wirelessDialog) }
+        // 用户 8 秒后点了「允许」：对话框消失，系统把无线调试打开。
+        host.onSleep = { now ->
+            if (now > 8_000L && host.windows == listOf(wirelessDialog)) {
+                host.wirelessOn = true
+                host.windows = page(switchRow(20, "无线调试", checked = true))
+            }
+        }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+        assertEquals(listOf(24L), host.clickedIds)
+        assertTrue(host.overlays.contains(OverlayHint.CONFIRM))
+        assertEquals(0, host.broughtToFront)
+    }
+
+    @Test
+    fun refusingTheSystemDialogIsReportedAsTurnedBack() {
+        val host = FakeHost()
+        host.windows = page(switchRow(20, "无线调试"))
+        host.onClick = { host.windows = listOf(wirelessDialog) }
+        host.onSleep = { now -> if (now > 5_000L) host.windows = page(switchRow(20, "无线调试")) }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Failed(AssistedVendorSetup.AssistedFailure.TURNED_BACK), outcome)
+        // 只点过一次，不和用户的选择较劲
+        assertEquals(1, host.actionClicks)
+    }
+
+    @Test
+    fun screenLockPasswordAfterTheLastVersionTapIsLeftToTheUser() {
+        val host = FakeHost()
+        val about = page(node(1, parentId = 0, text = "版本号", clickable = true))
+        val password = page(node(5, parentId = 0, password = true))
+        host.windows = about
+        host.onClick = { if (host.actionClicks == 2) host.windows = password }
+        host.onSleep = { now ->
+            if (now > 12_000L && host.windows == password) {
+                host.developerOn = true
+                host.windows = about
+            }
+        }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needDeveloperOptions = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+        assertEquals(listOf(1L, 1L), host.clickedIds)
+    }
+
+    @Test
+    fun pairingOpensTheWirelessPageFirst() {
+        val host = FakeHost()
+        // 无线调试本来就开着：起点是 Rurea 自己，没有任何设置页在前台。
+        host.windows = listOf(settingsWindow(node(0)).copy(packageName = ownPackage))
+        host.onLaunch = { host.windows = page(switchRow(20, "无线调试", checked = true)) }
+        host.onClick = { id ->
+            if (id == 20L) host.windows = page(node(40, parentId = 0, text = "使用配对码配对设备", clickable = true))
+        }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needPairingCode = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+        assertEquals(listOf(SettingsIntentPlan.SettingsTarget.WIRELESS_DEBUGGING), host.launched)
+        // 点的是「无线调试」这一行，不是它的开关
+        assertEquals(listOf(20L, 40L), host.clickedIds)
+    }
+
+    @Test
+    fun aRecycledListThatStillMovesIsNotIdle() {
+        val host = FakeHost()
+        // 列表滚动会复用同一批节点路径：id 不变、文字在变，就还没到底。
+        host.windows = page(node(1, parentId = 0, text = "第 0 屏"))
+        host.onScroll = { count ->
+            host.windows = if (count < 6) page(node(1, parentId = 0, text = "第 $count 屏")) else page(switchRow(20, "无线调试"))
+        }
+        host.onClick = { host.wirelessOn = true }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+        assertEquals(6, host.scrolls)
+    }
+
+    @Test
+    fun aPageThatIsStillLoadingIsNotTreatedAsBlocked() {
+        val host = FakeHost()
+        host.windows = listOf(settingsWindow(null))
+        host.onSleep = { now -> if (now in 1_000L..2_000L) host.windows = page(switchRow(20, "无线调试")) }
+        host.onClick = { host.wirelessOn = true }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+        assertFalse(host.overlays.contains(OverlayHint.CONFIRM))
+    }
+
+    @Test
+    fun ourOwnFloatingCardIsNotAnotherApp() {
+        val card = UiWindow(
+            7, AssistedVendorSetup.WINDOW_TYPE_ACCESSIBILITY_OVERLAY, 50, isActive = false, isFocused = true, packageName = ownPackage,
+        )
+        val settings = settingsWindow(node(0))
+        assertFalse(AssistedVendorSetup.foreignAppOnTop(listOf(settings, card), settingsPackage, ownPackage, sawSettings = true))
+    }
+
+    @Test
+    fun switchingToAnotherAppStopsWithoutStealingTheScreen() {
+        val host = FakeHost()
+        host.windows = page(switchRow(20, "USB 调试"))
+        host.onScroll = { host.windows = page(node(1, parentId = 0, text = "聊天")).map { it.copy(packageName = "com.tencent.mm") } }
+        val outcome = AssistedSetupRunner(host).run(
+            AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true), wirelessRoute,
+        )
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Failed(AssistedVendorSetup.AssistedFailure.OTHER_APP), outcome)
+        assertEquals(0, host.broughtToFront)
+        assertEquals(0, host.actionClicks)
+    }
+
+    @Test
+    fun usesTheLabelsThisPhoneActuallyShows() {
+        val host = FakeHost()
+        host.windows = page(switchRow(20, "無線偵錯"))
+        host.onClick = { host.wirelessOn = true }
+        val plan = AssistedVendorSetup.AssistedPlan(needWirelessDebugging = true)
+        val outcome = AssistedSetupRunner(host, wirelessLabels = listOf("無線偵錯", "无线调试")).run(plan, wirelessRoute)
+        assertEquals(AssistedVendorSetup.AssistedOutcome.Done, outcome)
+    }
+
+    @Test
+    fun autoIsOnlyOfferedWhenItCanReallyRun() {
+        val on = SetupStateProbe.AccessibilityTriState.ON
+        assertTrue(AssistedVendorSetup.autoAvailable(on, true, wirelessRoute))
+        assertFalse(AssistedVendorSetup.autoAvailable(SetupStateProbe.AccessibilityTriState.OFF, true, wirelessRoute))
+        assertFalse(AssistedVendorSetup.autoAvailable(SetupStateProbe.AccessibilityTriState.ENABLED_NOT_RUNNING, true, wirelessRoute))
+        assertFalse(AssistedVendorSetup.autoAvailable(on, false, wirelessRoute))
+        assertFalse(AssistedVendorSetup.autoAvailable(on, true, null))
+    }
+
+    @Test
+    fun manualPathNamesTheRowsOfThisPhone() {
+        assertEquals("关于手机 → 版本号", VendorSetupProfile.versionPath(null))
+        assertEquals("关于手机 → 版本信息 → OS 版本", VendorSetupProfile.versionPath(
+            wirelessRoute.copy(intermediateLabel = "版本信息", targetLabels = listOf("OS 版本", "OS version")),
+        ))
+        assertNull(VendorSetupProfile.versionPath(wirelessRoute.copy(action = RouteAction.ENABLE_SWITCH)))
+    }
+}

@@ -21,6 +21,7 @@ class MainApplication : Application(), ReactApplication {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
               add(ShareInboxPackage())
+              add(CrashLogPackage())
               add(AgentPackage())
               add(com.dshpocket.agent.RureaBrowserPackage())
               add(com.dshpocket.agent.LinuxSandboxPackage())
@@ -39,8 +40,12 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // The second screen's standby desktop only draws a clock; it needs none of the app.
+    if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":background_home")) return
+    val mainProcess = android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName
+    if (mainProcess) CrashLog.install(this)
     ShareInbox.initialize(this)
-    if (android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName) {
+    if (mainProcess) {
       ReactFontManager.getInstance().addCustomFont(this, "Rurea Reading", R.font.rurea_reading)
       runCatching { com.dshpocket.agent.RureaBrowserManager.finishPendingDeletions(this) }
         .onFailure { android.util.Log.w("RureaBrowser", "Profile cleanup pending") }

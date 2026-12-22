@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { loadSource } from './support/component-harness.mjs';
 import { hookHarness } from './support/hook-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const android = (file) => read(`android/app/src/main/java/com/dshpocket/agent/${file}.kt`);
@@ -90,7 +91,7 @@ test('shortcut launch stays bound to the validated Android package and display',
   const tools = android('PhoneTools');
   assert.match(tools, /AppShortcutOpenTool\(context, handoff, appPlaybooks\)/);
   assert.match(tools, /name = "app_shortcut_open"[\s\S]+validate\(call, packageName\)[\s\S]+isDeviceLocked\(context\)[\s\S]+openScreenSensitive\(context, before\)[\s\S]+PhoneBridge\.openShortcut\(context, shortcut, before.displayId\)/);
-  assert.match(android('AgentRuntime'), /ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy\.visionTools \+ setOf\([^)]*"app_shortcut_open"/);
+  assert.match(kotlinClass('AgentRuntime'), /ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy\.visionTools \+ setOf\([^)]*"app_shortcut_open"/);
   const bridge = android('PhoneBridge');
   assert.match(bridge, /AppShortcutPolicy\.isShellSafe\(packageName, validatedUri\)[\s\S]+Intent\(Intent\.ACTION_VIEW, Uri\.parse\(validatedUri\)\)\s*\.setPackage\(packageName\)[\s\S]+\.resolveActivity\(intent, PackageManager\.MATCH_DEFAULT_ONLY\)[\s\S]+activity\?\.packageName != packageName/);
   const display = android('background/BackgroundDisplayController');
@@ -103,13 +104,13 @@ test('verified first screens load version-aware hints and only completed runs di
   const tools = android('PhoneTools');
   assert.match(tools, /openedAppResult\(context, handoff, appPlaybooks, packageName, shortcutFrom = before, shortcutHint = shortcutHint\)/);
   assert.match(tools, /fun openedAppResult[\s\S]+waitForPackage\(packageName, previousFingerprint = previousFingerprint[\s\S]+openScreenSensitive\(context, screen\)[\s\S]+screen\.packageName != packageName[\s\S]+fingerprintOf\(screen\) == previousFingerprint[\s\S]+appPlaybooks::getInstalled[\s\S]+book\?\.renderForPrompt\(\)/);
-  const runtime = android('AgentRuntime');
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /override fun onToolFinished[^\n]+\n\s*toolLoopRunning = false\s+playbookRunTracker\.record\(result\)/);
   assert.match(runtime, /if \(!unattended && runResult\.phase == RunPhase\.COMPLETED && !isRunStopped\(\) && !PhoneBridge\.isCancelled\(\)\) \{\s+val learned = playbookRunTracker\.finish/);
   assert.match(runtime, /appendEvent\(id, "playbook_lifecycle"/);
-  assert.match(android('AgentModule'), /shortcuts = fields\.optionalPlaybookStrings\("shortcuts"\)/);
+  assert.match(kotlinClass('AgentModule'), /shortcuts = fields\.optionalPlaybookStrings\("shortcuts"\)/);
   for (const field of ['stale', 'appVersion', 'shortcuts']) {
-    assert.ok(android('AgentModule').includes(`"${field}" to ${field}`), field);
+    assert.ok(kotlinClass('AgentModule').includes(`"${field}" to ${field}`), field);
   }
 });
 

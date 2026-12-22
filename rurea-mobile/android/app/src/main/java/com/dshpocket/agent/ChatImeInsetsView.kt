@@ -7,11 +7,13 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.ScrollView
+import com.dshpocket.agent.core.ChatKeyboardLift
 import com.facebook.react.uimanager.annotations.ReactProp
 import com.facebook.react.uimanager.util.ReactFindViewUtil
 import kotlin.math.roundToInt
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.uimanager.PixelUtil
+import com.facebook.react.uimanager.ReactClippingViewGroup
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
@@ -30,13 +32,18 @@ class ChatImeInsetsViewManager : SimpleViewManager<ChatImeInsetsView>() {
         view.restInset = PixelUtil.toPixelFromDIP(value).roundToInt()
     }
 
+    @ReactProp(name = "liftsHistory", defaultBoolean = true)
+    fun setLiftsHistory(view: ChatImeInsetsView, value: Boolean) { view.liftsHistory = value }
+
     override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> =
         mutableMapOf(ImeOverlapChangeEvent.NAME to mapOf("registrationName" to "onImeOverlapChange"))
 }
 
 class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(reactContext) {
     internal val reading = ReadingPosition()
+    private val lift = ChatKeyboardLift()
     internal var restInset = 0
+    internal var liftsHistory = true
     private val windowLocation = IntArray(2)
     private var composer: View? = null
     private var reportedOverlap = 0
@@ -53,7 +60,7 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
             val host = parent as? View
             if (host != null) {
                 reading.update(host)
-                if (Build.VERSION.SDK_INT >= 30) syncInsets(host)
+                if (Build.VERSION.SDK_INT >= 30) syncInsets(host) else liftHistory(host, composerRaise = 0)
             }
         }
         true
@@ -89,6 +96,9 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
                         val target = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
                         if (target > appliedBottom) openingTarget = minOf(target, bounds.upperBound.bottom)
                         moveComposer(appliedBottom.coerceIn(bounds.lowerBound.bottom, bounds.upperBound.bottom))
+                        // Lay the page out at full height right away: the history can then follow the
+                        // keyboard down instead of leaving a gap until the animation is over.
+                        if (target == 0) reportOverlap(0)
                     }
                     return bounds
                 }
@@ -132,6 +142,8 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
         viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         composer?.translationY = 0f
         composer = null
+        reading.history?.getChildAt(0)?.translationY = 0f
+        lift.reset()
         reading.reset()
         animation = null
         animatedBottom = null
@@ -160,6 +172,7 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
             val now = System.nanoTime()
             if (zeroSince == 0L) zeroSince = now
             if (now - zeroSince < 96_000_000L) {
+                liftHistory(host, composerRaise = -input.translationY.roundToInt())
                 postInvalidateOnAnimation()
                 return
             }
@@ -167,10 +180,34 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
         zeroSince = 0L
         appliedBottom = imeBottom
         getLocationInWindow(windowLocation)
-        val overlap = if (imeBottom > 0) (windowLocation[1] + height - windowHeight + imeBottom).coerceIn(0, height) else 0
-        val gap = maxOf(restInset, overlap + PixelUtil.toPixelFromDIP(4f).roundToInt())
-        input.translationY = (height - input.bottom - gap).toFloat()
-        if (immediate != null || animation != null || overlap == reportedOverlap) return
+        val belowPage = windowHeight - windowLocation[1] - height
+        val overlap = if (imeBottom > 0) (imeBottom - belowPage).coerceIn(0, height) else 0
+        // A page that already ends above the keyboard has no navigation bar left to keep clear of.
+        val gap = maxOf(restInset - belowPage.coerceAtLeast(0), overlap + PixelUtil.toPixelFromDIP(4f).roundToInt())
+        val nextTranslationY = (height - input.bottom - gap).toFloat()
+        if (input.translationY != nextTranslationY) {
+            input.translationY = nextTranslationY
+        }
+        liftHistory(host, composerRaise = -nextTranslationY.roundToInt())
+        if (immediate == null && animation == null) reportOverlap(overlap)
+    }
+
+    /** The messages go up and down together with the composer; the welcome page lays itself out. */
+    private fun liftHistory(host: View, composerRaise: Int) {
+        val scroll = reading.find(host) ?: return
+        val rows = scroll.getChildAt(0) as? ViewGroup ?: return
+        if (liftsHistory) lift.onFrame(scroll.width, scroll.height, scroll.scrollY) { scroll.scrollTo(0, it); scroll.scrollY }
+        else lift.reset()
+        val shift = if (liftsHistory) -ChatKeyboardLift.pendingShift(composerRaise, scroll.height, rows.height).toFloat() else 0f
+        if (rows.translationY != shift) {
+            rows.translationY = shift
+            // Moving the rows shows others at the edge: attach them now, nothing else will.
+            (scroll as? ReactClippingViewGroup)?.updateClippingRect()
+        }
+    }
+
+    private fun reportOverlap(overlap: Int) {
+        if (overlap == reportedOverlap) return
         val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, id) ?: return
         dispatcher.dispatchEvent(ImeOverlapChangeEvent(UIManagerHelper.getSurfaceId(this), id, overlap))
         reportedOverlap = overlap
@@ -183,7 +220,8 @@ internal class ReadingPosition {
             if (field != value) reset()
             field = value
         }
-    private var history: ScrollView? = null
+    var history: ScrollView? = null
+        private set
     private var anchor: String? = null
     private var top = 0
     private var offset = 0
@@ -196,10 +234,12 @@ internal class ReadingPosition {
     private fun rowKey(row: View) = (row.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)
         ?.takeIf { it.startsWith("rurea-row-") }
 
+    fun find(host: View): ScrollView? = history?.takeIf { it.isAttachedToWindow }
+        ?: (ReactFindViewUtil.findView(host, "rurea-history") as? ScrollView)?.also { history = it }
+
     fun update(host: View) {
         if (scope == null) return
-        val scroll = history?.takeIf { it.isAttachedToWindow }
-            ?: (ReactFindViewUtil.findView(host, "rurea-history") as? ScrollView)?.also { history = it } ?: return
+        val scroll = find(host) ?: return
         val rows = scroll.getChildAt(0) as? ViewGroup ?: return
         val previous = anchor
         if (previous != null) {
@@ -211,8 +251,9 @@ internal class ReadingPosition {
                     break
                 }
             }
-            if (retained == null) scroll.scrollTo(0, 0)
-            else if (retained.top != top) scroll.scrollTo(0, (retained.top + offset).coerceAtLeast(0))
+            // Rows that leave the screen are detached (removeClippedSubviews), so a missing anchor only
+            // means the list has scrolled past it. Take a new one; never jump to the oldest message.
+            if (retained != null && retained.top != top) scroll.scrollTo(0, (retained.top + offset).coerceAtLeast(0))
         }
         anchor = null
         for (index in 0 until rows.childCount) {

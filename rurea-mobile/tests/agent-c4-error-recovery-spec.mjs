@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const recovery = loadSource('core/agentRecovery.ts');
 const {
@@ -24,6 +25,7 @@ const {
   classifyAgentFailure,
   extractAgentError,
   formatCrashRecoveryReason,
+  formatRunReason,
   formatTimelineEvent,
   hasAccessibilityToolError,
   hasRunSideEffects,
@@ -317,6 +319,20 @@ test('accessibility, approvals, step limit, interruptions, snapshot reads, crash
   });
   assert.match(crashMsg, /副作用/);
 
+  for (const [run, copy] of [
+    [{ phase: 'completed', reason: 'model-completed' }, null],
+    [{ phase: 'completed', reason: 'step-limit-synthesized' }, /步数上限/],
+    [{ phase: 'cancelled', reason: 'stopped-by-user' }, /你停止了/],
+    [{ phase: 'interrupted', reason: 'screen-off' }, /息屏/],
+    [{ phase: 'interrupted', reason: 'process-interrupted: run was not resumed' }, /任务未继续执行/],
+    [{ phase: 'failed', reason: 'step-limit' }, /步数上限/],
+    [{ phase: 'failed', reason: 'something nobody mapped' }, /执行遇到异常/],
+    [{ phase: 'failed', reason: '附件已经不在了' }, /附件已经不在了/],
+  ]) {
+    const shown = formatRunReason(run);
+    if (copy) assert.match(shown, copy, run.reason); else assert.equal(shown, null, run.reason);
+  }
+
   const payEvt = formatTimelineEvent({
     seq: 1,
     type: 'tool_finished',
@@ -397,10 +413,7 @@ test('AgentRecoveryCard renders plan copy, collapsible technical details, and ke
 });
 
 test('C4 wiring spans AgentRuntime, AgentService, agent.ts, and all three Agent UI screens', () => {
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /\.put\("goal", currentGoal \?: run\?\.goal \?: JSONObject\.NULL\)/);
   assert.match(runtime, /"screen-off" ->/);
 

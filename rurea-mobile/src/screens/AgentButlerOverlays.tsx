@@ -104,7 +104,7 @@ export interface AgentButlerOverlaysProps {
   onReportRenameError: (message: string) => void;
 }
 
-export function AgentButlerOverlays({
+export const AgentButlerOverlays = React.memo(function AgentButlerOverlays({
   visible,
   running,
   configured,
@@ -407,4 +407,4 @@ export function AgentButlerOverlays({
       ) : null}
     </>
   );
-}
+});

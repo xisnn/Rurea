@@ -13,16 +13,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { hookHarness } from './support/hook-harness.mjs';
+import { kotlinClass, kotlinFunction } from './support/kotlin-class.mjs';
 
 const agentStream = loadSource('core/agentStream.ts');
 const {
-  STREAM_POLL_ACTIVE_MS,
-  STREAM_POLL_IDLE_MS,
+  STREAM_POLL_MS,
   advanceRevealedLength,
   applyStreamEvent,
   resolveStreamingBubble,
   safeSlice,
-  snapshotPollIntervalMs,
 } = agentStream;
 
 function makeSnapshot(overrides = {}) {
@@ -162,7 +162,8 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(screen, /startAgentScreenPoll\(/);
   assert.doesNotMatch(screen, /setInterval|setRevealedLen|setApprovalNow/);
   assert.doesNotMatch(screen, /onSaveToMemory=/);
-  assert.match(screen, /onContentSizeChange[\s\S]{0,160}nearBottomRef\.current[\s\S]{0,60}scrollToEnd/);
+  assert.match(screen, /onContentSizeChange[\s\S]{0,160}nearBottomRef\.current[\s\S]{0,60}scrollToLatest\(false\)/);
+  assert.match(screen, /const scrollToLatest = useCallback\(\(animated: boolean\) => \{[\s\S]{0,200}scrollRef\.current\?\.scrollToEnd\(\{ animated \}\)/);
   for (const component of ['AgentThreadHistory', 'AgentUserBubble', 'AgentAssistantBubble']) {
     assert.match(history, new RegExp(`export const ${component} = React\\.memo\\(function ${component}\\(`));
   }
@@ -173,11 +174,11 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(streaming, /setRevealedLen[\s\S]*onAdvance\(\)/);
   assert.match(approval, /setApprovalNow[\s\S]*approvalRemainingMs\(pending, now\)/);
 
-  const runtime = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url), 'utf8');
+  const runtime = kotlinClass('AgentRuntime');
   for (const role of ['user', 'assistant']) {
     assert.match(runtime, new RegExp(`thread\\.appendToSession\\(targetSessionId, "${role}"[^\\n]*\\)\\s*emitThreadChanged\\(\\)`));
   }
-  const module = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url), 'utf8');
+  const module = kotlinClass('AgentModule');
   assert.match(module, /if \(update\.threadChanged\) put\("threadChanged", true\)/);
   const workspace = [
     '../src/screens/AgentWorkspaceScreen.tsx',
@@ -189,18 +190,78 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(schedules, /if \(!visible\) return;[\s\S]*clearTimeout\(timer\)/);
 });
 
-test('snapshotPollIntervalMs speeds up during active/stopping phases and relaxes when idle', () => {
-  assert.equal(snapshotPollIntervalMs('queued'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('preparing'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('running'), STREAM_POLL_ACTIVE_MS);
-  assert.equal(snapshotPollIntervalMs('stopping'), STREAM_POLL_ACTIVE_MS);
-  assert.ok(STREAM_POLL_ACTIVE_MS < STREAM_POLL_IDLE_MS);
+test('snapshot polling is a slow fallback while pushes carry the live state', () => {
+  assert.ok(STREAM_POLL_MS >= 1_000, 'pushes deliver text and state; polling must not run several times a second');
+  for (const phase of ['queued', 'preparing', 'running', 'waiting_user', 'waiting_phone_seat', 'stopping']) {
+    assert.equal(agentScreenPollIntervals(phase, false, null, false).snapshotMs, STREAM_POLL_MS);
+  }
+  assert.equal(agentScreenPollIntervals('completed', true, null, false).snapshotMs, STREAM_POLL_MS, 'queued work keeps polling');
+  assert.ok(agentScreenPollIntervals('idle', false, null, false).snapshotMs > STREAM_POLL_MS);
+});
 
-  assert.equal(snapshotPollIntervalMs('idle'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('waiting_user'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('completed'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('failed'), STREAM_POLL_IDLE_MS);
-  assert.equal(snapshotPollIntervalMs('interrupted'), STREAM_POLL_IDLE_MS);
+test('the chat screen re-reads the snapshot as soon as pushed state needs it', async () => {
+  const calls = { refresh: 0, refreshThread: 0, refreshSessions: 0 };
+  const count = (name) => async () => { calls[name] += 1; };
+  const noop = async () => undefined;
+  let push;
+  let snapshot = makeSnapshot({ threadId: 'main' });
+  // 与推送无关的依赖一律给空实现：subscribe* 返回退订函数，其余返回空的异步结果。
+  const stub = (extra = {}) => new Proxy(extra, {
+    get: (target, key) => target[key] ?? (String(key).startsWith('subscribe') ? () => () => {} : noop),
+  });
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerIntake.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+      DeviceEventEmitter: { addListener: () => ({ remove() {} }) },
+      PermissionsAndroid: {}, Platform: { OS: 'android', Version: 35 },
+    },
+    '../core/agentStream': agentStream,
+    '../core/agent': { agentClient: stub({ subscribeStream: (listener) => { push = listener; return () => {}; } }) },
+    '../core/agentCapabilities': stub(), '../core/agentStore': stub(), '../core/agentSkills': stub(),
+    '../core/miniApps': stub({ miniApps: stub() }), '../core/capsuleDraft': stub(), '../core/draftStore': stub(),
+    '../core/onboarding': stub({ initialOnboardingState: () => ({}), wizardResume: () => 'done', phoneOperationReady: () => false, modelConnectionReady: () => false }),
+    '../core/rureaR21': { rureaR21: stub() }, '../core/shareIntake': stub(), '../core/voiceHold': stub(),
+  }).useAgentButlerIntake, {
+    active: true, visible: true, foreground: true, reduceMotion: true, maxDraft: 1_000, maxStagedAttachments: 4,
+    draft: '', stagedAttachments: [], snapshot, settings: null, modelConnection: null, connectionLoaded: false,
+    phone: null, background: null, overlayAttention: false,
+    liveComposerRef: { current: { text: '', files: [] } }, selectedThreadRef: { current: 'main' }, autoStartRef: { current: false },
+    scrollRef: { current: null }, attentionCardYRef: { current: { approval: 0, handoff: 0 } }, nav: { push() {}, popToRoot() {} },
+    setSnapshot: (next) => { snapshot = typeof next === 'function' ? next(snapshot) : next; },
+    ...Object.fromEntries(['setForeground', 'setDraft', 'setStagedAttachments', 'patchUi', 'bumpComposerFocus', 'setFollowing',
+      'persistCurrentDraft', 'acceptStaged', 'showSession', 'handleDraftChange', 'voiceResult', 'reportError', 'showDialog',
+      'refreshSettings', 'refreshStorage', 'refreshPhone', 'refreshBackground', 'checkPendingSkillLaunch', 'ensureAutoStart'].map((name) => [name, noop])),
+    refresh: count('refresh'), refreshThread: count('refreshThread'), refreshSessions: count('refreshSessions'),
+  });
+  await new Promise(setImmediate);
+  const event = (extra) => ({ threadId: 'main', runId: 'run-1', phase: 'running', step: 1, streamText: null, ...extra });
+  const reads = (extra) => {
+    Object.keys(calls).forEach((name) => { calls[name] = 0; });
+    push(event(extra));
+    return { ...calls };
+  };
+
+  assert.deepEqual(reads({ streamText: '你好' }), { refresh: 0, refreshThread: 0, refreshSessions: 0 }, 'text deltas are merged, not re-read');
+  assert.equal(snapshot.streamText, '你好');
+  assert.equal(reads({ phase: 'waiting_user', stateChanged: true }).refresh, 1, 'an approval or handoff shows without waiting for a poll');
+  assert.equal(reads({ stateChanged: true }).refresh, 1, 'a finished tool step shows without waiting for a poll');
+  assert.deepEqual(reads({ threadChanged: true }), { refresh: 1, refreshThread: 1, refreshSessions: 1 });
+  assert.equal(reads({ phase: 'completed' }).refresh, 1);
+  assert.equal(reads({ threadId: 'other', stateChanged: true }).refresh, 0, 'another conversation does not reload this one');
+  h.unmount();
+});
+
+// AgentRuntime 依赖 Android 框架，JVM 单测跑不了；这里只守住"先推送、再等待"的顺序。
+test('native pushes approval and handoff state before it starts waiting for the user', () => {
+  const runtime = kotlinClass('AgentRuntime');
+  const body = (name) => kotlinFunction(runtime, name);
+  for (const [name, state] of [['awaitApproval', 'pending = request'], ['awaitHandoff', 'pendingHandoff = reason']]) {
+    const code = body(name);
+    const set = code.indexOf(state), pushed = code.indexOf('emitStateChanged()'), wait = code.indexOf('while (');
+    assert.ok(set >= 0 && set < pushed && pushed < wait, `${name} must push between setting the state and waiting`);
+  }
+  assert.match(body('appendEvent'), /emitStateChanged\(\)/, 'tool steps are pushed');
 });
 
 test('advanceRevealedLength paces typewriter smoothly, catches up on bursts, and honors reduceMotion', () => {
@@ -456,18 +517,12 @@ test('end-to-end streaming wiring spans CloudModel (4/4 protocols), AgentRuntime
   assert.match(cloudModel, /fun stream\(request: HttpRequest[\s\S]*?return transport\.stream\(request, onEvent\)/);
   assert.match(cloudModel, /responsesTextDelta\(event\)/);
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /override fun onStepStarted\(step: Int\)/);
   assert.match(runtime, /fun setStreamListener\(/);
   assert.match(runtime, /abortedInFlight/);
 
-  const moduleSrc = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const moduleSrc = kotlinClass('AgentModule');
   assert.match(moduleSrc, /STREAM_EVENT_NAME = "agentStream"/);
   assert.match(moduleSrc, /detachStreamListener\(\)/);
 
@@ -483,6 +538,145 @@ test('end-to-end streaming wiring spans CloudModel (4/4 protocols), AgentRuntime
   assert.match(screenSrc, /distanceFromBottom\(/);
 });
 
+
+test('a saved reply is never shown a second time, however its text was cleaned up', () => {
+  // The store trims and redacts replies and may add a progress summary, so the texts can differ.
+  const live = '\n\n电话 13800000000，已经发好了。\n';
+  const view = (thread, text = live) => resolveStreamingBubble({
+    snapshot: makeSnapshot({ runId: 'run-1', phase: 'completed', text }), thread, backgroundPermissionMissing: false,
+  }).mode;
+  const reply = (over) => ({ role: 'assistant', at: 2, runId: 'run-1', text: '电话 [已隐藏]，已经发好了。\n\n已完成 3/3 项', ...over });
+  assert.equal(view([]), 'settling', 'the live copy bridges the moment until the reply is saved');
+  assert.equal(view([reply()]), 'hidden');
+  assert.equal(view([reply({ text: live.trim() })]), 'hidden');
+  assert.equal(view([reply({ runId: 'run-0' })]), 'settling', 'an older reply does not stand in for the new one');
+  // What was said before an interruption is saved without a run id: the final reply is still missing.
+  assert.equal(view([reply({ runId: undefined, text: '说到一半\n（被插话打断）' })]), 'settling');
+  assert.equal(view([reply({ runId: undefined, text: live.trim() })]), 'hidden');
+});
+
+test('closing the keyboard leaves a reader where they were instead of following the newest message', () => {
+  const [tall, short, content, readingAt] = [671, 354, 18_535, 17_579];
+  for (const layoutFirst of [true, false]) {
+    const jumps = [];
+    const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+      react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+      'react-native': {
+        AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+        Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+        Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+      },
+    }).useAgentButlerScroll, {
+      visible: true, reduceMotion: true, hasAndroidImeInsets: true, showWelcome: false, searchWindowActive: false,
+      clearSearchWindow() {}, onKeyboardHeightChange() {}, followDeps: [],
+    });
+    const at = (y, height) => ({ nativeEvent: {
+      contentSize: { height: content }, contentOffset: { y }, layoutMeasurement: { height },
+    } });
+    const resize = (y, height) => {
+      const steps = [() => h.render().handleViewportLayout(height), () => h.render().onScroll(at(y, height))];
+      for (const step of layoutFirst ? steps : steps.reverse()) step();
+    };
+    let chat = h.render();
+    chat.scrollRef.current = { scrollToEnd: () => jumps.push('end'), scrollTo: () => jumps.push('to') };
+    chat.handleViewportLayout(tall);
+    chat.onContentSizeChange(411, content);
+    chat.onScroll(at(content - tall, tall));
+    chat.onScrollBeginDrag();
+    chat.onScroll(at(readingAt, tall));
+    chat.onScrollEndDrag(at(readingAt, tall));
+    assert.equal(h.render().scrollUi.reading, true);
+    assert.equal(h.render().scrollUi.showJumpFab, true);
+
+    jumps.length = 0;
+    resize(readingAt + tall - short, short);
+    // The system clamps the list to its end first. The chat view puts it back in the same frame, but
+    // Android drops that second report, so the clamped position is the last one we hear about.
+    resize(content - tall, tall);
+    chat = h.render();
+    assert.equal(chat.scrollUi.reading, true, `still reading (layout first: ${layoutFirst})`);
+    assert.equal(chat.scrollUi.showJumpFab, true);
+    chat.onContentSizeChange(411, content + 40);
+    assert.deepEqual(jumps, [], 'a new message must not pull the reader down');
+
+    // A screen reader scrolls without a drag: reaching the end that way still follows again.
+    chat.onScroll(at(content + 30 - tall, tall));
+    chat.onScroll(at(content + 40 - tall, tall));
+    assert.equal(h.render().scrollUi.reading, false);
+    h.unmount();
+  }
+});
+
+test('sending while a search hit is open goes back to the newest messages', () => {
+  let searching = true;
+  const jumps = [];
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+      Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+      Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+    },
+  }).useAgentButlerScroll, {
+    visible: true, reduceMotion: true, hasAndroidImeInsets: true, showWelcome: false,
+    searchWindowActive: searching,
+    clearSearchWindow() { searching = false; }, onKeyboardHeightChange() {}, followDeps: [],
+  });
+  const at = (y) => ({ nativeEvent: {
+    contentSize: { height: 3000 }, contentOffset: { y }, layoutMeasurement: { height: 600 },
+  } });
+  let chat = h.render();
+  chat.scrollRef.current = { scrollToEnd: () => jumps.push('end'), scrollTo: () => jumps.push('to') };
+  chat.handleViewportLayout(600);
+  chat.onContentSizeChange(411, 3000);
+  chat.onScroll(at(2400));
+  assert.deepEqual(jumps, [], 'a search hit stays where it is');
+  assert.equal(h.render().showJumpFab, true, 'the way back is offered even at the end of the old messages');
+
+  h.render().markFollowingStartOfSend();
+  assert.equal(searching, false, 'the message being sent is not among the old ones');
+  chat = h.render({ searchWindowActive: searching });
+  assert.equal(chat.showJumpFab, false);
+  chat.onContentSizeChange(411, 4000);
+  assert.deepEqual(jumps, ['end'], 'the newest messages are in view');
+  h.unmount();
+});
+
+test('a chat that is still loading is not shown as an empty one', async () => {
+  const reads = [];
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerThread.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    '../core/agent': { agentClient: { thread: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) } },
+  }).useAgentButlerThread, {});
+  const message = (text) => ({ role: 'user', text, at: 1 });
+  const settle = () => new Promise(setImmediate);
+  const now = () => { const { thread, threadRead } = h.render(); return [Array.from(thread, (m) => m.text), threadRead]; };
+
+  assert.deepEqual(now(), [[], false], 'nothing is known before the first read');
+  void h.render().refreshThread();
+  await settle();
+  assert.deepEqual(now(), [[], false]);
+  reads[0].resolve([message('旧消息')]);
+  await settle();
+  assert.deepEqual(now(), [['旧消息'], true]);
+
+  // Opening another chat: its messages are unknown again, and a late answer for the old one is dropped.
+  void h.render().refreshThread();
+  h.render().leaveThread(false);
+  reads[1].resolve([message('旧消息'), message('迟到')]);
+  await settle();
+  assert.deepEqual(now(), [[], false]);
+  void h.render().refreshThread();
+  reads[2].reject(new Error('unavailable'));
+  await settle();
+  assert.deepEqual(now(), [[], true], 'a failed read must not leave the page blank for good');
+
+  h.render().leaveThread(true);
+  assert.deepEqual(now(), [[], true], 'a new chat is empty right away');
+  h.unmount();
+  const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /const showWelcome =\s*threadRead && thread\.length === 0/);
+});
 
 test('background streams cannot replace an idle, waiting, or completed conversation', () => {
   for (const phase of ['idle', 'waiting_user', 'completed', 'waiting_phone_seat']) {

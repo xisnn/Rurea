@@ -206,7 +206,6 @@ class FloatingCapsuleAppearanceTest {
                 signal = CapsuleSignal.IDLE,
                 expanded = false,
                 interacting = false,
-                arcOpen = false,
                 lastActivityMs = 1_000L,
                 nowMs = 4_799L,
             ),
@@ -217,7 +216,6 @@ class FloatingCapsuleAppearanceTest {
                 signal = CapsuleSignal.IDLE,
                 expanded = false,
                 interacting = false,
-                arcOpen = false,
                 lastActivityMs = 1_000L,
                 nowMs = 4_800L,
             ),
@@ -229,31 +227,29 @@ class FloatingCapsuleAppearanceTest {
                 signal = CapsuleSignal.IDLE,
                 expanded = false,
                 interacting = false,
-                arcOpen = false,
                 lastActivityMs = 0L,
                 nowMs = 60_000L,
             ),
         )
-        // Running, Attention, Expanded, Interacting, or Arc open keep capsule awake
-        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.RUNNING, false, false, false, 0L, 60_000L))
-        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.ATTENTION, false, false, false, 0L, 60_000L))
-        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, true, false, false, 0L, 60_000L))
-        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, false, true, false, 0L, 60_000L))
-        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, false, false, true, 0L, 60_000L))
+        // Running, Attention, Expanded or Interacting keep capsule awake
+        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.RUNNING, false, false, 0L, 60_000L))
+        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.ATTENTION, false, false, 0L, 60_000L))
+        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, true, false, 0L, 60_000L))
+        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, false, true, 0L, 60_000L))
 
         assertEquals(
             CapsuleIdleFadePolicy.IDLE_ALPHA,
-            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, false, CapsuleStyle.DOT_MATRIX),
+            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, CapsuleStyle.DOT_MATRIX),
             0.001f,
         )
         assertEquals(
             CapsuleIdleFadePolicy.PEEK_IDLE_ALPHA,
-            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, false, CapsuleStyle.PEEK_CAT),
+            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.IDLE, false, false, CapsuleStyle.PEEK_CAT),
             0.001f,
         )
         assertEquals(
             CapsuleIdleFadePolicy.ACTIVE_ALPHA,
-            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.ATTENTION, false, false, false, CapsuleStyle.PEEK_CAT),
+            CapsuleIdleFadePolicy.targetAlpha(true, true, CapsuleSignal.ATTENTION, false, false, CapsuleStyle.PEEK_CAT),
             0.001f,
         )
     }

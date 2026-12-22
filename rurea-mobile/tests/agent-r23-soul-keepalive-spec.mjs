@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { settingsPage, settingsHealth } from '../src/core/settingsHealth.ts';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const native = 'android/app/src/main/java/com/dshpocket/agent/';
@@ -28,18 +29,18 @@ test('foreground service binds the stop button and power lease to a specific run
   assert.match(service, /stopById\(intended\)/);
   assert.match(service, /acquire\(BackgroundKeepAlivePolicy.WAKE_TIMEOUT_MS\)/);
   assert.match(service, /IMPORTANCE_HIGH/);
-  assert.match(read(native + 'AgentRuntime.kt'), /if \(id != null\) it\.stopNotificationRun\(id\)/);
+  assert.match(kotlinClass('AgentRuntime'), /if \(id != null\) it\.stopNotificationRun\(id\)/);
 });
 
 test('picker teardown retires the activity listener and handles a late worker submission', () => {
   const documents = read(native + 'PersonaDocuments.kt');
   assert.match(documents, /removeActivityEventListener\(this\)/);
   assert.match(documents, /RejectedExecutionException[\s\S]*promise.reject/);
-  assert.match(read(native + 'AgentModule.kt'), /personaDocuments\.close\(\)/i);
+  assert.match(kotlinClass('AgentModule'), /personaDocuments\.close\(\)/i);
 });
 
 test('native service registration, lease renewal and approvals use the active run set', () => {
-  const runtime = read(native + 'AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   const service = read(native + 'AgentService.kt');
   assert.match(runtime, /hasServiceRuns\(\).*lanes\.values\.any \{ it\.active \}/);
   assert.match(service, /manager\.notify\(id, ATTENTION_ID/);

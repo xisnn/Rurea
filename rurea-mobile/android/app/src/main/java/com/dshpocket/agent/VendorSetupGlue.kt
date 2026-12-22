@@ -24,6 +24,7 @@ import android.widget.TextView
 import com.dshpocket.agent.core.AssistedSetupHost
 import com.dshpocket.agent.core.AssistedSetupRunner
 import com.dshpocket.agent.core.AssistedVendorSetup
+import com.dshpocket.agent.core.AuthFailureHint
 import com.dshpocket.agent.background.BackgroundDisplayController
 import com.dshpocket.agent.core.DisplayDialogGuard
 import com.dshpocket.agent.core.GetpropPropertyReader
@@ -37,6 +38,7 @@ import com.dshpocket.agent.core.UiWindow
 import com.dshpocket.agent.core.VendorDeviceProfile
 import com.dshpocket.agent.core.VendorRomStrings
 import com.dshpocket.agent.core.VendorSetupProfile
+import org.json.JSONObject
 
 /**
  * R27.14 手机设置自动化的 Android 胶水层。
@@ -237,6 +239,8 @@ internal class AndroidAssistedSetupHost(
                 setPadding(overlayUi.dp(14), overlayUi.dp(10), overlayUi.dp(14), overlayUi.dp(10))
             }
             val params = overlayUi.params(WindowManager.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
+            // 提示条不接触摸：手势兜底点的是它下面的设置页。
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             runCatching { windowManager.addView(view, params) }
             banner = view
         }
@@ -464,10 +468,48 @@ internal fun vendorProfile(context: Context): VendorDeviceProfile = VendorSetupP
     androidMajor = Build.VERSION.RELEASE.substringBefore('.').toIntOrNull() ?: 0,
 )
 
-/** 一次「自动打开」：按当前状态算出要代点哪几步，然后交给无障碍编排。 */
+/** 引导页要的状态。会读厂商属性，最多阻塞几秒：必须在后台线程调用。 */
+internal fun vendorSetupState(context: Context): JSONObject {
+    val state = snapshot(context)
+    val profile = vendorProfile(context)
+    val route = VendorSetupProfile.developerOptions(profile)
+    val wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val developerPage = resolveSettingsPackage(context)?.let { settings ->
+        resolvesTo(context, Intent(SettingsIntentPlan.ACTION_DEVELOPMENT).setPackage(settings), settings)
+    } ?: false
+    return JSONObject()
+        .put(
+            "accessibility",
+            when (state.accessibility) {
+                SetupStateProbe.AccessibilityTriState.OFF -> "off"
+                SetupStateProbe.AccessibilityTriState.ENABLED_NOT_RUNNING -> "enabledNotRunning"
+                SetupStateProbe.AccessibilityTriState.ON -> "on"
+            },
+        )
+        .put("restricted", state.restricted == SetupStateProbe.RestrictedSetting.RESTRICTED)
+        .put("developerPage", developerPage)
+        .put("developerOptions", state.developerOptions)
+        .put("wirelessSupported", wirelessSupported)
+        .put("developerPath", VendorSetupProfile.versionPath(route) ?: JSONObject.NULL)
+        .put("autoAvailable", AssistedVendorSetup.autoAvailable(state.accessibility, wirelessSupported, route))
+        .put(
+            "authHint",
+            when (VendorSetupProfile.authFailureHint(profile.family)) {
+                AuthFailureHint.OPLUS_PERMISSION_MONITOR -> "oplus"
+                AuthFailureHint.XIAOMI_SECURE_USB_DEBUGGING -> "xiaomi"
+                AuthFailureHint.GENERIC -> JSONObject.NULL
+            },
+        )
+}
+
+/**
+ * 一次「自动打开」：按当前状态算出要代点哪几步，然后交给无障碍编排。会等用户处理系统确认框，必须在后台线程调用。
+ * 无线配对不需要「USB 调试」，所以不替用户打开它。
+ */
 internal fun runAssistedVendorSetup(
     service: AccessibilityService,
     overlayUi: AccessibilityOverlayUi,
+    pairingNeeded: Boolean,
     pairingStarter: () -> Boolean,
 ): AssistedVendorSetup.AssistedOutcome {
     val context = service.applicationContext
@@ -476,9 +518,16 @@ internal fun runAssistedVendorSetup(
     val state = snapshot(context)
     val plan = AssistedVendorSetup.AssistedPlan(
         needDeveloperOptions = !state.developerOptions,
-        needUsbDebugging = !state.usbDebugging,
         needWirelessDebugging = !state.wirelessDebugging,
-        needPairingCode = state.accessibility == SetupStateProbe.AccessibilityTriState.ON,
+        needPairingCode = pairingNeeded,
     )
-    return AssistedSetupRunner(AndroidAssistedSetupHost(service, overlayUi, pairingStarter)).run(plan, route)
+    // 先认这台手机自己的叫法，再退回内置译名。
+    val rom = AndroidRomResourceLookup(context)
+    fun labels(key: VendorRomStrings.RomStringKey, builtin: List<String>) =
+        (listOfNotNull(VendorRomStrings.resolveLabel(rom, profile.skin, key, builtin)) + builtin).distinct()
+    return AssistedSetupRunner(
+        AndroidAssistedSetupHost(service, overlayUi, pairingStarter),
+        labels(VendorRomStrings.RomStringKey.WIRELESS_DEBUGGING, AssistedSetupRunner.WIRELESS_LABELS),
+        labels(VendorRomStrings.RomStringKey.PAIRING_CODE, AssistedSetupRunner.PAIRING_LABELS),
+    ).run(plan, route)
 }

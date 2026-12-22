@@ -1,5 +1,7 @@
 import { NativeEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { getOutpostAgentNative } from './outpostBridge';
+import type { AccessibilityState } from './settingsPreflight';
+import type { GuideFailure } from './vendorSetupGuide';
 
 export const AGENT_STREAM_EVENT = 'agentStream';
 export const AGENT_CAPABILITIES_EVENT = 'agentCapabilitiesChanged';
@@ -149,6 +151,8 @@ export interface AgentStreamEvent {
   phase: AgentPhase;
   step: number;
   threadChanged?: boolean;
+  /** 审批、接管、工具步骤等推送里没带的内容变了，需要重读快照。 */
+  stateChanged?: boolean;
   batchEvent?: AgentRunEvent;
   progressEvent?: AgentRunEvent;
   deliverables?: AgentDeliverable[];
@@ -181,9 +185,11 @@ export interface AgentApproval {
   toolName: string;
   digest: string;
   expiresAt?: number;
+  /** Already in Chinese: ApprovalWording.kt words it for every approval card. */
   reason: string;
   code?: string;
   arguments: Record<string, unknown>;
+  argumentLabels?: Record<string, string>;
   risk: AgentApprovalRisk;
   /** Live per-snapshot state; the top-level backgroundLost is step-boundary only. */
   backgroundLost: boolean;
@@ -709,6 +715,8 @@ export interface PhoneCapabilities {
     | 'shortcut_only'
     | string
     | null;
+  /** 自动重连无障碍失败，且原因是「离开 Wi-Fi 后继续使用」没打开；后者表示端口也已关闭，要再连一次 Wi-Fi */
+  accessibilityReconnectBlock?: 'switch_off' | 'switch_off_needs_wifi' | null;
   overlayAllowed: boolean;
   screenLocked: boolean;
   notificationsEnabled?: boolean;
@@ -742,6 +750,8 @@ export interface BackgroundDisplayStatus {
   wifiConnected?: boolean;
   tcpKeepaliveEnabled?: boolean;
   tcpKeepaliveActive?: boolean;
+  /** Only in the reply to switching keepalive off: what happened to the open port. */
+  tcpKeepaliveClose?: 'NOT_LISTENING' | 'CLOSED' | 'IN_USE' | 'FAILED' | null;
   pairingGuideActive?: boolean;
   wirelessDebugging?: boolean;
   notificationsEnabled?: boolean;
@@ -751,6 +761,24 @@ export interface WirelessPairingSettingsResult {
   opened: boolean;
   guideShown?: boolean;
 }
+
+/** 手机设置引导要的状态，来自系统设置。 */
+export interface VendorSetupState {
+  accessibility: AccessibilityState;
+  /** 系统限制了侧载应用的无障碍权限，要先在应用信息里放开 */
+  restricted: boolean;
+  developerPage: boolean;
+  developerOptions: boolean;
+  wirelessSupported: boolean;
+  /** 这台手机连点版本号的路径；有总开关的手机为 null */
+  developerPath: string | null;
+  /** 能不能提供「自动打开」 */
+  autoAvailable: boolean;
+  authHint: 'oplus' | 'xiaomi' | null;
+}
+
+/** 一次「自动打开」的结果；manual = 这台手机要自己来。 */
+export type VendorSetupOutcome = 'done' | 'manual' | Exclude<GuideFailure, 'noPermission'>;
 
 export interface BackgroundShizukuOpenResult {
   opened: boolean;
@@ -1083,6 +1111,9 @@ interface NativeAgent {
   backgroundPairWireless(pairCode: string, port: number): Promise<string>;
   backgroundConnectBuiltin(port: number): Promise<string>;
   openWirelessDebuggingSettings(): Promise<string>;
+  vendorSetupState(): Promise<string>;
+  runVendorSetup(): Promise<string>;
+  openAppInfoSettings(): Promise<boolean>;
   openWifiSettings(): Promise<string>;
   backgroundFrame(): Promise<string | null>;
   backgroundForegroundApp?(): Promise<string>;
@@ -1599,6 +1630,9 @@ export const agentClient = {
     JSON.parse(await native().backgroundConnectBuiltin(port)) as BackgroundDisplayStatus,
   openWirelessDebuggingSettings: async () =>
     JSON.parse(await native().openWirelessDebuggingSettings()) as WirelessPairingSettingsResult,
+  vendorSetupState: async () => JSON.parse(await native().vendorSetupState()) as VendorSetupState,
+  runVendorSetup: async () => (await native().runVendorSetup()) as VendorSetupOutcome,
+  openAppInfoSettings: async () => native().openAppInfoSettings(),
   openWifiSettings: async () =>
     JSON.parse(await native().openWifiSettings()) as { opened: boolean },
   backgroundFrame: async () => native().backgroundFrame(),

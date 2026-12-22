@@ -16,13 +16,14 @@ import ts from 'typescript';
 
 import { containsExternalReference } from './support/reference-check.mjs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { createUiThreadMock } from './support/ui-thread-mock.mjs';
 
 const require = createRequire(import.meta.url);
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 
 const physics = loadSource('core/gesturePhysics.ts');
 
-function createAnimatedHookHarness({ reduced = false, width = 411, height = 890 } = {}) {
+function createAnimatedHookHarness({ reduced = false, width = 411, height = 890, uiThread = false } = {}) {
   const env = { reduced, width, height, fontScale: 1, keyboardDismissCount: 0, keyboard: {}, animations: [], back: null };
   let owner;
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -188,6 +189,10 @@ function createAnimatedHookHarness({ reduced = false, width = 411, height = 890 
     '../core/useBrand': { useDisplayName: () => 'Rurea' },
   };
 
+  // uiThread 打开后走真机的 Reanimated + RNGH 分支，默认仍是 Node 回退分支。
+  const ui = uiThread ? createUiThreadMock(react.useRef) : null;
+  if (ui) Object.assign(modules, ui.modules);
+
   function load(relPath) {
     const src = read('src/' + relPath);
     const { outputText } = ts.transpileModule(src, {
@@ -235,7 +240,7 @@ function createAnimatedHookHarness({ reduced = false, width = 411, height = 890 
     };
   }
 
-  return { env, load, mount };
+  return { env, ui, load, mount };
 }
 
 // ── 1. 悬浮圆形头像平滑纵向渐变羽化遮罩（无硬分割条） ────────────────────────
@@ -647,4 +652,54 @@ test('a reverse drag starts at the partial drawer position and ignores stale com
   controller.closePanHandlers.onPanResponderTerminate();
   assert.equal(harness.env.animations.at(-1).config.toValue, 1);
   hook.unmount();
+});
+
+// ── 真机分支：侧边抽屉的 UI 线程手势 ─────────────────────────────────────────
+
+function uiSidebar(initiallyOpen) {
+  const h = createAnimatedHookHarness({ uiThread: true });
+  const { useSidebarGesture } = h.load('components/AgentSidebarDrawer.tsx');
+  const state = { open: initiallyOpen };
+  const props = () => ({
+    open: state.open, enabled: true, screenWidth: 411, shouldYieldRef: { current: false },
+    onOpen: () => { state.open = true; }, onClose: () => { state.open = false; },
+  });
+  const hook = h.mount(useSidebarGesture, props());
+  const settle = () => { for (let i = 0; i < 3; i += 1) { h.ui.flush(); hook.render(props()); } };
+  settle();
+  const finger = (name) => h.ui.finger(() => hook.result[name], settle);
+  const finishMotion = () => { h.ui.animations.at(-1).finish(); settle(); };
+  return { state, hook, settle, finger, finishMotion, progress: () => hook.result.uiProgress.value };
+}
+
+test('UI thread drawer: an active drag survives vertical drift, reversal and a second finger', () => {
+  const opening = uiSidebar(false);
+  const open = opening.finger('openGesture').down(120, 300).move(150).move(170, 380).secondFinger().move(110, 380).move(330, 380);
+  assert.equal(open.active, true, 'intent checks only apply before activation');
+  open.up();
+  opening.finishMotion();
+  assert.equal(opening.state.open, true);
+  assert.equal(opening.progress(), 1);
+
+  const closing = uiSidebar(true);
+  const close = closing.finger('closeGesture').down(300, 300).move(270).move(260, 380).move(60, 380);
+  assert.equal(close.active, true);
+  close.up();
+  closing.finishMotion();
+  assert.equal(closing.state.open, false);
+  assert.equal(closing.progress(), 0);
+});
+
+test('UI thread drawer: a drag cancelled by the system returns to where it started', () => {
+  const opening = uiSidebar(false);
+  opening.finger('openGesture').down(120, 300).move(150).move(380).cancel();
+  opening.finishMotion();
+  assert.equal(opening.state.open, false, 'a cancelled drag must not open the drawer');
+  assert.equal(opening.progress(), 0);
+
+  const closing = uiSidebar(true);
+  closing.finger('closeGesture').down(300, 300).move(270).move(20).cancel();
+  closing.finishMotion();
+  assert.equal(closing.state.open, true, 'a cancelled drag must not close the drawer');
+  assert.equal(closing.progress(), 1);
 });

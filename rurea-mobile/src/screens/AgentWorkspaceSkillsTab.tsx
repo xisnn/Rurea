@@ -343,7 +343,7 @@ export function AgentWorkspaceSkillsTab({
     return skill && canUseSkillInBuddy(skill, buddyId) ? skill : null;
   }, []);
 
-  const useSkillInChat = useCallback(
+  const openSkillInChat = useCallback(
     async (skill: AgentSkill) => {
       try {
         const visibleSkill = await getCurrentVisibleSkill(skill.id);
@@ -1103,7 +1103,7 @@ export function AgentWorkspaceSkillsTab({
                     <Text style={styles.sheetSecondaryBtnText}>定时</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => void useSkillInChat(detailSkill)}
+                    onPress={() => void openSkillInChat(detailSkill)}
                     disabled={!detailSkillUsable || skillBusy}
                     accessibilityRole="button"
                     accessibilityLabel={`填入对话 ${detailSkill.name ?? detailSkill.title}`}

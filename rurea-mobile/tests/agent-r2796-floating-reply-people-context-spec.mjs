@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const peopleContext = loadSource('core/peopleContext.ts', {
   'react-native': { NativeModules: {}, Platform: { OS: 'android' } },
@@ -19,7 +20,7 @@ test('4. PeopleContext is wired into LocalConfiguration backup, AgentModule brid
   assert.match(localCfg, /people\.validateBackupJson\(it\)/);
   assert.match(localCfg, /peopleBackup\?\.let\(people::restoreBackupJson\)/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   for (const method of [
     'fun getPeopleContext(',
     'fun savePersonContext(',

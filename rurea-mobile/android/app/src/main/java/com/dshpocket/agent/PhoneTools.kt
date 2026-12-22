@@ -15,6 +15,7 @@ import com.dshpocket.agent.core.PlaybookObservation
 import com.dshpocket.agent.core.PlaybookRunTracker
 import com.dshpocket.agent.core.PhoneCoordinatePolicy
 import com.dshpocket.agent.core.PhoneOpenPolicy
+import com.dshpocket.agent.core.ScreenCapture
 import com.dshpocket.agent.core.SensitiveEscapePolicy
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
@@ -764,6 +765,19 @@ internal class PhoneScreenshotTool(
     }
 
     fun withCapture(vision: Boolean, deliver: (PhoneSnapshot, PhoneScreenshotResult, android.graphics.Rect, () -> ToolOutput?) -> ToolOutput): ToolOutput {
+        var asked = false // The vision model costs money: never ask it twice for one call.
+        return ScreenCapture.retrying(
+            errorOf = { if (it.status == ToolStatus.OK || asked) null else it.content },
+            pause = { interrupt() == null && PhoneBridge.sleepCancellable(it) },
+        ) {
+            capture(vision) { screen, shot, visible, validate ->
+                asked = vision
+                deliver(screen, shot, visible, validate)
+            }
+        }
+    }
+
+    private fun capture(vision: Boolean, deliver: (PhoneSnapshot, PhoneScreenshotResult, android.graphics.Rect, () -> ToolOutput?) -> ToolOutput): ToolOutput {
         val display = PhoneBridge.currentDisplayId()
         fun interrupted(): ToolOutput? {
             val reason = interrupt() ?: when {
@@ -779,10 +793,12 @@ internal class PhoneScreenshotTool(
         captureGuard(screen, vision)?.let { return it }
         if (screen.displayId != display) return ToolOutput(ToolStatus.DENIED, "BACKGROUND_DISPLAY_LOST")
         val service = OutpostAccessibilityService.instance ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
-        val revision = service.captureRevision
+        // Not every content event: apps also report updates of pages nobody sees. Both snapshots must be equal instead.
+        val revision = service.windowRevision(display)
         val visible = service.unobscuredBounds(screen.displayId, screen.windowId, false)
             ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
-        val captured = PhoneBridge.captureScreenshot(context, recordCoordinates = false)
+        val floating = service.ownOverlayBounds(display)
+        val captured = PhoneBridge.captureScreenshot(context, recordCoordinates = false, windowId = screen.windowId)
         if (captured.error != null || captured.jpegBytes == null) {
             return ToolOutput(ToolStatus.ERROR, captured.error ?: "SCREENSHOT_EMPTY")
         }
@@ -791,7 +807,7 @@ internal class PhoneScreenshotTool(
         val after = PhoneBridge.snapshot()
         captureGuard(after, vision)?.let { return it }
         interrupted()?.let { return it }
-        if (service !== OutpostAccessibilityService.instance || revision != service.captureRevision ||
+        if (service !== OutpostAccessibilityService.instance || revision != service.windowRevision(display) ||
             visible != service.unobscuredBounds(after.displayId, after.windowId, false) || captured.displayId != screen.displayId || captured.displayId != after.displayId ||
             screen.windowId != after.windowId || screen.packageName != after.packageName || after.truncated || screen.error != after.error ||
             screen.elements.filter { it.masked || it.isPassword } != after.elements.filter { it.masked || it.isPassword } ||
@@ -799,9 +815,11 @@ internal class PhoneScreenshotTool(
         ) {
             return ToolOutput(ToolStatus.ERROR, "SCREEN_CHANGED_DURING_CAPTURE: capture the current display again")
         }
-        val shot = SomScreenshotRenderer.redact(captured, screen, visible) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+        val covered = if (captured.appOnly) emptyList() else floating + service.ownOverlayBounds(display)
+        val shot = SomScreenshotRenderer.redact(captured, screen, visible, covered) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
         fun validate(): ToolOutput? = interrupted() ?: if (service !== OutpostAccessibilityService.instance ||
-            revision != service.captureRevision || visible != service.unobscuredBounds(display, screen.windowId, false)) {
+            revision != service.windowRevision(display) || visible != service.unobscuredBounds(display, screen.windowId, false) ||
+            OutpostAccessibilityService.fingerprintOf(PhoneBridge.snapshot()) != OutpostAccessibilityService.fingerprintOf(screen)) {
             ToolOutput(ToolStatus.DENIED, "SCREEN_CHANGED_DURING_CAPTURE")
         } else null
         return deliver(screen, shot, visible, ::validate)

@@ -57,7 +57,6 @@ import {
   isBackgroundFailureState,
   isRecoverableInterruptedReason,
 } from '../core/agentRecovery';
-import { reconcileAgentThread } from '../core/agentScreenRefresh';
 import {
   commitLatestSkillLoad,
   createSkillLoadCoordinator,
@@ -75,7 +74,7 @@ import {
   useButlerPolling,
 } from '../core/agentStore';
 import { isActiveAgentPhase, resolveStreamingBubble } from '../core/agentStream';
-import { formatModelBadge } from '../core/agentUi';
+import { describeAgentTool, formatModelBadge } from '../core/agentUi';
 import {
   getFloatingAvatarSnapshot,
   hydrateFloatingAvatar,
@@ -90,7 +89,7 @@ import {
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
 import { getThreadDraft, hydrateDrafts, saveThreadDraft } from '../core/draftStore';
 import { getModelThinkingSpec, normalizeEffortForModel } from '../core/modelThinking';
-import { dismissResumeCard, phoneOperationReady } from '../core/onboarding';
+import { dismissResumeCard, phoneOperationReady, type OnboardingStep } from '../core/onboarding';
 import { useDisplayName } from '../core/useBrand';
 import { openDocument, workspaceDocument } from '../core/useDocumentViewer';
 import { haptic } from '../design/haptics';
@@ -104,6 +103,7 @@ import { AgentButlerTopBar } from './AgentButlerTopBar';
 import { describeBackgroundIssue, useAgentButlerActions } from './useAgentButlerActions';
 import { useAgentButlerIntake } from './useAgentButlerIntake';
 import { useAgentButlerScroll } from './useAgentButlerScroll';
+import { useAgentButlerThread } from './useAgentButlerThread';
 
 const PIP_CORNER_STORAGE_KEY = 'rurea.pipCorner.v2';
 const MAX_DRAFT = 4000;
@@ -125,6 +125,7 @@ const AndroidChatImeInsets =
         ViewProps & {
           readingScope?: string;
           restInset: number;
+          liftsHistory: boolean;
           onImeOverlapChange: (event: NativeSyntheticEvent<{ bottom: number }>) => void;
         }
       >('RureaChatImeInsets')
@@ -189,7 +190,7 @@ export function AgentButlerScreen({
     });
   }, []);
 
-  const [thread, setThread] = useState<AgentThreadMessage[]>([]);
+  const { thread, setThread, threadRead, refreshThread, leaveThread } = useAgentButlerThread();
   const [searchWindow, setSearchWindow] = useState<{
     anchor: string;
     rows: AgentThreadMessage[];
@@ -288,7 +289,6 @@ export function AgentButlerScreen({
   const previousPhase = useRef<string | null>(null);
   const prevBgConnectedRef = useRef(false);
   const snapshotReadId = useRef(0);
-  const threadReadId = useRef(0);
   const backgroundReadId = useRef(0);
   const sessionsReadId = useRef(0);
   const phaseRef = useRef<AgentSnapshot['phase']>('idle');
@@ -432,25 +432,12 @@ export function AgentButlerScreen({
     }
   }, []);
 
-  const refreshThread = useCallback(async () => {
-    const readId = ++threadReadId.current;
-    try {
-      const next = await agentClient.thread();
-      if (readId === threadReadId.current) {
-        setThread((previous) => reconcileAgentThread(previous, next));
-      }
-    } catch {
-      // Live status remains usable even if thread read fails.
-    }
-  }, []);
-
   const showSession = useCallback(
     (next: AgentSessionsState) => {
       ++sessionsReadId.current;
       const incomingId = next.activeSessionId;
       if (selectedThread.current && selectedThread.current !== incomingId) {
         ++snapshotReadId.current;
-        ++threadReadId.current;
         void saveThreadDraft(
           selectedThread.current,
           liveComposer.current.text,
@@ -462,7 +449,7 @@ export function AgentButlerScreen({
         setDraft(saved.text);
         setStagedAttachments(saved.files);
         resetScrollRef.current();
-        setThread([]);
+        leaveThread(next.sessions.find((session) => session.id === incomingId)?.messageCount === 0);
         setSearchWindow(null);
         storeSnapshot(null);
         patchUi({ slashTrayOpen: false, overlayAttention: false });
@@ -493,7 +480,7 @@ export function AgentButlerScreen({
       setSessionsState(next);
       setSessionsLocal(next.sessions);
     },
-    [patchUi],
+    [leaveThread, patchUi],
   );
 
   const refreshSessions = useCallback(async () => {
@@ -608,7 +595,10 @@ export function AgentButlerScreen({
   const configured = Boolean(settings?.hasKey && settings.model);
   const modelBadge = useMemo(() => formatModelBadge(settings), [settings]);
   const latestEventSummary = useMemo(
-    () => (events.length > 0 ? formatTimelineEvent(events[events.length - 1]).label : null),
+    () => {
+      const latest = events[events.length - 1];
+      return latest ? formatTimelineEvent(latest, describeAgentTool(latest.toolName).title).label : null;
+    },
     [events],
   );
   const pipModel = useMemo(
@@ -704,7 +694,7 @@ export function AgentButlerScreen({
   const liveDeliverableCount = streamingBubble.deliverables?.length ?? 0;
 
   const showWelcome =
-    thread.length === 0 && !running && !pending && !handoff && events.length === 0;
+    threadRead && thread.length === 0 && !running && !pending && !handoff && events.length === 0;
   const showFloatingAvatar = floatingAvatar && !showWelcome && !uiFlags.titleEditing;
   const floatingAvatarInset = showFloatingAvatar
     ? Math.max(FLOATING_AVATAR_SIZE, layout.floatingAvatarHeight) + tv.space.xs
@@ -869,7 +859,6 @@ export function AgentButlerScreen({
     showSession,
     handleDraftChange: actions.handleDraftChange,
     voiceResult: actions.voiceResult,
-    openVoiceCall: actions.openVoiceCall,
     reportError,
     showDialog,
     nav,
@@ -940,14 +929,19 @@ export function AgentButlerScreen({
     ],
   );
 
+  const sidebarChildYieldRef = useRef<(() => void) | undefined>(undefined);
   const markHorizontalChildTouch = useCallback(() => {
     horizontalChildLockRef.current = true;
+    sidebarChildYieldRef.current?.();
   }, []);
   const openSidebar = useCallback(() => {
     Keyboard.dismiss();
     void refreshSessions();
     patchUi({ sidebarOpen: true });
   }, [patchUi, refreshSessions]);
+  const closeSidebar = useCallback(() => {
+    patchUi({ sidebarOpen: false });
+  }, [patchUi]);
   const openSessionInfo = useCallback(() => {
     void refreshSessions();
     patchUi({ sessionInfoOpen: true });
@@ -966,8 +960,9 @@ export function AgentButlerScreen({
     screenWidth: windowDims.width,
     shouldYieldRef: horizontalChildLockRef,
     onOpen: openSidebar,
-    onClose: () => patchUi({ sidebarOpen: false }),
+    onClose: closeSidebar,
   });
+  sidebarChildYieldRef.current = sidebarGesture.markChildYield;
 
   const changePipCorner = useCallback((next: PipCorner) => {
     setPip((prev) => ({ ...prev, corner: next }));
@@ -975,6 +970,164 @@ export function AgentButlerScreen({
   }, []);
   const changePipRect = useCallback((next: PipRect) => {
     setPip((prev) => ({ ...prev, rect: next }));
+  }, []);
+  const changePipMode = useCallback((mode: AgentPipSizeMode) => {
+    setPip((prev) => (prev.mode === mode ? prev : { ...prev, mode }));
+  }, []);
+
+  const handleTopBarHeightChange = useCallback((h: number) => {
+    setLayout((prev) => (prev.topBarHeight === h ? prev : { ...prev, topBarHeight: h }));
+  }, []);
+  const handleChatBoundsChange = useCallback((width: number, height: number) => {
+    setLayout((prev) =>
+      prev.chatBounds?.width === width && prev.chatBounds?.height === height
+        ? prev
+        : { ...prev, chatBounds: { width, height } },
+    );
+  }, []);
+  const handleFloatingAvatarHeightChange = useCallback((h: number) => {
+    setLayout((prev) => (prev.floatingAvatarHeight === h ? prev : { ...prev, floatingAvatarHeight: h }));
+  }, []);
+  const handleComposerHeightChange = useCallback((h: number) => {
+    setLayout((prev) => (prev.composerBodyHeight === h ? prev : { ...prev, composerBodyHeight: h }));
+  }, []);
+  const handleContinueOnboarding = useCallback(
+    (step: OnboardingStep) =>
+      nav.push('AgentSettings', { page: step === 'phone' ? 'phone' : 'model' }),
+    [nav],
+  );
+  const onboardingStateRef = useRef(intake.onboarding.state);
+  onboardingStateRef.current = intake.onboarding.state;
+  const persistOnboardingRef = useRef(intake.persistOnboarding);
+  persistOnboardingRef.current = intake.persistOnboarding;
+  const handleDismissOnboardingCard = useCallback(() => {
+    if (onboardingStateRef.current) {
+      persistOnboardingRef.current(dismissResumeCard(onboardingStateRef.current));
+    }
+  }, []);
+  const handleFillDraft = useCallback(
+    (text: string) => {
+      actions.handleDraftChange(text);
+      bumpComposerFocus();
+    },
+    [actions.handleDraftChange, bumpComposerFocus],
+  );
+  const handleSendSuggestion = useCallback(
+    (prompt: string) => actions.submitGoal(prompt, false),
+    [actions.submitGoal],
+  );
+  const handleWithdrawSteer = useCallback(
+    (threadId: string, messageId: string) => {
+      void agentClient
+        .withdrawThreadSteer(threadId, messageId)
+        .then((next) => setSnapshot(next))
+        .catch((failure) => reportError('action', failure));
+    },
+    [reportError, setSnapshot],
+  );
+  const handleOpenBackgroundDisplay = useCallback(() => nav.push('BackgroundDisplay'), [nav]);
+  const handleOpenBrowser = useCallback(
+    (threadId?: string) => nav.push('Browser', threadId ? { threadId } : undefined),
+    [nav],
+  );
+  const handleOpenFailoverSheet = useCallback((runId: string) => {
+    Keyboard.dismiss();
+    setModelSheet({ open: true, busy: false, error: null, failoverRunId: runId });
+  }, []);
+  const handleQueueAction = useCallback(
+    (origin: string, task: Parameters<typeof actions.actOnQueue>[1], action: 'edit' | 'steer') => {
+      void actions.actOnQueue(origin, task, action);
+    },
+    [actions.actOnQueue],
+  );
+  const backgroundStateRef = useRef(background?.state ?? null);
+  backgroundStateRef.current = background?.state ?? null;
+  const handleDismissBgNotice = useCallback(() => {
+    setErrors((prev) => ({ ...prev, dismissedBgState: backgroundStateRef.current }));
+  }, []);
+  const handleOpenSkillsManage = useCallback(() => {
+    patchUi({ slashTrayOpen: false });
+    nav.push('AgentWorkspace', { initialTab: 'skills', manageAllSkills: false });
+  }, [nav, patchUi]);
+  const handleCloseSlashTray = useCallback(() => patchUi({ slashTrayOpen: false }), [patchUi]);
+  const handleToggleSlashTray = useCallback(() => {
+    setUiFlags((prev) => ({ ...prev, slashTrayOpen: !prev.slashTrayOpen }));
+  }, []);
+  const handleOpenAttachSheet = useCallback(() => patchUi({ attachSheetOpen: true }), [patchUi]);
+  const handleOpenTeachSheet = useCallback(() => patchUi({ teachOpen: true }), [patchUi]);
+  const handleInstallPack = useCallback(() => {
+    showDialog('离线语音识别', '可以安装离线语音包继续使用麦克风。', [
+      { text: '稍后', style: 'cancel' },
+      { text: '安装语音包', onPress: () => nav.push('SpeechSettings') },
+    ]);
+  }, [nav, showDialog]);
+  const handleCloseTeach = useCallback(() => patchUi({ teachOpen: false }), [patchUi]);
+  const handleSavedTeach = useCallback(() => {
+    patchUi({ teachOpen: false });
+    void refreshSkills();
+    nav.push('AgentWorkspace', { initialTab: 'skills', manageAllSkills: false });
+  }, [nav, patchUi, refreshSkills]);
+  const handleCloseSessionInfo = useCallback(() => patchUi({ sessionInfoOpen: false }), [patchUi]);
+  const handleOpenBuddyPanel = useCallback(
+    (panel: { session: AgentSessionSummary | null; creating?: boolean; tab: BuddyTab }) => {
+      setOverlays((prev) => ({ ...prev, buddyPanel: panel }));
+    },
+    [],
+  );
+  const showWelcomeRef = useRef(showWelcome);
+  showWelcomeRef.current = showWelcome;
+  const handleCloseBuddyPanel = useCallback(() => {
+    setOverlays((prev) => ({ ...prev, buddyPanel: null }));
+    if (showWelcomeRef.current) void loadWelcomeCache(false);
+  }, [loadWelcomeCache]);
+  const handleBuddyDispatch = useCallback(() => {
+    void refreshSessions();
+  }, [refreshSessions]);
+  const handleBuddySessions = useCallback(
+    (state: AgentSessionsState) => {
+      showSession(state);
+      void Promise.all([refresh(), refreshThread(), refreshSessions()]);
+    },
+    [refresh, refreshSessions, refreshThread, showSession],
+  );
+  const hasPendingApprovalRef = useRef(Boolean(pending));
+  hasPendingApprovalRef.current = Boolean(pending);
+  // scrollCtrl 每次渲染都是新对象；只依赖其中稳定的成员，否则 AgentButlerOverlays 的 memo 永远失效。
+  const { attentionCardYRef, scrollRef, setFollowing } = scrollCtrl;
+  const handleOpenPipAttention = useCallback(() => {
+    setPip((prev) => ({ ...prev, mode: 'compact' }));
+    setFollowing(false);
+    scrollRef.current?.scrollTo({
+      y: attentionCardYRef.current[hasPendingApprovalRef.current ? 'approval' : 'handoff'],
+      animated: !reduceMotion,
+    });
+  }, [attentionCardYRef, reduceMotion, scrollRef, setFollowing]);
+  const handleOpenBackgroundFullscreen = useCallback(() => {
+    setPip((prev) => ({ ...prev, mode: 'compact' }));
+    nav.push('BackgroundDisplay', { initialFullscreen: true });
+  }, [nav]);
+  const handleOpenMiniApps = useCallback(() => nav.push('MiniApps'), [nav]);
+  const handleOpenBrowserSimple = useCallback(() => nav.push('Browser'), [nav]);
+  const handleOpenFiles = useCallback(
+    () => nav.push('AgentWorkspace', { initialTab: 'files', manageAllSkills: false }),
+    [nav],
+  );
+  const handleOpenReminders = useCallback(
+    () => nav.push('AgentWorkspace', { initialTab: 'reminders', manageAllSkills: false }),
+    [nav],
+  );
+  const handleOpenSettings = useCallback(() => nav.push('AgentSettings'), [nav]);
+  const handleOpenModelSettingsFromSheet = useCallback(() => {
+    setModelSheet((prev) => ({ ...prev, failoverRunId: null, open: false }));
+    nav.push('AgentSettings');
+  }, [nav]);
+  const handleCloseModelSheet = useCallback(() => {
+    setModelSheet((prev) => ({ ...prev, failoverRunId: null, open: false }));
+  }, []);
+  const handleCloseAttachSheet = useCallback(() => patchUi({ attachSheetOpen: false }), [patchUi]);
+  const handleActionMessageError = useCallback((msg: string) => reportError('action', new Error(msg)), [reportError]);
+  const handleClosePreviewDeliverable = useCallback(() => {
+    setOverlays((prev) => ({ ...prev, previewDeliverable: null }));
   }, []);
 
   if (!intake.onboarding.progress) return <View style={styles.root} />;
@@ -1015,6 +1168,7 @@ export function AgentButlerScreen({
           style={StyleSheet.absoluteFill}
           readingScope={scrollCtrl.scrollUi.reading ? undefined : `${activeSession?.id ?? 'default'}:${thread.length}:${showWelcome ? 1 : 0}`}
           restInset={insets.bottom}
+          liftsHistory={!showWelcome}
           onImeOverlapChange={({ nativeEvent: { bottom } }) => {
             const next = Math.max(0, Math.round(bottom));
             setLayout((prev) => (prev.kbHeight === next ? prev : { ...prev, kbHeight: next }));
@@ -1034,7 +1188,7 @@ export function AgentButlerScreen({
         showWelcome={showWelcome}
         titleEditing={uiFlags.titleEditing}
         onTitleEditingChange={onTitleEditingChange}
-        onTopBarHeightChange={(h) => setLayout((prev) => (prev.topBarHeight === h ? prev : { ...prev, topBarHeight: h }))}
+        onTopBarHeightChange={handleTopBarHeightChange}
         onOpenSidebar={openSidebar}
         onOpenSessionInfo={openSessionInfo}
         onRenameActiveSession={actions.renameActiveSession}
@@ -1058,6 +1212,7 @@ export function AgentButlerScreen({
         showFloatingAvatar={showFloatingAvatar}
         floatingAvatarInset={floatingAvatarInset}
         openPanHandlers={sidebarGesture.openPanHandlers}
+        openGesture={sidebarGesture.openGesture}
         scrollRef={scrollCtrl.scrollRef}
         scrollOffsetRef={scrollCtrl.scrollOffsetRef}
         attentionCardYRef={scrollCtrl.attentionCardYRef}
@@ -1089,21 +1244,13 @@ export function AgentButlerScreen({
         showTimelineA11yNotice={showTimelineA11yNotice}
         runFailurePlan={runFailurePlan}
         actionErrorPlan={actionErrorPlan}
-        draftTrimmed={draft.trim()}
-        showJumpFab={scrollCtrl.scrollUi.showJumpFab}
+        draftTrimmed={actionErrorPlan ? draft.trim() : ''}
+        showJumpFab={scrollCtrl.showJumpFab}
         hasNewBelow={scrollCtrl.scrollUi.hasNewBelow}
         jumpFabYield={jumpFabYield}
         markHorizontalChildTouch={markHorizontalChildTouch}
-        onChatBoundsChange={(width, height) =>
-          setLayout((prev) =>
-            prev.chatBounds?.width === width && prev.chatBounds?.height === height
-              ? prev
-              : { ...prev, chatBounds: { width, height } },
-          )
-        }
-        onFloatingAvatarHeightChange={(h) =>
-          setLayout((prev) => (prev.floatingAvatarHeight === h ? prev : { ...prev, floatingAvatarHeight: h }))
-        }
+        onChatBoundsChange={handleChatBoundsChange}
+        onFloatingAvatarHeightChange={handleFloatingAvatarHeightChange}
         onViewportLayout={scrollCtrl.handleViewportLayout}
         onScrollBeginDrag={scrollCtrl.onScrollBeginDrag}
         onScrollEndDrag={scrollCtrl.onScrollEndDrag}
@@ -1112,21 +1259,13 @@ export function AgentButlerScreen({
         onScroll={scrollCtrl.onScroll}
         onContentSizeChange={scrollCtrl.onContentSizeChange}
         onOpenSessionInfo={openSessionInfo}
-        onContinueOnboarding={(step) => nav.push('AgentSettings', { page: step === 'phone' ? 'phone' : 'model' })}
-        onDismissOnboardingCard={() => {
-          if (intake.onboarding.state) intake.persistOnboarding(dismissResumeCard(intake.onboarding.state));
-        }}
+        onContinueOnboarding={handleContinueOnboarding}
+        onDismissOnboardingCard={handleDismissOnboardingCard}
         onResumeFromCheckpoint={actions.resumeFromCheckpoint}
-        onFillDraftFromRecovery={(goal) => {
-          actions.handleDraftChange(goal);
-          bumpComposerFocus();
-        }}
+        onFillDraftFromRecovery={handleFillDraft}
         onDismissRecovery={actions.dismissRecovery}
-        onSelectPrompt={(prompt) => {
-          actions.handleDraftChange(prompt);
-          bumpComposerFocus();
-        }}
-        onSendSuggestion={(prompt) => actions.submitGoal(prompt, false)}
+        onSelectPrompt={handleFillDraft}
+        onSendSuggestion={handleSendSuggestion}
         onJumpToBottom={scrollCtrl.jumpToBottom}
         onSelectSession={actions.selectSession}
         onScrollToHighlight={scrollCtrl.scrollToHighlight}
@@ -1134,28 +1273,20 @@ export function AgentButlerScreen({
         onPreviewDeliverable={previewDeliverableFromTap}
         onOpenMiniApp={openMiniApp}
         onSnapshotChange={setSnapshot}
-        onWithdrawSteer={(threadId, messageId) => {
-          void agentClient
-            .withdrawThreadSteer(threadId, messageId)
-            .then((next) => setSnapshot(next))
-            .catch((failure) => reportError('action', failure));
-        }}
+        onWithdrawSteer={handleWithdrawSteer}
         onOpenShizuku={actions.openShizuku}
         onRetryBackground={actions.retryBackground}
-        onOpenBackgroundDisplay={() => nav.push('BackgroundDisplay')}
+        onOpenBackgroundDisplay={handleOpenBackgroundDisplay}
         onStop={actions.stop}
         onStreamAdvance={scrollCtrl.handleStreamAdvance}
         onOpenAccessibility={actions.openAccessibility}
         onDecideApproval={actions.decide}
-        onOpenBrowser={(threadId) => nav.push('Browser', threadId ? { threadId } : undefined)}
+        onOpenBrowser={handleOpenBrowser}
         onHandoffAction={actions.handoffAction}
         onResumeHandoff={actions.resumeHandoff}
         onRecoveryAction={actions.handleRecoveryAction}
-        onOpenFailoverSheet={(runId) => {
-          Keyboard.dismiss();
-          setModelSheet({ open: true, busy: false, error: null, failoverRunId: runId });
-        }}
-        onQueueAction={(origin, task, action) => void actions.actOnQueue(origin, task, action)}
+        onOpenFailoverSheet={handleOpenFailoverSheet}
+        onQueueAction={handleQueueAction}
       />
 
       <AgentButlerComposer
@@ -1179,6 +1310,7 @@ export function AgentButlerScreen({
         backgroundIssueAction={backgroundIssueAction}
         backgroundBusy={uiFlags.backgroundBusy}
         autoStartEnabled={uiFlags.autoStartEnabled}
+        accessibilityReconnectBlock={phone?.accessibilityReconnectBlock}
         showSlashTray={showSlashTray}
         slashQuery={slashQuery}
         traySkills={traySkills}
@@ -1188,32 +1320,22 @@ export function AgentButlerScreen({
         activeEffectiveEffort={activeEffectiveEffort}
         voiceCalls={voiceCalls}
         composerFocus={uiFlags.composerFocus}
-        onComposerHeightChange={(h) =>
-          setLayout((prev) => (prev.composerBodyHeight === h ? prev : { ...prev, composerBodyHeight: h }))
-        }
+        onComposerHeightChange={handleComposerHeightChange}
         onBackgroundIssue={actions.handleBackgroundIssue}
         onDisableAutoStart={actions.disableAutoStart}
-        onDismissBgNotice={() => setErrors((prev) => ({ ...prev, dismissedBgState: background?.state ?? null }))}
+        onDismissBgNotice={handleDismissBgNotice}
         onSelectSkill={actions.handleSelectSkill}
-        onOpenSkillsManage={() => {
-          patchUi({ slashTrayOpen: false });
-          nav.push('AgentWorkspace', { initialTab: 'skills', manageAllSkills: false });
-        }}
-        onCloseSlashTray={() => patchUi({ slashTrayOpen: false })}
-        onToggleSlashTray={() => setUiFlags((prev) => ({ ...prev, slashTrayOpen: !prev.slashTrayOpen }))}
+        onOpenSkillsManage={handleOpenSkillsManage}
+        onCloseSlashTray={handleCloseSlashTray}
+        onToggleSlashTray={handleToggleSlashTray}
         onOpenModelSheet={openModelSheet}
-        onOpenAttachSheet={() => patchUi({ attachSheetOpen: true })}
-        onOpenTeachSheet={() => patchUi({ teachOpen: true })}
+        onOpenAttachSheet={handleOpenAttachSheet}
+        onOpenTeachSheet={handleOpenTeachSheet}
         onDraftChange={actions.handleDraftChange}
         onRemoveAttachment={actions.handleRemoveAttachment}
         onSend={actions.send}
         onVoiceResult={actions.voiceResult}
-        onInstallPack={() =>
-          showDialog('离线语音识别', '可以安装离线语音包继续使用麦克风。', [
-            { text: '稍后', style: 'cancel' },
-            { text: '安装语音包', onPress: () => nav.push('SpeechSettings') },
-          ])
-        }
+        onInstallPack={handleInstallPack}
         onVoiceCall={actions.openVoiceCall}
         onStop={actions.stop}
       />
@@ -1259,68 +1381,45 @@ export function AgentButlerScreen({
         pipViewportTop={layout.topBarHeight + floatingAvatarInset}
         docShelfTop={Math.max(96, layout.topBarHeight)}
         composerHeight={composerHeight}
-        onCloseTeach={() => patchUi({ teachOpen: false })}
-        onSavedTeach={() => {
-          patchUi({ teachOpen: false });
-          void refreshSkills();
-          nav.push('AgentWorkspace', { initialTab: 'skills', manageAllSkills: false });
-        }}
-        onCloseSessionInfo={() => patchUi({ sessionInfoOpen: false })}
+        onCloseTeach={handleCloseTeach}
+        onSavedTeach={handleSavedTeach}
+        onCloseSessionInfo={handleCloseSessionInfo}
         onRenameSession={actions.renameSessionById}
         onOpenModelSheet={openModelSheet}
         onOpenSidebar={openSidebar}
         onClearThread={actions.clearThread}
-        onOpenBuddyPanel={(panel) => setOverlays((prev) => ({ ...prev, buddyPanel: panel }))}
-        onCloseBuddyPanel={() => {
-          setOverlays((prev) => ({ ...prev, buddyPanel: null }));
-          if (showWelcome) void loadWelcomeCache(false);
-        }}
-        onBuddyDispatch={() => void refreshSessions()}
-        onBuddySessions={(state) => {
-          showSession(state);
-          void Promise.all([refresh(), refreshThread(), refreshSessions()]);
-        }}
-        onOpenPipAttention={() => {
-          setPip((prev) => ({ ...prev, mode: 'compact' }));
-          scrollCtrl.setFollowing(false);
-          scrollCtrl.scrollRef.current?.scrollTo({
-            y: scrollCtrl.attentionCardYRef.current[pending ? 'approval' : 'handoff'],
-            animated: !reduceMotion,
-          });
-        }}
-        onOpenBackgroundSettings={() => nav.push('BackgroundDisplay')}
-        onOpenBackgroundFullscreen={() => {
-          setPip((prev) => ({ ...prev, mode: 'compact' }));
-          nav.push('BackgroundDisplay', { initialFullscreen: true });
-        }}
+        onOpenBuddyPanel={handleOpenBuddyPanel}
+        onCloseBuddyPanel={handleCloseBuddyPanel}
+        onBuddyDispatch={handleBuddyDispatch}
+        onBuddySessions={handleBuddySessions}
+        onOpenPipAttention={handleOpenPipAttention}
+        onOpenBackgroundSettings={handleOpenBackgroundDisplay}
+        onOpenBackgroundFullscreen={handleOpenBackgroundFullscreen}
         onStopBackground={actions.stopBackground}
         onChangePipCorner={changePipCorner}
         onChangePipRect={changePipRect}
-        onChangePipMode={(mode) => setPip((prev) => ({ ...prev, mode }))}
-        onCloseSidebar={() => patchUi({ sidebarOpen: false })}
+        onChangePipMode={changePipMode}
+        onCloseSidebar={closeSidebar}
         onCreateSession={actions.createNewSession}
         onSelectSession={actions.selectSession}
         onDeleteSession={actions.confirmDeleteSession}
-        onOpenMiniApps={() => nav.push('MiniApps')}
-        onOpenBrowser={() => nav.push('Browser')}
-        onOpenFiles={() => nav.push('AgentWorkspace', { initialTab: 'files', manageAllSkills: false })}
-        onOpenReminders={() => nav.push('AgentWorkspace', { initialTab: 'reminders', manageAllSkills: false })}
-        onOpenSettings={() => nav.push('AgentSettings')}
+        onOpenMiniApps={handleOpenMiniApps}
+        onOpenBrowser={handleOpenBrowserSimple}
+        onOpenFiles={handleOpenFiles}
+        onOpenReminders={handleOpenReminders}
+        onOpenSettings={handleOpenSettings}
         onSelectProfile={actions.switchQuickProfile}
         onSelectProfileModel={actions.switchQuickProfileModel}
         onSelectEffort={actions.selectQuickEffort}
         onSelectWebSearchMode={actions.selectQuickWebSearchMode}
         onCompactSession={actions.compactActiveSession}
-        onOpenModelSettingsFromSheet={() => {
-          setModelSheet((prev) => ({ ...prev, failoverRunId: null, open: false }));
-          nav.push('AgentSettings');
-        }}
-        onCloseModelSheet={() => setModelSheet((prev) => ({ ...prev, failoverRunId: null, open: false }))}
-        onCloseAttachSheet={() => patchUi({ attachSheetOpen: false })}
+        onOpenModelSettingsFromSheet={handleOpenModelSettingsFromSheet}
+        onCloseModelSheet={handleCloseModelSheet}
+        onCloseAttachSheet={handleCloseAttachSheet}
         onPickedAttachments={actions.stagePickedItems}
-        onAttachError={(msg) => reportError('action', new Error(msg))}
-        onClosePreviewDeliverable={() => setOverlays((prev) => ({ ...prev, previewDeliverable: null }))}
-        onReportRenameError={(msg) => reportError('action', new Error(msg))}
+        onAttachError={handleActionMessageError}
+        onClosePreviewDeliverable={handleClosePreviewDeliverable}
+        onReportRenameError={handleActionMessageError}
       />
     </KeyboardAvoidingView>
   );

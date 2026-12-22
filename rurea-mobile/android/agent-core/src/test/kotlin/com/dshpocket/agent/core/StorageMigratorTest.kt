@@ -208,4 +208,37 @@ class StorageMigratorTest {
         assertEquals(1, thrJson["sessions"]!!.jsonArray.size)
         assertEquals("工作", thrJson["sessions"]!!.jsonArray.single().jsonObject["title"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `losing the manifest neither rewrites multi-session history nor lowers the split layout`() {
+        val dir = root()
+        val files = ThreadArchiveFiles(dir, writable = true)
+        val chunk = files.newChunkName()
+        val rows = """{"version":1,"session":"buddy-1","rows":[{"role":"user","text":"早先的消息","at":1}]}"""
+        files.commit(null, "revision-1", """{"version":2,"activeSessionId":"buddy-1","sessions":[{"id":"buddy-1","buddyId":"buddy-1","title":"伙伴","excludeFromMemory":true,"compactedSummary":"摘要","archive":[{"file":"$chunk"}],"messages":[]}]}""",
+            mapOf(chunk to rows.toByteArray()), emptyList(), split = true)
+        val head = Files.readString(dir.resolve(StorageMigrator.THREAD_FILE))
+        Files.writeString(dir.resolve(StorageMigrator.MANIFEST_FILE), "{damaged")
+
+        val report = StorageMigrator.migrateIfNeeded(dir, now = 8_000L)
+
+        assertEquals(StorageMigrator.MigrationStatus.MIGRATED, report.status)
+        assertEquals(head, Files.readString(dir.resolve(StorageMigrator.THREAD_FILE)))
+        val backup = dir.resolve(report.backupPath!!)
+        assertEquals(head, Files.readString(backup.resolve(StorageMigrator.THREAD_FILE)))
+        assertEquals(rows, Files.readString(backup.resolve(StorageMigrator.THREAD_ARCHIVE_DIR).resolve(chunk)))
+        val manifest = Json.parseToJsonElement(Files.readString(dir.resolve(StorageMigrator.MANIFEST_FILE))).jsonObject
+        assertEquals("3", manifest["schemaVersion"]!!.jsonPrimitive.content)
+        assertEquals(StorageMigrator.MigrationStatus.UP_TO_DATE, StorageMigrator.migrateIfNeeded(dir, now = 9_000L).status)
+    }
+
+    @Test
+    fun `split layout is supported and the next version is blocked`() {
+        val dir = root()
+        val manifest = dir.resolve(StorageMigrator.MANIFEST_FILE)
+        Files.writeString(manifest, """{"schemaVersion":${StorageMigrator.SPLIT_LAYOUT_VERSION},"migratedAt":1}""")
+        assertEquals(StorageMigrator.MigrationStatus.UP_TO_DATE, StorageMigrator.migrateIfNeeded(dir).status)
+        Files.writeString(manifest, """{"schemaVersion":${StorageMigrator.SPLIT_LAYOUT_VERSION + 1},"migratedAt":1}""")
+        assertEquals(StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED, StorageMigrator.migrateIfNeeded(dir).status)
+    }
 }

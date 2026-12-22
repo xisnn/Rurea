@@ -1,6 +1,7 @@
 package com.dshpocket
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import com.facebook.react.ReactActivity
@@ -10,15 +11,21 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.dshpocket.agent.AgentReminderReceiver
 import com.dshpocket.agent.AgentRuntime
 import com.dshpocket.agent.AgentScheduledTasks
+import com.dshpocket.agent.KeyboardRoom
 import com.dshpocket.agent.MiniAppLaunchInbox
 import com.dshpocket.agent.PhoneBridge
 import com.dshpocket.agent.background.BackgroundPairingNotification
 import com.dshpocket.agent.background.BackgroundPairingSettings
+import com.dshpocket.agent.core.DisplayRefreshPolicy
+import com.dshpocket.agent.openAttention
+import com.dshpocket.agent.switchSession
 
 class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    KeyboardRoom.keepIn(findViewById(android.R.id.content))
+    applyPreferredHighRefreshRate()
     AgentScheduledTasks.get(this).dispatch()
     // Recreating the Activity must not enqueue the same external share a second time.
     if (savedInstanceState == null) {
@@ -31,10 +38,20 @@ class MainActivity : ReactActivity() {
 
   override fun onResume() {
     super.onResume()
+    applyPreferredHighRefreshRate()
     com.dshpocket.agent.RunWindowPower.resume(this)
     // Overlay delivery follows the resumed activity.
     AppForegroundTracker.isForeground = true
     PhoneBridge.notifyCapabilitiesChanged("activity_resume")
+    reconnectAccessibility()
+    // Unlocking resumes the activity shortly before the keyguard is reported gone, and nothing is
+    // reconnected on a locked phone, so try once more after the unlock has finished.
+    if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
+      window.decorView.postDelayed({ if (AppForegroundTracker.isForeground) reconnectAccessibility() }, 1_500L)
+    }
+  }
+
+  private fun reconnectAccessibility() {
     if (android.os.Build.VERSION.SDK_INT >= 31 &&
       com.dshpocket.agent.AgentSettingsStore(this).accessibilityRepairEnabled() &&
       !com.dshpocket.agent.OutpostAccessibilityService.hasResponsiveBinding()
@@ -100,6 +117,41 @@ class MainActivity : ReactActivity() {
     incoming.removeExtra(AgentReminderReceiver.EXTRA_SKILL_PROMPT)
     incoming.removeExtra(AgentReminderReceiver.EXTRA_SKILL_SLUG)
     AgentRuntime.capturePendingSkillLaunch(slug, prompt)
+  }
+
+  private fun applyPreferredHighRefreshRate() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    runCatching {
+      val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        display
+      } else {
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay
+      } ?: return
+      val activeMode = activeDisplay.mode ?: return
+      val currentSpec = DisplayRefreshPolicy.DisplayModeSpec(
+        modeId = activeMode.modeId,
+        physicalWidth = activeMode.physicalWidth,
+        physicalHeight = activeMode.physicalHeight,
+        refreshRateHz = activeMode.refreshRate,
+      )
+      val supportedSpecs = activeDisplay.supportedModes.map { mode ->
+        DisplayRefreshPolicy.DisplayModeSpec(
+          modeId = mode.modeId,
+          physicalWidth = mode.physicalWidth,
+          physicalHeight = mode.physicalHeight,
+          refreshRateHz = mode.refreshRate,
+        )
+      }
+      val preferredId = DisplayRefreshPolicy.pickPreferredHighRefreshModeId(currentSpec, supportedSpecs)
+        ?: return
+      val win = window ?: return
+      val attrs = win.attributes
+      if (attrs.preferredDisplayModeId != preferredId) {
+        attrs.preferredDisplayModeId = preferredId
+        win.attributes = attrs
+      }
+    }
   }
 
   /**

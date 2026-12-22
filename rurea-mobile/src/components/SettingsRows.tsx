@@ -84,7 +84,7 @@ function toneColor(
 }
 
 /** 组标题：卡片外上方，13/18 Medium。 */
-export function SettingsGroupTitle({ text }: { text: string }) {
+export const SettingsGroupTitle = React.memo(function SettingsGroupTitle({ text }: { text: string }) {
   const tv = useTheme();
   return (
     <Text
@@ -103,10 +103,10 @@ export function SettingsGroupTitle({ text }: { text: string }) {
       {text}
     </Text>
   );
-}
+});
 
 /** 分组卡片：圆角 16，卡片底部留 12（+下组标题 8 = 组间 20）。 */
-export function SettingsCard({
+export const SettingsCard = React.memo(function SettingsCard({
   children,
   style,
 }: {
@@ -132,10 +132,10 @@ export function SettingsCard({
       {children}
     </View>
   );
-}
+});
 
 /** 行间分隔线：0.5dp，起点对齐文字（有图标 60 / 无图标 16）。 */
-export function SettingsDivider({ hasIcon }: { hasIcon: boolean }) {
+export const SettingsDivider = React.memo(function SettingsDivider({ hasIcon }: { hasIcon: boolean }) {
   const tv = useTheme();
   return (
     <View
@@ -146,7 +146,7 @@ export function SettingsDivider({ hasIcon }: { hasIcon: boolean }) {
       }}
     />
   );
-}
+});
 
 type Measurable = {
   measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
@@ -179,11 +179,16 @@ function windowY(node: Measurable | null): Promise<number | null> {
 function useRowFocus(focusKey: FocusKey | undefined) {
   const ctx = useContext(SettingsFocusContext);
   const reduceMotion = useReduceMotion();
-  const anim = useRef(new Animated.Value(0)).current;
+  const animRef = useRef<Animated.Value | null>(null);
   const overlayRef = useRef<View | null>(null);
   const activeNonce = useRef<number | null>(null);
   const scrolledNonce = useRef<number | null>(null);
   const request = ctx?.request ?? null;
+  const matched = Boolean(ctx && focusKey && request && request.id === focusKey);
+  if (matched && animRef.current === null) {
+    animRef.current = new Animated.Value(0);
+  }
+  const anim = animRef.current;
 
   const scrollIntoView = useCallback(
     (nonce: number) => {
@@ -202,7 +207,7 @@ function useRowFocus(focusKey: FocusKey | undefined) {
   );
 
   useEffect(() => {
-    if (!ctx || !focusKey || !request || request.id !== focusKey) return;
+    if (!ctx || !focusKey || !request || request.id !== focusKey || !anim) return;
     ctx.host.consume(request);
     activeNonce.current = request.nonce;
     const frame = requestAnimationFrame(() => scrollIntoView(request.nonce));
@@ -215,9 +220,9 @@ function useRowFocus(focusKey: FocusKey | undefined) {
       };
     }
     const animation = Animated.sequence([
-      Animated.timing(anim, { toValue: 1, duration: SETTINGS_FOCUS_FADE_IN_MS, useNativeDriver: false }),
+      Animated.timing(anim, { toValue: 1, duration: SETTINGS_FOCUS_FADE_IN_MS, useNativeDriver: true }),
       Animated.delay(SETTINGS_FOCUS_HOLD_MS),
-      Animated.timing(anim, { toValue: 0, duration: SETTINGS_FOCUS_FADE_OUT_MS, useNativeDriver: false }),
+      Animated.timing(anim, { toValue: 0, duration: SETTINGS_FOCUS_FADE_OUT_MS, useNativeDriver: true }),
     ]);
     animation.start();
     return () => {
@@ -242,7 +247,7 @@ export function useFocusHighlight(focusKey?: FocusKey): { overlay: React.ReactNo
   const tv = useTheme();
   const { anim, overlayRef, onLayout } = useRowFocus(focusKey);
   const peak = tv.isDark ? SETTINGS_FOCUS_PEAK_ALPHA_DARK : SETTINGS_FOCUS_PEAK_ALPHA_LIGHT;
-  const overlay = (
+  const overlay = anim ? (
     <Animated.View
       ref={overlayRef}
       onLayout={onLayout}
@@ -255,7 +260,7 @@ export function useFocusHighlight(focusKey?: FocusKey): { overlay: React.ReactNo
         },
       ]}
     />
-  );
+  ) : null;
   return { overlay };
 }
 export interface SettingsRowProps {
@@ -291,7 +296,7 @@ export interface SettingsRowProps {
   first?: boolean;
 }
 
-export function SettingsRow({
+export const SettingsRow = React.memo(function SettingsRow({
   title,
   subtitle,
   icon,
@@ -315,16 +320,21 @@ export function SettingsRow({
   const tv = useTheme();
   const { anim, overlayRef, onLayout } = useRowFocus(focusKey);
   const peak = tv.isDark ? SETTINGS_FOCUS_PEAK_ALPHA_DARK : SETTINGS_FOCUS_PEAK_ALPHA_LIGHT;
-  const highlight = anim.interpolate({ inputRange: [0, 1], outputRange: [0, peak] });
+  const highlight = useMemo(
+    () => (anim ? anim.interpolate({ inputRange: [0, 1], outputRange: [0, peak] }) : null),
+    [anim, peak],
+  );
   const pressable = trailing !== 'switch';
   const content = (
     <>
-      <Animated.View
-        ref={overlayRef}
-        onLayout={onLayout}
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: tv.colors.brand, opacity: highlight }]}
-      />
+      {anim && highlight !== null ? (
+        <Animated.View
+          ref={overlayRef}
+          onLayout={onLayout}
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: tv.colors.brand, opacity: highlight }]}
+        />
+      ) : null}
       {icon ? (
         <View style={[styles.iconTile, { backgroundColor: tv.colors.fillControl }]}>
           {icon === 'pause' ? (
@@ -436,7 +446,7 @@ export function SettingsRow({
       )}
     </>
   );
-}
+});
 
 /** 搜索框：搜索词由切页方持有，从结果点进子页再返回，搜索词和结果都还在。 */
 export function SettingsSearchField({
@@ -515,7 +525,7 @@ export function HighlightedText({
 }
 
 /** 搜索结果行：不画图标，靠「标题 + 组 › 上级页 路径」区分。 */
-export function SettingsSearchResultRow({
+export const SettingsSearchResultRow = React.memo(function SettingsSearchResultRow({
   title,
   path,
   titleRanges,
@@ -556,10 +566,10 @@ export function SettingsSearchResultRow({
       </View>
     </Pressable>
   );
-}
+});
 
 /** 总状态卡：只显示第一个问题，带修复按钮。 */
-export function SettingsStatusCard({
+export const SettingsStatusCard = React.memo(function SettingsStatusCard({
   title,
   detail,
   fixLabel,
@@ -615,7 +625,7 @@ export function SettingsStatusCard({
       </View>
     </SettingsCard>
   );
-}
+});
 
 /** 危险开关独立成卡：一张卡一个开关 + 一条脚注。 */
 export function DangerSwitchCard({

@@ -18,34 +18,50 @@ const wrapRef: typeof forwardRef = typeof forwardRef === 'function'
   ? forwardRef
   : (((render: unknown) => render) as unknown as typeof forwardRef);
 
+const wrapMemo = <T,>(component: T): T =>
+  typeof React.memo === 'function' ? (React.memo(component as never) as unknown as T) : component;
+
 /** Animate the original touch target, preserving flex, hitSlop and responder behavior. */
-export const MotionPressable = wrapRef<View, MotionPressableProps>(function MotionPressable({
+const MotionPressableInner = wrapRef<View, MotionPressableProps>(function MotionPressable({
   feedback, haptic: hapticKind, style, children, onPressIn, onPressOut, onPress, onLongPress, ...props
 }, ref) {
   const ownsInput = useNavigationInput();
   const reduced = useMotionPreference();
   const tv = useThemeOptional();
   const brandColor = tv?.colors?.brand;
-  const progress = useRef(new Animated.Value(0)).current;
-  const running = useRef<Animated.CompositeAnimation | null>(null);
   const styleIsFn = typeof style === 'function';
   const [pressed, setPressed] = useState(false);
   const resolved = styleIsFn ? style({ pressed }) : style;
-  const base = StyleSheet.flatten(resolved) || {};
+
+  // 仅在需要探测 position/borderRadius/opacity/transform 时才展平样式；
+  // 显式 feedback="none" 或减弱动画下非 row 目标完全跳过 StyleSheet.flatten。
+  const needsFlattenForMode = feedback === undefined && props.accessible !== false && !onLongPress && Boolean(onPress);
+  const prelimMode = feedback ?? (props.accessible === false || onLongPress || !onPress ? 'none' : undefined);
+  const prelimHasVisualWork = prelimMode === 'row' || (!reduced && prelimMode !== 'none');
+  const base: ViewStyle = (needsFlattenForMode || prelimHasVisualWork) && resolved
+    ? ((StyleSheet.flatten(resolved) as ViewStyle | undefined) || {})
+    : {};
+
   // Full-screen dismiss layers and text-selection surfaces must remain stationary.
-  const mode = feedback ?? (props.accessible === false || onLongPress || base.position === 'absolute' || !onPress ? 'none' : 'scale');
+  const mode = prelimMode ?? (base.position === 'absolute' ? 'none' : 'scale');
   // 结构化动效节点仅随 reduced/mode 决定，不随 props.disabled 反复拆装；
   // 防止全站按钮在 busy 切换 disabled={true/false} 时触发原生 AnimatedProps 卸载重建与子组件重挂载闪屏。
   const hasMotion = !reduced && mode !== 'none';
+  const needsProgress = hasMotion || mode === 'row';
   const canAnimate = hasMotion && !props.disabled;
-  const scale = useMemo(() => progress.interpolate({ inputRange: [0, 1], outputRange: [1, mode === 'icon' ? 0.92 : mode === 'button' ? 0.965 : 0.985] }), [mode, progress]);
-  const opacity = useMemo(() => progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] }), [progress]);
-  const brightness = useMemo(() => progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] }), [progress]);
+
+  // 惰性分配 Animated.Value：mode === 'none' 或减弱动画普通按钮不创建任何原生 Animated 节点。
+  const progressRef = useRef<Animated.Value | null>(null);
+  if (needsProgress && progressRef.current === null) {
+    progressRef.current = new Animated.Value(0);
+  }
+  const progress = progressRef.current;
+  const running = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (!canAnimate) {
       running.current?.stop();
-      progress.setValue(0);
+      progress?.setValue(0);
       if (props.disabled && styleIsFn) setPressed(false);
     }
     return () => { running.current?.stop(); };
@@ -54,7 +70,11 @@ export const MotionPressable = wrapRef<View, MotionPressableProps>(function Moti
   const animate = (next: boolean) => {
     if (styleIsFn) setPressed(next);
     running.current?.stop();
-    if (!canAnimate) { progress.setValue(mode === 'row' && next && !props.disabled ? 1 : 0); return; }
+    if (!progress) return;
+    if (!canAnimate) {
+      progress.setValue(mode === 'row' && next && !props.disabled ? 1 : 0);
+      return;
+    }
     running.current = next ? Animated.timing(progress, {
       toValue: 1, duration: 65, useNativeDriver: true,
     }) : Animated.spring(progress, {
@@ -63,15 +83,26 @@ export const MotionPressable = wrapRef<View, MotionPressableProps>(function Moti
     running.current.start();
   };
 
+  // 按需创建当前 mode 真正用到的插值节点（row / none 零插值、零 multiply）。
   const baseOpacity = typeof base.opacity === 'number' ? base.opacity : 1;
-  const multipliedOpacity = useMemo(
-    () => (baseOpacity === 1 ? opacity : Animated.multiply(baseOpacity, opacity)),
-    [baseOpacity, opacity],
-  );
-  const multipliedBrightness = useMemo(
-    () => (baseOpacity === 1 ? brightness : Animated.multiply(baseOpacity, brightness)),
-    [baseOpacity, brightness],
-  );
+  const modeAnim = useMemo(() => {
+    if (!hasMotion || !progress || mode === 'row') return null;
+    if (mode === 'opacity') {
+      const op = progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] });
+      const opacityNode = baseOpacity === 1 ? op : Animated.multiply(baseOpacity, op);
+      return { opacityNode, scaleNode: null as Animated.AnimatedInterpolation<number> | null };
+    }
+    const scaleNode = progress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, mode === 'icon' ? 0.92 : mode === 'button' ? 0.965 : 0.985],
+    });
+    if (mode === 'button') {
+      const br = progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] });
+      const opacityNode = baseOpacity === 1 ? br : Animated.multiply(baseOpacity, br);
+      return { opacityNode, scaleNode };
+    }
+    return { opacityNode: null, scaleNode };
+  }, [baseOpacity, hasMotion, mode, progress]);
 
   const hasCustomTransform = Array.isArray(base.transform) && base.transform.length > 0;
   const baseTransform = Array.isArray(base.transform) ? base.transform : undefined;
@@ -79,40 +110,40 @@ export const MotionPressable = wrapRef<View, MotionPressableProps>(function Moti
 
   // 无外部 transform 时完全复用缓存对象，杜绝 Fabric 每次重渲染重建 Animated 节点导致点击闪烁。
   const staticMotionStyle = useMemo<Animated.WithAnimatedObject<ViewStyle> | undefined>(() => {
-    if (!hasMotion) return undefined;
+    if (!modeAnim) return undefined;
     if (mode === 'opacity') {
-      return { opacity: multipliedOpacity };
+      return { opacity: modeAnim.opacityNode! };
     }
     if (mode === 'button') {
       return {
-        opacity: multipliedBrightness,
-        transform: [{ scale }],
+        opacity: modeAnim.opacityNode!,
+        transform: [{ scale: modeAnim.scaleNode! }],
       };
     }
-    return { transform: [{ scale }] };
-  }, [hasMotion, mode, multipliedBrightness, multipliedOpacity, scale]);
+    return { transform: [{ scale: modeAnim.scaleNode! }] };
+  }, [mode, modeAnim]);
 
-  const motionStyle: Animated.WithAnimatedObject<ViewStyle> | undefined = !hasMotion || mode === 'row'
+  const motionStyle: Animated.WithAnimatedObject<ViewStyle> | undefined = !modeAnim
     ? undefined
     : !hasCustomTransform && !baseTransformIsString
       ? staticMotionStyle
       : mode === 'opacity'
-        ? { opacity: multipliedOpacity }
+        ? { opacity: modeAnim.opacityNode! }
         : mode === 'button'
           ? {
-              opacity: multipliedBrightness,
-              ...(baseTransformIsString ? {} : { transform: [...(baseTransform ?? []), { scale }] }),
+              opacity: modeAnim.opacityNode!,
+              ...(baseTransformIsString ? {} : { transform: [...(baseTransform ?? []), { scale: modeAnim.scaleNode! }] }),
             }
           : baseTransformIsString
             ? undefined
-            : { transform: [...(baseTransform ?? []), { scale }] };
+            : { transform: [...(baseTransform ?? []), { scale: modeAnim.scaleNode! }] };
 
+  const showNativeOverlay = (mode === 'row' || (hasMotion && mode === 'icon')) && progress !== null;
   const overlayColor = useMemo(
-    () => brandAlphaColor(brandColor, mode === 'icon' ? 0.14 : 0.08),
-    [brandColor, mode],
+    () => (showNativeOverlay ? brandAlphaColor(brandColor, mode === 'icon' ? 0.14 : 0.08) : ''),
+    [brandColor, mode, showNativeOverlay],
   );
 
-  const showNativeOverlay = mode === 'row' || (hasMotion && mode === 'icon');
   const content = showNativeOverlay && typeof children !== 'function'
     ? (
       <>
@@ -133,12 +164,15 @@ export const MotionPressable = wrapRef<View, MotionPressableProps>(function Moti
     )
     : children;
 
+  // 轻量直通路径：none、减弱动画与列表行（row）直接使用原生 Pressable，省去外层 AnimatedProps 包装。
+  const Target: any = motionStyle ? AnimatedPressable : Pressable;
+
   return (
-    <AnimatedPressable
+    <Target
       {...props}
       ref={ref}
       children={content}
-      style={[resolved, motionStyle]}
+      style={motionStyle ? [resolved, motionStyle] : resolved}
       onPressIn={(event: GestureResponderEvent) => {
         if (!ownsInput()) return;
         animate(true);
@@ -154,3 +188,5 @@ export const MotionPressable = wrapRef<View, MotionPressableProps>(function Moti
     />
   );
 });
+
+export const MotionPressable = wrapMemo(MotionPressableInner);

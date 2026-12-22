@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -251,11 +252,11 @@ test('native session summary carries the fixed inbox identity and memory exclusi
 });
 
 test('native routes, self style bridge and overlay contracts are connected end to end', () => {
-  const runtime = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /SystemAssistantBridge\.vendor\(app\)\?\.verified == true/);
   assert.match(runtime, /routingPromptBlock\(/);
   assert.match(runtime, /refineSelfStyle\(background\)/);
-  assert.match(read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt'), /fun setSelfStyleProfile\(profile: String, promise: Promise\)/);
+  assert.match(kotlinClass('AgentModule'), /fun setSelfStyleProfile\(profile: String, promise: Promise\)/);
   const capsule = read('android/app/src/main/java/com/dshpocket/agent/FloatingCapsuleController.kt');
   assert.match(capsule, /"总结要点" -> openQuickCard/);
   assert.match(capsule, /"提炼待办" -> openQuickCard/);

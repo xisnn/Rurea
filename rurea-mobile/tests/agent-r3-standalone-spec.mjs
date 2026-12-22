@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const agentSkills = loadSource('core/agentSkills.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -177,7 +178,7 @@ test('agentUi maps all 8 R3 local tools, pairs TurnStatus steps, and formats app
     arguments: { title: '开会提醒', delaySeconds: 300 },
   });
   assert.match(remindApproval.headline, /设定本地提醒 · 开会提醒/);
-  assert.equal(remindApproval.previewArgs[1].label, '倒计时(秒)');
+  assert.equal(remindApproval.previewArgs[1].value, '300');
 
   assert.equal(
     hasRunSideEffects([
@@ -316,19 +317,13 @@ test('Phase R3 cross-layer Kotlin, AndroidManifest, RN bridge, and useApp isolat
     assert.ok(safetyPolicy.includes(branch), `ActionSafetyPolicy missing branch ${branch}`);
   }
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /localUtilityTools\.all\(\)/);
   assert.match(runtime, /fun runLocalToolDirect\(/);
   assert.match(runtime, /fun listSkills\(/);
   assert.match(runtime, /fun scheduleReminder\(/);
 
-  const moduleKt = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const moduleKt = kotlinClass('AgentModule');
   for (const fn of [
     'fun listWorkspaceFiles(',
     'fun saveSkill(',
