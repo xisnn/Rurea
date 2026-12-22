@@ -142,6 +142,32 @@ function fixture({ uiThread = false } = {}) {
   return {env,ui,native,animations,load,render(Component,props){cursor=0;if(!slotsOf.has(Component))slotsOf.set(Component,[]);slots=slotsOf.get(Component);const tree=Component(props);while(pending.length)pending.shift()();return tree;},unmount(){unmounted=true;for(const own of slotsOf.values())for(const slot of own)slot?.cleanup?.();}};
 }
 
+test('from Android 15 on, pop-ups behind the status bar make room for the keyboard', () => {
+  const popup = (Version, props) => {
+    const f = fixture();
+    f.native.Platform = { OS: 'android', Version };
+    f.native.requireNativeComponent = (name) => name;
+    const { MotionModal } = f.load('components/MotionModal.tsx');
+    const names = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.type === 'function') return walk(node.type(node.props));
+      names.push(node.type);
+      walk(node.children);
+    };
+    walk(f.render(MotionModal, { visible: true, onRequestClose() {}, ...props }));
+    assert.ok(names.includes('Modal'));
+    return names.includes('RureaKeyboardRoom');
+  };
+  for (const look of [{ transparent: true, animationType: 'fade', sheet: true }, { animationType: 'slide' }]) {
+    assert.equal(popup(35, { ...look, statusBarTranslucent: true }), true);
+    assert.equal(popup(36, { ...look, navigationBarTranslucent: true }), true);
+    assert.equal(popup(35, look), false, 'other pop-ups are resized by React Native itself');
+    assert.equal(popup(34, { ...look, statusBarTranslucent: true }), false, 'older systems resize every window');
+  }
+});
+
 test('handle zone claims the sheet at any content offset while content still yields', () => {
   const f = fixture();
   f.native.PanResponder = { create: handlers => ({ panHandlers: handlers }) };

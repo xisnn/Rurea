@@ -4,8 +4,10 @@ import {
   Easing,
   Modal,
   PanResponder,
+  Platform,
   ScrollView,
   StyleSheet,
+  requireNativeComponent,
   type ColorValue,
   type LayoutChangeEvent,
   type ModalProps,
@@ -892,11 +894,27 @@ export function SheetScrim({ color }: { color?: ColorValue }) {
   );
 }
 
+const NativeKeyboardRoom =
+  Platform?.OS === 'android' && Number(Platform.Version) >= 35 && typeof requireNativeComponent === 'function'
+    ? requireNativeComponent<ViewProps>('RureaKeyboardRoom')
+    : null;
+
+/** From Android 15 on, a pop-up drawn behind the status bar no longer makes room for the keyboard by itself. */
+function KeyboardRoom({ modal }: { modal: ModalProps }) {
+  if (!NativeKeyboardRoom || !(modal.statusBarTranslucent || modal.navigationBarTranslucent)) return null;
+  return <NativeKeyboardRoom pointerEvents="none" style={{ position: 'absolute', width: 0, height: 0 }} />;
+}
+
 /** Full-screen viewers retain native presentation; overlays share a reversible fade. */
 export function MotionModal({ sheet, onAfterClose, ...props }: MotionModalProps) {
   const reduced = useMotionPreference();
   if (props.transparent && props.animationType !== 'none') return <FadingModal sheet={sheet} onAfterClose={onAfterClose} {...props} />;
-  return <Modal {...props} animationType={reduced ? 'none' : props.animationType} />;
+  return (
+    <Modal {...props} animationType={reduced ? 'none' : props.animationType}>
+      {props.children}
+      <KeyboardRoom modal={props} />
+    </Modal>
+  );
 }
 
 function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, onAfterClose, ...props }: MotionModalProps) {
@@ -1069,6 +1087,7 @@ function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, 
       ) : (
         inner
       )}
+      <KeyboardRoom modal={props} />
     </Modal>
   );
 }
