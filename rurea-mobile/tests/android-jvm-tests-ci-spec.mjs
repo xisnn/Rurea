@@ -213,6 +213,8 @@ const EXPECTED = {
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
   // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
   'MiniAppCapabilitiesTest.kt': 11,
+  // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
+  'CrashRecordsTest.kt': 16,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 
