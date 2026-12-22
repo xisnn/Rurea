@@ -27,7 +27,15 @@ class AdbClient(
     private var tlsActive = false
     private var maxPayload = AdbWireProtocol.MAX_PAYLOAD
 
-    fun connect(timeoutMs: Int = DEFAULT_TIMEOUT_MS, requireTls: Boolean = false) {
+    /**
+     * With [offerPublicKey] off, a key adbd does not know yet fails right away instead of raising
+     * the system "Allow USB debugging?" dialog.
+     */
+    fun connect(
+        timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+        requireTls: Boolean = false,
+        offerPublicKey: Boolean = true,
+    ) {
         close()
         val tcp = Socket()
         tcp.tcpNoDelay = true
@@ -85,7 +93,7 @@ class AdbClient(
                                 signature,
                             )
                         }
-                        !sentPublicKey -> {
+                        offerPublicKey && !sentPublicKey -> {
                             sentPublicKey = true
                             writePacket(
                                 AdbWireProtocol.A_AUTH,
@@ -157,21 +165,38 @@ class AdbClient(
 
     /**
      * Switches local `adbd` into TCP listen mode on [tcpPort] (typically `5555`) over an already
-     * authenticated Wireless Debugging TLS session so loopback `127.0.0.1:5555` remains available
-     * on 5G mobile data even after Wi-Fi is turned off (until device reboot).
+     * authenticated Wireless Debugging TLS session, so Rurea can still reach it through
+     * `127.0.0.1` on mobile data after Wi-Fi is turned off (until device reboot).
+     *
+     * The port is not limited to loopback: adbd binds the wildcard address (`*:5555`, IPv4 and
+     * IPv6; measured with `ss` on Android 15), so other devices on the same network can reach it.
+     * They still have to pass ADB authorization.
      */
-    fun enableTcpip(tcpPort: Int, timeoutMs: Int, sendIfEnabled: (() -> Unit) -> Boolean): Boolean {
+    fun enableTcpip(tcpPort: Int, timeoutMs: Int, sendIfEnabled: (() -> Unit) -> Boolean): Boolean =
+        requestAdbdRestart("tcpip:$tcpPort", timeoutMs, sendIfEnabled)
+
+    /**
+     * Takes `adbd` out of TCP listen mode, closing the port opened by [enableTcpip].
+     *
+     * adbd restarts to apply this and init then kills everything adbd had spawned, including a
+     * running `rurea_bg_daemon`, so callers must first make sure no daemon is alive. Wireless
+     * Debugging comes back by itself on a new port.
+     */
+    fun disableTcpip(timeoutMs: Int, sendIfDisabled: (() -> Unit) -> Boolean): Boolean =
+        requestAdbdRestart("usb:", timeoutMs, sendIfDisabled)
+
+    private fun requestAdbdRestart(service: String, timeoutMs: Int, sendIfAllowed: (() -> Unit) -> Boolean): Boolean {
         val curSocket = socket ?: error("AdbClient not connected")
         curSocket.soTimeout = timeoutMs
 
         val localId = streamIdCounter.getAndIncrement()
         var remoteId = 0
-        val sent = sendIfEnabled {
+        val sent = sendIfAllowed {
             writePacket(
                 AdbWireProtocol.A_OPEN,
                 localId,
                 0,
-                "tcpip:$tcpPort\u0000".toByteArray(Charsets.UTF_8),
+                "$service\u0000".toByteArray(Charsets.UTF_8),
             )
         }
         if (!sent) return false

@@ -107,6 +107,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const [busy, setBusy] = useState(false);
   const [autoStart, setAutoStart] = useState(false);
   const [savingKeepalive, setSavingKeepalive] = useState(false);
+  const [keepaliveClose, setKeepaliveClose] = useState<BackgroundDisplayStatus['tcpKeepaliveClose']>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [pairCode, setPairCode] = useState('');
   const [pairPortInput, setPairPortInput] = useState('');
@@ -358,12 +359,15 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     }
   }, []);
 
-  const toggleTcpKeepalive = useCallback(async (enabled: boolean) => {
+  const saveTcpKeepalive = useCallback(async (enabled: boolean) => {
     setSavingKeepalive(true);
     errorSource.current = null;
     setError(null);
     try {
-      setStatus(await agentClient.setBackgroundTcpKeepalive(enabled));
+      const next = await agentClient.setBackgroundTcpKeepalive(enabled);
+      setStatus(next);
+      // While the display runs the notice already says why; keeping IN_USE would outlive the display.
+      setKeepaliveClose(next.connected ? null : next.tcpKeepaliveClose ?? null);
     } catch (failure) {
       errorSource.current = 'action';
       setError(failureText(failure));
@@ -371,6 +375,18 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
       setSavingKeepalive(false);
     }
   }, []);
+
+  const toggleTcpKeepalive = useCallback((enabled: boolean) => {
+    if (!enabled) return saveTcpKeepalive(false);
+    showDialog(
+      '离开 Wi-Fi 后继续使用副屏？',
+      '手机会开放 5555 调试端口，同一网络的其他设备可能发现它。未授权的设备仍需在手机上通过 ADB 授权才能连接。\n\n重启手机后失效，下次在 Wi-Fi 下启动副屏时会重新开放。',
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '开启', onPress: () => void saveTcpKeepalive(true) },
+      ],
+    );
+  }, [saveTcpKeepalive, showDialog]);
 
   const retry = useCallback(async () => {
     setBusy(true);
@@ -436,8 +452,16 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const connectPortLabel = status.connectPort && status.connectPort > 0
     ? `${status.connectHost || '127.0.0.1'}:${status.connectPort}`
     : '未检测到（可开启无线调试或手填端口）';
-  const keepaliveEnabled = status.tcpKeepaliveEnabled ?? true;
+  const keepaliveEnabled = status.tcpKeepaliveEnabled ?? false;
   const offlineReady = keepaliveEnabled && status.tcpKeepaliveActive === true;
+  const portLeftOpen = !keepaliveEnabled && status.tcpKeepaliveActive === true;
+  const portNotice = status.connected
+    ? '5555 端口仍开着。停止副屏后可以关闭，重启手机也会关闭。'
+    : keepaliveClose === 'IN_USE'
+      ? '后台服务正在运行，暂时不能关闭 5555 端口。重启手机后会关闭。'
+      : keepaliveClose === 'FAILED'
+        ? '没能关闭 5555 端口，重启手机后会关闭。'
+        : '5555 端口仍开着，同一网络的其他设备可能发现它。可以现在关闭，重启手机也会关闭。';
   const showWifiWarning = !connected && status.wifiConnected === false && !offlineReady;
   const needsAttention = Boolean(error || needsAuthorize);
 
@@ -693,17 +717,23 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
           <View style={styles.preferenceRow}>
             <View style={styles.preferenceText}>
               <Text style={styles.preferenceTitle}>离开 Wi-Fi 后继续使用</Text>
-              <Text style={styles.preferenceBody}>离开 Wi-Fi 也能使用副屏。同一公共网络上的其他设备可能发现此连接，可随时关闭。</Text>
+              <Text style={styles.preferenceBody}>开启后，离开 Wi-Fi 也能使用副屏。手机会开放 5555 端口，同一网络的其他设备可能发现它。</Text>
             </View>
             <Switch value={keepaliveEnabled} {...switchColors(tv.colors, keepaliveEnabled)} disabled={!status.supported || savingKeepalive} onValueChange={toggleTcpKeepalive} accessibilityLabel="离开 Wi-Fi 后继续使用副屏" />
           </View>
-          {!keepaliveEnabled && status.tcpKeepaliveActive ? <Text style={styles.portNotice}>已停止自动开启。已有连接会在重启手机或关闭无线调试后彻底关闭。</Text> : null}
+          {keepaliveEnabled && connected && !offlineReady ? <Text style={styles.hint}>下次在 Wi-Fi 下启动副屏时生效。</Text> : null}
+          {portLeftOpen ? <Text style={styles.portNotice}>{portNotice}</Text> : null}
+          {portLeftOpen && !status.connected && status.builtinPaired ? (
+            <Pressable onPress={() => void saveTcpKeepalive(false)} disabled={savingKeepalive} accessibilityRole="button" accessibilityLabel="关闭 5555 端口" style={[styles.secondaryBtn, styles.wifiButton, savingKeepalive ? styles.muted : null]}>
+              <Text style={styles.secondaryText}>{savingKeepalive ? '正在关闭…' : '关闭端口'}</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {showWifiWarning ? (
           <View style={styles.wifiBanner}>
             <Text style={styles.wifiBannerTitle}>当前仅使用移动数据</Text>
-            <Text style={styles.wifiBannerBody}>{keepaliveEnabled ? '请连接 Wi-Fi 或热点并开启无线调试，激活后断开 Wi-Fi 也能启动副屏。' : '移动数据连接已关闭，请连接 Wi-Fi 或热点并开启无线调试。'}</Text>
+            <Text style={styles.wifiBannerBody}>{keepaliveEnabled ? '请连接 Wi-Fi 或热点并开启无线调试，激活后断开 Wi-Fi 也能启动副屏。' : '请连接 Wi-Fi 或热点并开启无线调试。想离开 Wi-Fi 后继续使用，可以在上方打开开关。'}</Text>
             <Pressable onPress={() => void openWifi()} disabled={busy} accessibilityRole="button" accessibilityLabel="去连接 Wi-Fi" style={[styles.secondaryBtn, styles.wifiButton, busy ? styles.muted : null]}>
               <Text style={styles.secondaryText}>去连接 Wi-Fi</Text>
             </Pressable>
@@ -735,7 +765,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
               <Row styles={styles} label="state" value={status.state} />
               <Row styles={styles} label="配对服务" value={pairingPortLabel} />
               <Row styles={styles} label="调试端口" value={connectPortLabel} good={status.builtinAvailable} />
-              <Row styles={styles} label="5G 保活端口（本机 5555）" value={status.tcpKeepaliveActive ? '仍在监听' : keepaliveEnabled ? '待激活' : '未检测到监听'} good={offlineReady} />
+              <Row styles={styles} label="5G 保活端口（5555）" value={status.tcpKeepaliveActive ? '仍在监听' : keepaliveEnabled ? '待激活' : '未检测到监听'} good={offlineReady} />
               <Text style={styles.advancedSectionTitle}>兼容与准备</Text>
               {status.installed && !status.shizukuRunning ? <Pressable onPress={() => void openShizuku()} disabled={busy} accessibilityRole="button" accessibilityLabel="打开外置 Shizuku" style={[styles.secondaryBtn, styles.shizukuButton, busy ? styles.muted : null]}><Text style={styles.secondaryText}>打开外置 Shizuku</Text></Pressable> : null}
               <Text style={styles.hint}>1. 首次激活先连接 Wi-Fi 或热点，使用悬浮窗或通知完成一次配对。</Text>

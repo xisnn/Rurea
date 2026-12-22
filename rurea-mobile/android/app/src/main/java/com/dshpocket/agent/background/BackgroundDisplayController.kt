@@ -36,6 +36,7 @@ import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.BackgroundDirectInputPolicy
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
+import com.dshpocket.agent.core.TcpKeepalivePolicy
 import com.dshpocket.agent.background.adb.AdbClient
 import com.dshpocket.agent.background.adb.AdbKey
 import com.dshpocket.agent.background.adb.AdbMdnsDiscovery
@@ -399,9 +400,35 @@ class BackgroundDisplayController private constructor(
     fun setTcpKeepaliveEnabled(enabled: Boolean): JSONObject {
         modeStore.setTcpKeepaliveEnabled(enabled)
         BackgroundDisplayBinderProvider.syncAccessibilityRepairConfig(react)
+        val closed = if (enabled) null else closeTcpKeepalivePort()
         maybeRefreshDeviceStatusAsync()
-        return status()
+        return status().put("tcpKeepaliveClose", closed?.name ?: JSONObject.NULL)
     }
+
+    /**
+     * Closes 5555 right away when nothing depends on it. Runs on [daemonExecutor] like every daemon
+     * launch, so a launch cannot slip in between the check and the adbd restart that would kill it.
+     */
+    private fun closeTcpKeepalivePort(): TcpKeepalivePolicy.CloseOutcome = runCatching {
+        daemonExecutor.submit<TcpKeepalivePolicy.CloseOutcome> {
+            TcpKeepalivePolicy.close(
+                listening = ::probeTcpKeepalive,
+                paired = modeStore.builtinPaired(),
+                daemonInUse = {
+                    synchronized(lock) { service != null } ||
+                        BackgroundDisplayBinderProvider.awaitRetainedBinder(react) != null
+                },
+                requestClose = {
+                    AdbClient("127.0.0.1", TcpKeepalivePolicy.PORT, adbKey).use { client ->
+                        client.connect(4_000, offerPublicKey = false)
+                        client.disableTcpip(2_000, modeStore::sendIfTcpKeepaliveDisabled)
+                    }
+                },
+                pause = Thread::sleep,
+            ).also { if (it == TcpKeepalivePolicy.CloseOutcome.CLOSED) cachedFallbackEndpoint = null }
+        }.get(12, TimeUnit.SECONDS)
+    }.onFailure { Log.w(TAG, "Closing the keepalive port failed", it) }
+        .getOrDefault(TcpKeepalivePolicy.CloseOutcome.FAILED)
 
     fun startDiscovery(): JSONObject {
         mdns.start()
@@ -681,7 +708,7 @@ class BackgroundDisplayController private constructor(
                 }
                 error = when {
                     !wifiOn && !keepaliveEnabled ->
-                        "5G 保活已关闭；请连接 Wi-Fi 并开启系统「无线调试」，也可使用 Shizuku"
+                        "请先连接 Wi-Fi 并开启系统「无线调试」，也可使用 Shizuku"
                     modeStore.builtinPaired() && !wifiOn ->
                         "当前处于移动数据（未连接 Wi-Fi）且本机 5555 保活尚未激活；请先连一次 Wi-Fi 开启系统「无线调试」，激活后切回 5G 也能继续用"
                     modeStore.builtinPaired() ->
@@ -985,7 +1012,7 @@ class BackgroundDisplayController private constructor(
                     return@execute
                 }
                 // Zero-PC 5G keepalive promotion: when connected via Wireless Debugging TLS port,
-                // promote adbd to also listen on loopback 127.0.0.1:5555 BEFORE spawning the daemon
+                // promote adbd to also listen on port 5555 (all interfaces) BEFORE spawning the daemon
                 // (so adbd's TCP listener restart never kills our newly spawned daemon process).
                 var launchEndpoint = endpoint
                 if (modeStore.tcpKeepaliveEnabled() && endpoint.port != 5555 && !probeTcpKeepalive()) {
