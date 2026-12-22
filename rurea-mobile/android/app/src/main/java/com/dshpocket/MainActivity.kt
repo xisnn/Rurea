@@ -39,6 +39,15 @@ class MainActivity : ReactActivity() {
     // Overlay delivery follows the resumed activity.
     AppForegroundTracker.isForeground = true
     PhoneBridge.notifyCapabilitiesChanged("activity_resume")
+    reconnectAccessibility()
+    // Unlocking resumes the activity shortly before the keyguard is reported gone, and nothing is
+    // reconnected on a locked phone, so try once more after the unlock has finished.
+    if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
+      window.decorView.postDelayed({ if (AppForegroundTracker.isForeground) reconnectAccessibility() }, 1_500L)
+    }
+  }
+
+  private fun reconnectAccessibility() {
     if (android.os.Build.VERSION.SDK_INT >= 31 &&
       com.dshpocket.agent.AgentSettingsStore(this).accessibilityRepairEnabled() &&
       !com.dshpocket.agent.OutpostAccessibilityService.hasResponsiveBinding()

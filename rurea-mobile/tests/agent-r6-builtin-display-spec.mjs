@@ -332,6 +332,8 @@ test('R6 native code reports the blocked reconnect to the chat and retries once 
   assert.match(controller, /reconnectBlock = next\s+PhoneBridge\.notifyCapabilitiesChanged/);
   assert.match(controller, /if \(enabled\) \{[^}]*lastRepairReconnectFailureMs = 0L\s+requestAccessibilityRepair\(\)/);
   assert.match(kotlin('AgentModule.kt'), /"accessibilityReconnectBlock",\s*BackgroundDisplayController\.accessibilityReconnectBlock\(\)/);
+  const activity = kotlin('../MainActivity.kt');
+  assert.match(activity, /isKeyguardLocked == true\) \{\s+window\.decorView\.postDelayed\(\{ if \(AppForegroundTracker\.isForeground\) reconnectAccessibility\(\)/);
   const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /accessibilityReconnectBlock=\{phone\?\.accessibilityReconnectBlock\}/);
 });
