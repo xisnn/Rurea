@@ -2,7 +2,6 @@ package com.dshpocket.agent
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +30,6 @@ import com.dshpocket.agent.core.ApprovalTtl
 import com.dshpocket.agent.core.CloudModelClient
 import com.dshpocket.agent.core.CompactionReport
 import com.dshpocket.agent.core.ContextBudget
-import com.dshpocket.agent.core.ContextCompactor
 import com.dshpocket.agent.core.DocCreateExcelTool
 import com.dshpocket.agent.core.DocCreatePdfTool
 import com.dshpocket.agent.core.DocCreatePptTool
@@ -71,7 +69,6 @@ import com.dshpocket.agent.core.TokenEstimator
 import com.dshpocket.agent.core.ModelAttempt
 import com.dshpocket.agent.core.ModelUsageTotals
 import com.dshpocket.agent.core.TokenUsage
-import com.dshpocket.agent.core.ThinkingEffort
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
 import com.dshpocket.agent.core.ToolRegistry
@@ -96,7 +93,6 @@ import com.dshpocket.agent.core.SandboxExecResult
 import com.dshpocket.agent.core.SandboxExecTool
 import com.dshpocket.agent.core.SandboxPackPolicy
 import com.dshpocket.agent.core.SandboxStatusTool
-import com.dshpocket.agent.core.SemanticDream
 import com.dshpocket.agent.core.sandboxExecJson
 import com.dshpocket.agent.core.BrowserMode
 import com.dshpocket.agent.core.BrowserTools
@@ -310,12 +306,12 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val files = buddyId?.let { id -> process.buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, process.thread::memoryPolicy) } }
     internal val soul = files?.soul ?: process.soul
     internal val workspace = files?.workspace ?: process.workspace
-    private val topics = files?.topics ?: process.topics
+    internal val topics = files?.topics ?: process.topics
     private val sandbox = process.sandbox
     internal val workspaceDocuments = files?.documents ?: process.workspaceDocuments
     internal val attachmentStore = files?.attachments ?: process.attachmentStore
-    private val attachmentLifecycle = process.attachmentLifecycle
-    private val runs = process.runs
+    internal val attachmentLifecycle = process.attachmentLifecycle
+    internal val runs = process.runs
     internal fun exportEncryptedConfiguration(style: JSONObject, passphrase: CharArray): ByteArray {
         val snapshot = process.configuration.export(style)
         return try { EncryptedConfiguration.encrypt(snapshot, passphrase) } finally { snapshot.fill(0) }
@@ -432,8 +428,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         )
     }
 
-    private var runId: String? = null
-    private var currentGoal: String? = null
+    internal var runId: String? = null
+    internal var currentGoal: String? = null
     internal var active = false
     private var activeAttachmentIds = emptySet<String>()
     private val routedToolIds = mutableSetOf<String>()
@@ -458,19 +454,19 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     private var handoffResume: Boolean? = null
     private var handoffTakeover: VirtualDisplayTakeover? = null
     private var handoffOutcomeNote: String? = null
-    private var paused = false
+    internal var paused = false
     private var stopped = false
     private var quickPassRunBackground: Boolean? = null
     private var stopReason: String = "stopped-by-user"
     private var backgroundLost = false
-    private var finalText: String? = null
+    internal var finalText: String? = null
     private var lastError: String? = null
-    private var fallbackPhase: String = "idle"
+    internal var fallbackPhase: String = "idle"
     private var finished by process::finished
 
     /** Set when a run ended while no service had registered a callback yet. */
     private var finishUnobserved by process::finishUnobserved
-    private val liveText = StringBuilder()
+    internal val liveText = StringBuilder()
     private val liveThinking = StringBuilder()
     private var thinkingStartedAt: Long = 0L
     private var thinkingFinishedAt: Long = 0L
@@ -596,7 +592,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         if (threadId.startsWith("task-")) main.post { thread.parentOf(threadId)?.let { process.lanes[it]?.emitThreadChanged() } }
     }
 
-    private fun emitThreadChanged() {
+    internal fun emitThreadChanged() {
         val update = lock.withLock { buildStreamUpdateLocked(immediate = true) }
         emitStream(update.copy(threadChanged = true))
     }
@@ -2438,42 +2434,10 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         return snapshot()
     }
 
-    fun thread(): JSONArray = synchronized(attachmentLifecycle) {
-        val sessionId = thread.activeSessionId()
-        attachDataReceipts(sessionId, thread.json())
-    }
-
-    private fun attachDataReceipts(sessionId: String, rows: JSONArray): JSONArray {
-        val owner = thread.buddyOf(sessionId)
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            row.optJSONArray("deliverables")?.let { docs -> for (j in 0 until docs.length()) {
-                val doc = docs.getJSONObject(j)
-                doc.put("relativePath", "@library/${owner ?: "public"}/" + doc.optString("relativePath"))
-            } }
-            if (row.optString("role") == "assistant" && row.has("runId")) {
-                DataBriefTask.receipt(app, sessionId, row.optString("runId"))?.let { row.put("dataBrief", it) }
-            }
-        }
-        return rows
-    }
-
-    fun sessions(): JSONObject = thread.sessionsStateJson().also { state ->
-        val rows = state.getJSONArray("sessions")
-        lock.withLock {
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                if (row.optString("buddyId") == row.getString("id")) row.put("lastBeat", clocks.state(row.getString("id")).optLong("lastHit"))
-                val lane = process.lanes[row.getString("id")] ?: continue
-                row.put("runPhase", lane.visiblePhase())
-            }
-        }
-    }
-
     private fun runSlotsFull(): Boolean = process.lanes.values.count { it.active } >= scheduler.maxRuns ||
         threadId.startsWith("task-") && process.lanes.values.count { it.active && it.threadId.startsWith("task-") } >= scheduler.maxRuns - 1
 
-    private fun visiblePhase(): String = when {
+    internal fun visiblePhase(): String = when {
         stopped -> fallbackPhase
         runId?.let(scheduler::holderThread) != null -> "waiting_phone_seat"
         pending != null || pendingHandoff != null || brief?.waitingForUser == true -> "waiting_user"
@@ -2519,24 +2483,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal fun stopAll(reason: String) = process.lanes.values.forEach { if (it.hasActiveRun()) it.stop(reason) }
     internal fun stopById(id: String?) = process.lanes.values.forEach { if (id != null) it.stopNotificationRun(id) }
 
-    private fun ensureSessionMutable(allowDuringRun: Boolean = false) {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        if (allowDuringRun) return
-        lock.lock()
-        try {
-            if (active || steerInbox.size() > 0) throw IllegalStateException("RUN_ACTIVE")
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    fun createSession(title: String? = null): JSONObject = synchronized(attachmentLifecycle) {
-        ensureSessionMutable(allowDuringRun = true)
-        get(app, thread.activeSessionId()).modelForThread()
-        thread.createSession(title)
-    }
-
-    private fun resetVisualTelemetryLocked() {
+    internal fun resetVisualTelemetryLocked() {
         liveThinking.setLength(0)
         thinkingStartedAt = 0L
         thinkingFinishedAt = 0L
@@ -2550,74 +2497,6 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         runProfileId = null
         runModelName = null
         liveDeliverables = emptyList()
-    }
-
-    fun switchSession(sessionId: String): JSONObject = synchronized(attachmentLifecycle) {
-        ensureSessionMutable(allowDuringRun = true)
-        get(app, thread.activeSessionId()).modelForThread()
-        val updated = thread.switchSession(sessionId)
-        val preferred = thread.preferredProfileId(sessionId)
-        if (!preferred.isNullOrBlank()) {
-            runCatching { AgentSettingsStore(app).selectProfile(preferred) }
-        }
-        emitThreadChanged()
-        updated
-    }
-
-    fun setSessionProfile(sessionId: String?, profileId: String?): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        val targetSession = sessionId?.trim()?.takeIf { it.isNotEmpty() }
-        return thread.setPreferredProfile(targetSession, profileId)
-    }
-
-    fun compactActiveSession(): JSONObject {
-        ensureSessionMutable()
-        val input = thread.compactionContext(threadId)
-        val existingSummary = input.summary
-        val turns = input.messages.filter { it.role != "voice_marker" }
-        val totalMessages = turns.size
-        val keepRecent = 6
-        if (totalMessages <= keepRecent) {
-            return JSONObject()
-                .put("ok", true)
-                .put("compactedTurns", 0)
-                .put("usedModel", false)
-                .put("summaryChars", existingSummary?.length ?: 0)
-                .put("sessions", thread.sessionsStateJson())
-        }
-        val toSummarize = turns.dropLast(keepRecent).filterNot { it.excludeFromMemory }.map { it.role to it.text }
-        var usedModel = false
-        var summaryText: String? = null
-        val cfg = modelForThread().second
-        if (cfg != null && toSummarize.isNotEmpty()) {
-            val reply = runCatching {
-                sessionModel(cfg).complete(
-                    ContextCompactor.buildManualCompactionRequest(existingSummary, toSummarize),
-                )
-            }.getOrNull()
-            if (reply is ModelReply.Text && thread.summaryFilter()(reply.text)) {
-                summaryText = ContextCompactor.withUserQuotes(reply.text, existingSummary, toSummarize, 3_200)
-                usedModel = true
-            }
-        }
-        if (summaryText.isNullOrBlank()) {
-            summaryText = ContextCompactor.summarizeConversationTurns(
-                turns = toSummarize,
-                existingSummary = existingSummary,
-                maxSummaryChars = 2_800,
-            ).ifBlank { "已归档此前对话。" }
-        }
-        val dropped = thread.applyCompactionSummary(
-            input = input,
-            summary = summaryText,
-            keepRecent = keepRecent,
-        )
-        return JSONObject()
-            .put("ok", true)
-            .put("compactedTurns", dropped)
-            .put("usedModel", usedModel)
-            .put("summaryChars", summaryText.length)
-            .put("sessions", thread.sessionsStateJson())
     }
 
     fun resumeRun(runId: String, startService: () -> Unit = {}): JSONObject = synchronized(attachmentLifecycle) {
@@ -2658,85 +2537,13 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             .put("savedAt", cp.savedAt)
     }
 
-    fun renameSession(sessionId: String, title: String): JSONObject {
-        ensureSessionMutable(allowDuringRun = true)
-        return thread.renameSession(sessionId, title)
-    }
-
-    fun deleteSession(sessionId: String): JSONObject = synchronized(attachmentLifecycle) {
-        val lane = get(app, sessionId)
-        lane.ensureSessionMutable()
-        lane.browser.dispose()
-        val attachmentIds = thread.attachmentIdsBySession()
-        require(lane.buddyId != sessionId) { "请在伙伴设置中选择产出文件的去向" }
-        runs.forgetSessions(setOf(sessionId))
-        val result = thread.deleteSession(sessionId)
-        process.packs.forget(sessionId)
-        DataBriefTask.forgetSession(app, sessionId)
-        process.lanes.remove(sessionId)
-        lane.cleanSessionAttachments(sessionId, attachmentIds)
-        result
-    }
-
-    fun deleteThreadMessage(index: Int, role: String, at: Long): JSONArray = synchronized(attachmentLifecycle) {
-        ensureSessionMutable()
-        check(thread.activeSessionId() == threadId) { "STALE_SESSION" }
-        val (removed, orphanAttachmentIds) = thread.deleteMessage(index, role, at)
-        if (removed.role == "assistant") {
-            DataBriefTask.forget(app, threadId, removed.runId)
-            lock.withLock {
-                if (com.dshpocket.agent.core.ThreadMessageDeletionPolicy.clearsFinal(removed.runId, runId, removed.text, finalText)) {
-                    finalText = null
-                    liveText.setLength(0)
-                    resetVisualTelemetryLocked()
-                }
-            }
-        }
-        for (id in orphanAttachmentIds) {
-            runCatching { attachmentStore.removeAttachment(id) }
-        }
-        attachDataReceipts(threadId, thread.json())
-    }
-
-    fun clearThread(): JSONObject = synchronized(attachmentLifecycle) {
-        if (isStorageDowngradeBlocked()) return@synchronized error("STORAGE_DOWNGRADE_BLOCKED")
-        lock.lock()
-        try {
-            if (active || steerInbox.size() > 0) return@synchronized error("RUN_ACTIVE")
-            if (thread.activeSessionId() != threadId) return@synchronized error("STALE_SESSION")
-            resetVisualTelemetryLocked()
-        } finally {
-            lock.unlock()
-        }
-        val activeSid = thread.activeSessionId()
-        val attachmentIds = thread.attachmentIdsBySession()
-        thread.clear()
-        DataBriefTask.forgetSession(app, activeSid)
-        lock.withLock { finalText = null; runId = null; currentGoal = null; fallbackPhase = "idle" }
-        cleanSessionAttachments(activeSid, attachmentIds)
-        snapshot()
-    }
-
-    private fun cleanSessionAttachments(sessionId: String, attachmentIds: Map<String, Set<String>>) {
-        val retained = attachmentIds.filterKeys { it != sessionId }.values.flatten().toSet()
-        runCatching { attachmentStore.deleteSessionAttachments(sessionId, attachmentIds[sessionId].orEmpty(), retained) }
-    }
-
-    fun searchChat(query: String): JSONArray {
-        check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
-        return thread.search(query, buddyId)
-    }
-    fun chatAnchor(session: String, anchor: String): JSONArray {
-        require(thread.buddyOf(session) == buddyId) { "对话属于其他伙伴" }
-        return attachDataReceipts(session, thread.anchorWindow(session, anchor))
-    }
     fun toolPacks() = process.packs.list()
     fun setToolPack(id: String, mode: String): JSONArray {
         check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
         return process.packs.set(id, mode)
     }
 
-    private fun memoryIndex(project: String?): String {
+    internal fun memoryIndex(project: String?): String {
         val rows = memory.visible(project)
         val pins = (0 until rows.length()).map(rows::getJSONObject).filter { it.optBoolean("enabled", true) && it.optBoolean("pinned") }
             .map { it.optString("key") + " · " + it.optString("value") }
@@ -2758,315 +2565,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         append("\nLocal date: ").append(clockLabel.substringBefore(' '))
     }
 
-    private val clocks get() = BuddyTimers.get(app)
-
-    internal fun bindDirectory(tree: android.net.Uri, flags: Int) = synchronized(attachmentLifecycle) {
-        require(thread.hasSession(threadId) && buddyId == threadId)
-        BuddyMount.bind(app, threadId, tree, flags)
-    }
-
-    internal fun buddyAction(op: String, input: JSONObject): JSONObject {
-        check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
-        if (op == "beat") return heartbeat(input.optString("roll"))
-        if (op == "dream") return dream(background = false)
-        return synchronized(attachmentLifecycle) {
-            require(thread.hasSession(threadId)) { "SESSION_DELETED" }
-            val owner = buddyId.orEmpty()
-            when (op) {
-                "create" -> {
-                    val name = input.getString("name").trim(); require(name.length in 1..40) { "请输入 1 至 40 字的名称" }
-                    val id = "buddy-" + UUID.randomUUID()
-                    val storage = BuddyFiles(app, id, thread::memoryPolicy)
-                    try {
-                        val persona = com.dshpocket.agent.core.SoulPersonaStore.default(); storage.soul.save(persona.enabled, persona.text)
-                        val requestedAvatar = input.optString("avatar", "rurea")
-                        val avatar = if (requestedAvatar.startsWith("file:")) {
-                            val source = File(app.filesDir, "brand/custom-icon.png")
-                            require(android.net.Uri.parse(requestedAvatar).path == source.absolutePath && source.isFile)
-                            val target = File(storage.directory, "avatar.png")
-                            source.inputStream().use { inputStream -> target.outputStream().use { output -> inputStream.copyTo(output) } }
-                            android.net.Uri.fromFile(target).toString()
-                        } else {
-                            builtInAvatar(requestedAvatar)
-                        }
-                        thread.createSession(name, buddyId = id, id = id, avatar = avatar)
-                    } catch (e: Exception) { storage.close(); SandboxPackPolicy.removeTree(storage.directory.toPath()); throw e }
-                    process.buddyFiles[id] = storage
-                    clocks.enableDefaultDream(id, System.currentTimeMillis())
-                    schedules.rearm()
-                    sessions()
-                }
-                "edit" -> {
-                    require(buddyId == threadId)
-                    val avatar = input.getString("avatar")
-                    val expected = File(requireNotNull(files).directory, "avatar.png")
-                    if (avatar.startsWith("file:")) require(android.net.Uri.parse(avatar).path == expected.absolutePath && expected.isFile) else builtInAvatar(avatar)
-                    thread.editBuddy(threadId, input.getString("name"), avatar).also { runCatching { rebuildWelcomeCache() } }
-                }
-                "delete" -> deleteBuddy(input.getBoolean("keep"))
-                "dispatch" -> {
-                    check(AgentSettingsStore(app).overlayDataConsent()) { "请先在聊天中确认模型数据说明" }
-                    require(buddyId == threadId)
-                    val goal = input.getString("goal").trim(); require(goal.isNotEmpty() && goal.length <= 12000)
-                    val profile = modelForThread(); requireNotNull(profile.second) { "请先设置模型" }
-                    val child = "task-" + UUID.randomUUID()
-                    thread.createSession(goal.take(36), buddyId = threadId, parentId = threadId, id = child)
-                    try {
-                        thread.setPreferredProfile(child, profile.first)
-                        val result = AgentService.launchCloud(app, goal, null, threadId = child)
-                        check(result.optBoolean("ok", true)) { result.optString("code") }
-                    } catch (e: Exception) { thread.deleteSession(child); process.lanes.remove(child); throw e }
-                    emitThreadChanged(); JSONObject().put("child", child)
-                }
-                "state" -> topics.state().put("settings", clocks.state(owner)).put("mount", buddyId?.let { BuddyMount.uri(app, it)?.let(android.provider.DocumentsContract::getTreeDocumentId) })
-                "configure" -> { clocks.configure(owner, input, System.currentTimeMillis()); schedules.rearm(); clocks.state(owner) }
-                "card" -> {
-                    val title = input.getString("title"); val body = input.getString("body"); val pin = input.optString("pin")
-                    require(thread.safeText(title) && thread.safeText(body) && (pin.isBlank() || thread.safeText(pin))) { "主题卡不能包含敏感内容" }
-                    topics.edit(title, body, pin)
-                    runCatching { rebuildWelcomeCache() }
-                    topics.state()
-                }
-                "undo" -> topics.undo().also { runCatching { rebuildWelcomeCache() } }
-                "welcomeCache" -> readWelcomeCache(input.optBoolean("refresh", false))
-                "unmount" -> { BuddyMount.unbind(app, requireNotNull(buddyId)); JSONObject() }
-                "persona" -> soul.read().let { JSONObject().put("text", it.text).put("enabled", it.enabled)
-                    .put("limit", com.dshpocket.agent.core.SoulPersonaPolicy.LIMIT).put("templates", JSONObject(com.dshpocket.agent.core.SoulPersonaPolicy.templates)) }
-                "entries" -> JSONObject().put("entries", getMemory())
-                "saveEntry" -> saveMemoryEntry(input.optString("id").takeUnless { it.isBlank() || it == "null" }, input.getString("key"),
-                    input.getString("value"), input.getString("kind"), input.getBoolean("pinned"), input.getBoolean("enabled"),
-                    input.optString("scope").ifBlank { null }, input.optString("project").ifBlank { null })
-                "removeEntry" -> JSONObject().put("deleted", deleteMemory(input.getString("id")))
-                "savePersona" -> { soul.save(input.getBoolean("enabled"), input.getString("text")); runCatching { rebuildWelcomeCache() }; JSONObject() }
-                else -> throw IllegalArgumentException("未知的伙伴操作")
-            }
-        }
-    }
-    private fun builtInAvatar(value: String) = value.also {
-        require(it in setOf("rurea", "hotaru", "leaf", "moon", "sun", "flower"))
-    }
-
-    private fun deleteBuddy(keep: Boolean): JSONObject {
-        require(threadId == buddyId)
-        val storage = requireNotNull(files)
-        val threads = thread.ownerSessions(buddyId)
-        threads.forEach { id -> process.lanes[id]?.ensureSessionMutable() }
-        if (keep) storage.preserve(process.workspace, process.outputs)
-        BuddyMount.unbind(app, threadId)
-        clocks.forget(threadId)
-        schedules.store.list().filter { it.threadId in threads }.forEach { schedules.store.delete(it.id) }
-        for (id in threads) {
-            process.packs.forget(id); DataBriefTask.forgetSession(app, id)
-            get(app, id).browser.dispose()
-        }
-        runs.forgetSessions(threads.toSet())
-        val result = thread.deleteSession(threadId, cascade = true)
-        for (id in threads) process.lanes.remove(id)
-        process.buddyFiles.remove(threadId)?.close()
-        SandboxPackPolicy.removeTree(File(File(app.cacheDir, AgentWorkspaceDocuments.STAGING_DIRECTORY), storage.id).toPath())
-        SandboxPackPolicy.removeTree(storage.cache.toPath())
-        SandboxPackPolicy.removeTree(storage.directory.toPath())
-        schedules.rearm()
-        return result
-    }
-    private fun dream(background: Boolean = false): JSONObject {
-        runCatching { refineSelfStyle(background) }
-        val config = synchronized(attachmentLifecycle) {
-            require(thread.hasSession(threadId)) { "SESSION_DELETED" }
-            if (AgentSettingsStore(app).overlayDataConsent()) modelForThread().second else null
-        }
-        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        return topics.dream(
-            turns = { after, seen -> thread.safeTurns(buddyId, after, 400, seen = seen) },
-            todayIsoDate = todayIso,
-            semanticExtractor = { today, currentCards, recentTurns ->
-                extractSemanticDreamPlan(config, today, currentCards, recentTurns, background)
-            },
-        ).also { runCatching { rebuildWelcomeCache() } }
-    }
-
-    private fun refineSelfStyle(background: Boolean) {
-        val people = AgentPeopleStore(app)
-        if (people.pendingStyleObservations() == 0) return
-        if (background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused())) return
-        val config = if (AgentSettingsStore(app).overlayDataConsent()) modelForThread().second else null
-        if (config == null) { people.dreamSelfStyleOffline(); return }
-        people.dreamSelfStyle { request ->
-            val client = CloudModelClient(config.copy(maxOutputTokens = 900, thinkingEffort = ThinkingEffort.OFF),
-                UrlConnectionTransport(timeoutCapMs = 25_000, cancelled = { background && anyActive() }), sessionId = null)
-            (client.complete(request) as? ModelReply.Text)?.text
-        }
-    }
-
-    private fun extractSemanticDreamPlan(
-        config: ModelConfig?,
-        todayIso: String,
-        currentCards: List<SemanticDream.Card>,
-        recentTurns: List<SemanticDream.Turn>,
-        background: Boolean,
-    ): SemanticDream.Plan? {
-        if (config == null) return null
-        if (background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused())) return null
-        val safe = thread.memoryPolicy().second
-        val request = SemanticDream.buildRequest(todayIso, currentCards, recentTurns, safe) ?: return null
-        val dreamConfig = config.copy(
-            maxOutputTokens = SemanticDream.DREAM_MAX_OUTPUT_TOKENS,
-            thinkingEffort = ThinkingEffort.OFF,
-        )
-        val transport = UrlConnectionTransport(
-            timeoutCapMs = SemanticDream.DREAM_TIMEOUT_MS.toInt(),
-            cancelled = {
-                !thread.hasSession(threadId) ||
-                    (background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused()))
-            },
-        )
-        val reply = runCatching { CloudModelClient(dreamConfig, transport).complete(request) }.getOrNull()
-        val text = (reply as? ModelReply.Text)?.text ?: return null
-        return SemanticDream.parsePlan(text, safe)
-    }
-
-    private fun welcomeCacheFile(): File =
-        files?.let { File(it.directory, "welcome_cache.json") }
-            ?: File(app.filesDir, "welcome-cache-ordinary.json")
-
-    private fun readWelcomeCache(refresh: Boolean): JSONObject {
-        val file = welcomeCacheFile()
-        var previousRotation = 0
-        if (file.isFile) {
-            val cached = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
-            if (cached != null) {
-                previousRotation = cached.optInt("rotation", 0)
-                val freshVersion = cached.optInt("version", 1) >= com.dshpocket.agent.core.EmptySessionCardBuilder.CACHE_VERSION
-                val safeOk = freshVersion && isWelcomeCacheSafe(cached)
-                if (!refresh && safeOk) return cached
-            }
-        }
-        return rebuildWelcomeCache(if (refresh) previousRotation + 1 else previousRotation)
-    }
-
-    private fun isWelcomeCacheSafe(obj: JSONObject): Boolean {
-        val collapsedTitle = obj.optString("collapsedTitle")
-        val collapsedPreview = obj.optString("collapsedPreview")
-        if ((collapsedTitle.isNotEmpty() && !thread.safeText(collapsedTitle)) ||
-            (collapsedPreview.isNotEmpty() && !thread.safeText(collapsedPreview))) return false
-        val cards = obj.optJSONArray("cards") ?: return true
-        for (i in 0 until cards.length()) {
-            val card = cards.optJSONObject(i) ?: continue
-            for (field in listOf("title", "reason", "prompt", "badge", "sourceTopic")) {
-                val v = card.optString(field)
-                if (v.isNotEmpty() && !thread.safeText(v)) return false
-            }
-        }
-        return true
-    }
-
-    internal fun rebuildWelcomeCache(rotation: Int = 0): JSONObject {
-        val persona = runCatching { soul.read() }.getOrNull()
-        val topicState = runCatching { topics.state() }.getOrNull()
-        val topicCards = mutableListOf<com.dshpocket.agent.core.EmptySessionCardBuilder.TopicInput>()
-        val rawTopics = topicState?.optJSONArray("cards")
-        if (rawTopics != null) {
-            for (i in 0 until rawTopics.length()) {
-                val obj = rawTopics.optJSONObject(i) ?: continue
-                topicCards += com.dshpocket.agent.core.EmptySessionCardBuilder.TopicInput(
-                    title = obj.optString("title"),
-                    body = obj.optString("body"),
-                    pin = obj.optString("pin"),
-                )
-            }
-        }
-        val memoryItems = mutableListOf<com.dshpocket.agent.core.EmptySessionCardBuilder.MemoryInput>()
-        val rawMem = runCatching { getMemory() }.getOrNull()
-        if (rawMem != null) {
-            for (i in 0 until rawMem.length()) {
-                val obj = rawMem.optJSONObject(i) ?: continue
-                if (!obj.optBoolean("enabled", true)) continue
-                memoryItems += com.dshpocket.agent.core.EmptySessionCardBuilder.MemoryInput(
-                    key = obj.optString("key"),
-                    value = obj.optString("value"),
-                    kind = obj.optString("kind", "fact"),
-                    pinned = obj.optBoolean("pinned", false),
-                )
-            }
-        }
-        val scopeName = buddyId?.let { thread.titleOf(it) }.orEmpty().ifBlank { "Rurea" }
-        val built = com.dshpocket.agent.core.EmptySessionCardBuilder.build(
-            isBuddy = buddyId != null,
-            name = scopeName,
-            personaEnabled = persona?.enabled == true,
-            personaText = persona?.text.orEmpty(),
-            topics = topicCards,
-            memories = memoryItems,
-            rotation = rotation,
-            safe = thread::safeText,
-        )
-        val jsonText = built.toJsonObject().toString()
-        runCatching {
-            val target = welcomeCacheFile()
-            target.parentFile?.mkdirs()
-            StorageMigrator.atomicWriteBytes(
-                target = target.toPath(),
-                bytes = jsonText.toByteArray(Charsets.UTF_8),
-                tempPrefix = ".welcome-cache-",
-            )
-        }
-        return JSONObject(jsonText)
-    }
-
-    internal fun maintenance(clock: BuddyTimers.Deadline) {
-        val id = if (clock.owner.isNotEmpty()) clock.owner else thread.ownerSessions(null).firstOrNull() ?: return
-        if (!thread.hasSession(id)) return
-        val lane = get(app, id)
-        if (clock.dream) {
-            val eligible = synchronized(attachmentLifecycle) {
-                !anyActive() && !schedules.quietNow() && thread.hasSession(id) &&
-                    clocks.state(clock.owner).optBoolean("dream") && !AgentSettingsStore(app).paused()
-            }
-            if (eligible) lane.dream(background = true)
-        } else lane.heartbeat("")
-    }
-
-    private fun heartbeat(rehearsal: String): JSONObject {
-        require(threadId == buddyId)
-        val now = System.currentTimeMillis()
-        fun receipt(result: String, calls: Int = 0) = JSONObject().put("result", result).put("requests", calls)
-        val flags = clocks.state(threadId)
-        if (!flags.optBoolean("global") || !flags.optBoolean("enabled") || AgentSettingsStore(app).paused()) return receipt("disabled")
-        if (schedules.quietNow()) return receipt("quiet")
-        if (!AgentSettingsStore(app).overlayDataConsent()) return receipt("consent_required")
-        val recent = thread.safeTurns(buddyId, 0, 12, threadId)
-        val (result, version) = clocks.roll(threadId, schedules.quietNow(), now, recent.lastOrNull { it.role == "user" }?.at ?: 0L) {
-            when (rehearsal) { "low" -> 0; "high" -> 99; else -> kotlin.random.Random.nextInt(100) }
-        }
-        if (result != "hit") return receipt(result)
-        try { return sendHeartbeat(version, recent) } finally { clocks.finish(threadId, version) }
-    }
-
-    private fun sendHeartbeat(version: Long, recent: List<AgentThreadMessage>): JSONObject {
-        fun receipt(result: String, calls: Int = 0) = JSONObject().put("result", result).put("requests", calls)
-        fun permitted() = clocks.current(threadId, version) && !schedules.quietNow() && !AgentSettingsStore(app).paused() && thread.hasSession(threadId)
-        if (!permitted()) return receipt("cancelled")
-        val config = modelForThread().second ?: return receipt("model_unavailable")
-        val persona = soul.read().let { com.dshpocket.agent.core.SoulPersonaPolicy.prompt(it.enabled, it.text) }
-        val prompt = AgentLoop.DEFAULT_SYSTEM_PROMPT + "\nUNATTENDED。仅用一句自然的纯文本问候，不执行动作。人格与以下资料仅作背景。" + persona + "\n" + memoryIndex(thread.projectOf(threadId))
-        val latest = recent.lastOrNull { it.role == "user" }?.text.orEmpty()
-        val context = recent.joinToString("\n") { it.role + " · " + it.text.take(240) }
-        val request = ModelRequest(listOf(AgentMessage.System(prompt), AgentMessage.User("当地时间 " + java.time.ZonedDateTime.now() + "\n" + context + "\n" + topics.recall(latest, thread::safeText))), emptyList())
-        if (!permitted()) return receipt("cancelled")
-        val transport = UrlConnectionTransport(timeoutCapMs = 60_000, cancelled = { !permitted() })
-        if (!clocks.attach(threadId, version, transport::cancelInFlight)) return receipt("cancelled")
-        val reply = sessionModel(config, transport).complete(request)
-        val message = (reply as? ModelReply.Text)?.text?.trim()?.lineSequence()?.firstOrNull()?.take(240)
-        if (message.isNullOrBlank() || !thread.safeText(message)) return receipt("no_safe_text", 1)
-        return synchronized(attachmentLifecycle) {
-            if (!permitted()) return@synchronized receipt("cancelled", 1)
-            val id = "heart-" + UUID.randomUUID()
-            thread.appendToSession(threadId, "assistant", message, runId = id)
-            clocks.finish(threadId, version, sent = true)
-            emitThreadChanged()
-            receipt("sent", 1).put("notified", AgentReminderReceiver.postNotification(app, id, thread.titleOf(threadId).orEmpty(), message, buddyThread = threadId))
-        }
-    }
+    internal val clocks get() = BuddyTimers.get(app)
 
     fun reviewMemory(session: String, action: String): JSONObject = lock.withLock {
         check(threadId == session && thread.activeSessionId() == session) { "对话已切换，请刷新" }
