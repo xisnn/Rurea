@@ -180,7 +180,8 @@ test('step lines read as sentences: no JSON, no English refusals, no extra step 
     started(3, 'phone_open'), finished(4, 'phone_open', 'OK', 'OPENED com.google.android.deskclock\n{"screenId":9,"windowId":26}'),
     started(5, 'phone_screen'), finished(6, 'phone_screen', 'OK', '{"screenId":17,"elements":[["n1"]]}'),
     started(7, 'web_fetch'), finished(8, 'web_fetch', 'OK', 'Use {braces} freely'),
-  ]), ['完成', '完成', '完成', '完成 · Use {braces} freely']);
+    started(9, 'phone_screenshot'), finished(10, 'phone_screenshot', 'OK', 'Captured phone screenshot (image=576x1280, display=1080x2400, displayId=4, package=com.example.app).'),
+  ]), ['完成', '完成', '完成', '完成 · Use {braces} freely', '完成']);
 
   // Failure codes are for the model: Chinese after the code stays, known codes get words, others say only "failed".
   for (const [status, detail, label] of [

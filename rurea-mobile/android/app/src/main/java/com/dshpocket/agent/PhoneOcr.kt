@@ -30,14 +30,14 @@ internal object PhoneOcr {
                     val live = PhoneBridge.snapshot().stepScreen(context)
                     return android.os.SystemClock.elapsedRealtime() < deadline && !PhoneBridge.isCancelled() && live == initial && bounds == service.unobscuredBounds(initial.display, initial.window)
                 }
-                val captureRevision = PhoneScreenEvents.version
+                val revision = service.windowRevision(initial.display)
                 if (!sameScreen()) return@submit unavailable("window_changed_before_capture")
                 val dims = PhoneBridge.resolveDisplayDimensions(context, initial.display) ?: return@submit null
                 val (bytes, source) = if (android.os.Build.VERSION.SDK_INT >= 34) {
                     service.captureOcrWindow(initial.display, initial.window) ?: return@submit unavailable("window_capture")
                 } else {
                     val shot = PhoneBridge.captureScreenshot(context, recordCoordinates = false)
-                    if (shot.displayId != initial.display || PhoneScreenEvents.version != captureRevision) return@submit null
+                    if (shot.displayId != initial.display || service.windowRevision(initial.display) != revision) return@submit null
                     (shot.jpegBytes ?: return@submit null) to Rect(0, 0, dims.first, dims.second)
                 }
                 if (!sameScreen() || source.isEmpty) return@submit unavailable("window_changed_during_capture")

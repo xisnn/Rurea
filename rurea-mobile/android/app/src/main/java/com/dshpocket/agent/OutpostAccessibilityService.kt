@@ -34,6 +34,7 @@ import com.dshpocket.agent.core.QuickPassStore
 import com.dshpocket.agent.core.SafeChatInputPolicy
 import com.dshpocket.agent.core.ScrollFallbackPolicy
 import com.dshpocket.agent.core.WirelessPairingDialog
+import com.dshpocket.agent.core.DisplayRevisions
 import com.dshpocket.agent.core.ElementRelocator
 import com.dshpocket.agent.core.PlaybookObservation
 import com.dshpocket.agent.core.PlaybookRunTracker
@@ -305,8 +306,9 @@ class OutpostAccessibilityService : AccessibilityService() {
         PhoneBridge.notifyCapabilitiesChanged("accessibility_connected")
     }
 
-    @Volatile internal var windowRevision = 0L
-        private set
+    private val windowChanges = DisplayRevisions()
+    internal val windowRevision: Long get() = windowChanges.total()
+    internal fun windowRevision(display: Int): Long = windowChanges.of(display)
 
     @Volatile internal var captureRevision = 0L
         private set
@@ -318,7 +320,7 @@ class OutpostAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> if (event.packageName != packageName) captureRevision++
         }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            windowRevision++
+            windowChanges.changed(if (Build.VERSION.SDK_INT >= 33) event.displayId else null)
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
                 if (pkg != null) lastMainWindowPackage = pkg

@@ -474,7 +474,8 @@ function briefToolResult(event: AgentRunEvent, expired: boolean): string {
   if (event.status === 'DENIED' && /^approval rejected$/i.test(detail.trim())) {
     return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
   }
-  if (event.status === 'OK' && (event.toolName === 'use_pack' || event.toolName === 'drop_pack')) return '';
+  // What these answer is a note to the model.
+  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot'].includes(event.toolName ?? '')) return '';
   if (event.status !== 'OK') {
     const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
     if (coded) {

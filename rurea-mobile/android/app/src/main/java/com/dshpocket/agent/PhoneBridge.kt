@@ -19,6 +19,7 @@ import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.MainScreenSpillPolicy
+import com.dshpocket.agent.core.ScreenCapture
 import com.dshpocket.agent.core.ScreenGuard
 import com.dshpocket.agent.core.PhoneGesture
 import com.dshpocket.agent.core.TouchGesture
@@ -427,7 +428,7 @@ object PhoneBridge {
         }
     }
 
-    private fun sleepCancellable(delayMs: Long): Boolean {
+    internal fun sleepCancellable(delayMs: Long): Boolean {
         var remaining = delayMs
         while (remaining > 0L) {
             if (isCancelled()) return false
@@ -701,25 +702,17 @@ object PhoneBridge {
         }
         val service = OutpostAccessibilityService.instance
             ?: return PhoneScreenshotResult(displayId = displayId, error = "ACCESSIBILITY_NOT_CONNECTED")
-        if (displayId > 0 && displayId != Display.DEFAULT_DISPLAY) {
-            val controllerShot = BackgroundDisplayController.get(context).captureScreenshotJpeg(displayId)
-            if (controllerShot != null) {
-                val imgDims = controllerShot.second
-                val dispDims = resolveDisplayDimensions(context, displayId) ?: imgDims
-                if (recordCoordinates) rememberShot(displayId, imgDims)
-                return PhoneScreenshotResult(
-                    jpegBytes = controllerShot.first,
-                    width = imgDims.first,
-                    height = imgDims.second,
-                    displayId = displayId,
-                    displayWidth = dispDims.first,
-                    displayHeight = dispDims.second,
-                )
-            }
+        val onMain = displayId == Display.DEFAULT_DISPLAY
+        val appShot = windowId?.takeIf { onMain }?.let { service.captureFullScreenApp(displayId, it) }
+        val shot = when {
+            appShot != null -> Result.success(appShot)
+            onMain -> service.captureDisplayJpeg(displayId)
+            else -> ScreenCapture.secondScreen(
+                now = { service.captureDisplayJpeg(displayId) },
+                nextFrame = { BackgroundDisplayController.get(context).captureScreenshotJpeg(displayId) },
+            )
         }
-        val appShot = windowId?.let { service.captureFullScreenApp(displayId, it) }
-        val a11yShot = appShot?.let { Result.success(it) } ?: service.captureDisplayJpeg(displayId)
-        return a11yShot.fold(
+        return shot.fold(
             onSuccess = { (bytes, dims) ->
                 val dispDims = resolveDisplayDimensions(context, displayId) ?: dims
                 if (recordCoordinates) rememberShot(displayId, dims)

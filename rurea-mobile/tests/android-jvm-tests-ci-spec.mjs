@@ -149,6 +149,7 @@ const EXPECTED = {
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,
   'VisibleAreaTest.kt': 4,
+  'ScreenCaptureTest.kt': 5,
   'BatchHandoffTextTest.kt': 2,
   'AgentRuntimeQueueTest.kt': 1,
   'PhoneSeatSchedulerTest.kt': 7,
