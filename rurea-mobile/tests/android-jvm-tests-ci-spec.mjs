@@ -59,7 +59,7 @@ const EXPECTED = {
   'TcpKeepalivePolicyTest.kt': 7,
   'ScrollFallbackPolicyTest.kt': 4,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
-  'BrowserCoreTest.kt': 11,
+  'BrowserCoreTest.kt': 13,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 17,

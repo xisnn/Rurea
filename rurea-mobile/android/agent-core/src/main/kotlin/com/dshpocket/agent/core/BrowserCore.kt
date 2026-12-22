@@ -102,7 +102,15 @@ object BrowserSecurityPolicy {
             "(?i)\\b(pay|payment|checkout|confirm payment|place order|purchase|bank transfer|credit card|debit card)\\b|支付|付款|转账|银行卡|結帳|结账"
         )
     private val passwordText =
-        Regex("(?i)password|passwd|passcode|one[- ]?time[- ]?code|otp|pin|验证码|密码|口令")
+        Regex("(?i)password|passwd|passcode|one[-_ ]?time[-_ ]?code|验证码|密码|口令")
+    // Splits "shipping_address", "userPin" and "OTPInput" into words.
+    private val fieldWord = Regex("[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+    // A short code sits at the edge of a word ("userpin", "otpbox") or before a word for a field ("txtpincode").
+    private val shortCode =
+        Regex("^(?:pin|otp).*|.*(?:pin|otp)$|.*(?:pin|otp)(?:code|input|field|number|confirm|verif|digit).*")
+    // Everyday words that begin or end with "pin". Anything not listed here still counts as a code.
+    private val everydayPinWord =
+        Regex("ping.*|pinks?|pines?|pineapples?|pints?|pinterest.*|pinyin.*|pinned|pinpoint.*|pinball|spin")
 
     fun validateUrl(raw: String?): BrowserDecision {
         val value = raw?.trim().orEmpty()
@@ -144,7 +152,10 @@ object BrowserSecurityPolicy {
             (paymentText.containsMatchIn(text) || ActionSafetyPolicy.isPaymentText(text))
 
     fun isPasswordField(control: BrowserControl): Boolean =
-        control.isPassword || passwordText.containsMatchIn(control.name.orEmpty())
+        control.isPassword || control.name.orEmpty().let { name ->
+            passwordText.containsMatchIn(name) || name.split(fieldWord).map { it.lowercase(java.util.Locale.ROOT) }
+                .any { shortCode.matches(it) && !everydayPinWord.matches(it) }
+        }
 
     fun isPaymentControl(control: BrowserControl): Boolean =
         control.payment || isPaymentText(control.label)
