@@ -258,6 +258,84 @@ test('R6 keepalive switch reads as off until the native side reports an opt-in',
   assert.doesNotMatch(s.h.text(), /移动数据可用/);
 });
 
+test('R6 the display page says when the keepalive switch is what stops the accessibility reconnect', async () => {
+  const open = keepaliveScreen({ accessibilityRepairStatus: 'KEEPALIVE_OFF', tcpKeepaliveActive: true });
+  await open.load();
+  assert.match(open.h.text(), /无障碍没能自动重连。打开下面的「离开 Wi-Fi 后继续使用」就能重连/);
+  const closed = keepaliveScreen({ accessibilityRepairStatus: 'KEEPALIVE_OFF' });
+  await closed.load();
+  assert.match(closed.h.text(), /再连一次 Wi-Fi 并启动副屏/);
+  const other = keepaliveScreen({ accessibilityRepairStatus: 'SHELL_NOT_STARTED' });
+  await other.load();
+  assert.doesNotMatch(other.h.text(), /没能自动重连/);
+});
+
+function reconnectNotice(block, { save, stored = null } = {}) {
+  const calls = [];
+  const dialogs = [];
+  const storage = new Map(stored === null ? [] : [['rurea.accessibilityReconnectNotice.hidden', stored]]);
+  const h = componentHarness('components/AccessibilityReconnectNotice.tsx', 'AccessibilityReconnectNotice', { block, styles: {} }, {
+    './MotionPressable': { MotionPressable: 'Pressable' },
+    './RureaDialog': { useDialog: () => (...args) => dialogs.push(args) },
+    '../core/agent': { agentClient: { async setBackgroundTcpKeepalive(enabled) { calls.push(enabled); await save?.(); } } },
+    '../core/agentStore': { async refreshPhoneCapabilities() { calls.push('refresh'); } },
+    '@react-native-async-storage/async-storage': { __esModule: true, default: {
+      getItem: async (key) => storage.get(key) ?? null,
+      setItem: async (key, value) => { storage.set(key, value); },
+    } },
+  });
+  const settle = async () => { await new Promise((resolve) => setImmediate(resolve)); h.render(); };
+  return { h, calls, dialogs, storage, settle, async load() { h.effects[0](); await settle(); } };
+}
+
+test('R6 a reconnect blocked by the switch is announced, and enabling it still needs the exposure notice', async () => {
+  const s = reconnectNotice('switch_off');
+  assert.equal(s.h.text(), '', 'nothing flashes before the saved choice is known');
+  await s.load();
+  assert.match(s.h.text(), /无障碍没能自动重连/);
+
+  s.h.button('开启离开 Wi-Fi 后继续使用').props.onPress();
+  assert.deepEqual(s.calls, [], 'the port is not opened before the user confirms');
+  const [, message, buttons] = s.dialogs[0];
+  assert.match(message, /同一网络的其他设备可能发现/);
+  buttons.find((button) => button.text === '开启').onPress();
+  await s.settle();
+  assert.deepEqual(s.calls, [true, 'refresh']);
+});
+
+test('R6 the reconnect notice explains the Wi-Fi step, reports failures and can be turned off for good', async () => {
+  const s = reconnectNotice('switch_off_needs_wifi', { save: async () => { throw new Error('boom'); } });
+  await s.load();
+  assert.match(s.h.text(), /再连一次 Wi-Fi/);
+  s.h.button('开启离开 Wi-Fi 后继续使用').props.onPress();
+  assert.match(s.dialogs[0][1], /端口现在是关闭的/);
+  s.dialogs[0][2].find((button) => button.text === '开启').onPress();
+  await s.settle();
+  assert.deepEqual(s.dialogs[1].slice(0, 2), ['没能开启', 'boom']);
+
+  s.h.button('不再提示无障碍自动重连').props.onPress();
+  await s.settle();
+  assert.equal(s.h.text(), '');
+  const later = reconnectNotice('switch_off', { stored: s.storage.get('rurea.accessibilityReconnectNotice.hidden') });
+  await later.load();
+  assert.equal(later.h.text(), '');
+
+  const fine = reconnectNotice(null);
+  await fine.load();
+  assert.equal(fine.h.text(), '');
+});
+
+test('R6 native code reports the blocked reconnect to the chat and retries once the switch is on', () => {
+  const kotlin = (file) => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${file}`, import.meta.url), 'utf8');
+  const controller = kotlin('background/BackgroundDisplayController.kt');
+  assert.match(controller, /updateReconnectBlock\(block\)/);
+  assert.match(controller, /reconnectBlock = next\s+PhoneBridge\.notifyCapabilitiesChanged/);
+  assert.match(controller, /if \(enabled\) \{[^}]*lastRepairReconnectFailureMs = 0L\s+requestAccessibilityRepair\(\)/);
+  assert.match(kotlin('AgentModule.kt'), /"accessibilityReconnectBlock",\s*BackgroundDisplayController\.accessibilityReconnectBlock\(\)/);
+  const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /accessibilityReconnectBlock=\{phone\?\.accessibilityReconnectBlock\}/);
+});
+
 test('R6 turning keepalive on needs a confirmation that names the exposure', async () => {
   const s = keepaliveScreen({}, (enabled) => ({ tcpKeepaliveActive: enabled }));
   await s.load();

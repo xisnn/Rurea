@@ -713,6 +713,8 @@ export interface PhoneCapabilities {
     | 'shortcut_only'
     | string
     | null;
+  /** 自动重连无障碍失败，且原因是「离开 Wi-Fi 后继续使用」没打开；后者表示端口也已关闭，要再连一次 Wi-Fi */
+  accessibilityReconnectBlock?: 'switch_off' | 'switch_off_needs_wifi' | null;
   overlayAllowed: boolean;
   screenLocked: boolean;
   notificationsEnabled?: boolean;

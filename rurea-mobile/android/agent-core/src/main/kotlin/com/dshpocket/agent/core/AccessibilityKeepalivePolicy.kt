@@ -28,6 +28,15 @@ object AccessibilityKeepalivePolicy {
         RECONNECT_DAEMON_AND_REPAIR,
     }
 
+    /** The keepalive switch is what keeps the accessibility service from being reconnected. */
+    enum class ReconnectBlock {
+        /** adbd still listens on [KEEPALIVE_ADB_PORT], so switching keepalive on is enough. */
+        SWITCH_OFF,
+
+        /** The port is closed too; it opens after one Wi-Fi session with Wireless Debugging. */
+        SWITCH_OFF_NEEDS_WIFI,
+    }
+
     data class ForegroundRecoveryInputs(
         val repairEnabled: Boolean,
         val accessibilityConnected: Boolean,
@@ -160,6 +169,25 @@ object AccessibilityKeepalivePolicy {
         if (!inputs.builtinPaired) return ForegroundRecoveryAction.NONE
         if (!inputs.hasReachableConnectEndpoint) return ForegroundRecoveryAction.NONE
         return ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR
+    }
+
+    /**
+     * Set when a wanted reconnect found no endpoint because keepalive is off. On Wi-Fi with the port
+     * closed the missing piece is Wireless Debugging, not the switch, so that is not reported here.
+     */
+    fun reconnectBlock(
+        inputs: ForegroundRecoveryInputs,
+        keepalivePortListening: Boolean,
+        wifiConnected: Boolean,
+    ): ReconnectBlock? {
+        if (inputs.tcpKeepaliveEnabled || inputs.hasReachableConnectEndpoint) return null
+        val wanted = decideForegroundRecovery(inputs.copy(hasReachableConnectEndpoint = true))
+        if (wanted != ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR) return null
+        return when {
+            keepalivePortListening -> ReconnectBlock.SWITCH_OFF
+            !wifiConnected -> ReconnectBlock.SWITCH_OFF_NEEDS_WIFI
+            else -> null
+        }
     }
 
     /**

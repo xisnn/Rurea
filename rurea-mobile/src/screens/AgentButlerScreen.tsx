@@ -1319,6 +1319,7 @@ export function AgentButlerScreen({
         backgroundIssueAction={backgroundIssueAction}
         backgroundBusy={uiFlags.backgroundBusy}
         autoStartEnabled={uiFlags.autoStartEnabled}
+        accessibilityReconnectBlock={phone?.accessibilityReconnectBlock}
         showSlashTray={showSlashTray}
         slashQuery={slashQuery}
         traySkills={traySkills}

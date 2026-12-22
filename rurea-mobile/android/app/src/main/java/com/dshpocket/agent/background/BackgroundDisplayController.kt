@@ -114,6 +114,9 @@ class BackgroundDisplayController private constructor(
             }
         }
 
+        /** Why the last automatic reconnect could not run, or null when the keepalive switch is not the cause. */
+        fun accessibilityReconnectBlock(): AccessibilityKeepalivePolicy.ReconnectBlock? = instance?.currentReconnectBlock()
+
         /** Called by AgentRuntime after the queue drains; no-op if nothing is running. */
         fun stopIfRunning(): JSONObject? = instance?.stop(keepRepair = true)
 
@@ -401,6 +404,11 @@ class BackgroundDisplayController private constructor(
         modeStore.setTcpKeepaliveEnabled(enabled)
         BackgroundDisplayBinderProvider.syncAccessibilityRepairConfig(react)
         val closed = if (enabled) null else closeTcpKeepalivePort()
+        if (enabled) {
+            // A reconnect may have just failed for want of this switch; do not make the user wait or reopen the app.
+            lastRepairReconnectFailureMs = 0L
+            requestAccessibilityRepair()
+        }
         maybeRefreshDeviceStatusAsync()
         return status().put("tcpKeepaliveClose", closed?.name ?: JSONObject.NULL)
     }
@@ -1902,6 +1910,18 @@ class BackgroundDisplayController private constructor(
     private val repairReconnectInFlight = java.util.concurrent.atomic.AtomicBoolean()
     @Volatile private var lastRepairReconnectFailureMs = 0L
     @Volatile private var repairCheckedAt = 0L
+    @Volatile private var reconnectBlock: AccessibilityKeepalivePolicy.ReconnectBlock? = null
+
+    private fun currentReconnectBlock() = reconnectBlock?.takeIf {
+        !modeStore.tcpKeepaliveEnabled() && AgentSettingsStore(react).accessibilityRepairEnabled() &&
+            !OutpostAccessibilityService.hasResponsiveBinding()
+    }
+
+    private fun updateReconnectBlock(next: AccessibilityKeepalivePolicy.ReconnectBlock?) {
+        if (reconnectBlock == next) return
+        reconnectBlock = next
+        PhoneBridge.notifyCapabilitiesChanged("accessibility_reconnect_block")
+    }
 
     private fun builtinHelper() = synchronized(lock) {
         service?.takeIf { activeBackend == BackendMode.BUILTIN && it.asBinder().isBinderAlive }
@@ -1976,6 +1996,7 @@ class BackgroundDisplayController private constructor(
                     if (closed) return@execute
                     val binder = ensureRepairDaemonBinder()
                     if (binder != null && binder.isBinderAlive) {
+                        updateReconnectBlock(null)
                         lastRepairReconnectFailureMs = 0L
                         BackgroundDisplayBinderProvider.syncAccessibilityRepairConfig(react)
                         val result = runCatching {
@@ -2019,20 +2040,22 @@ class BackgroundDisplayController private constructor(
         val screenInteractive = runCatching {
             react.getSystemService(PowerManager::class.java)?.isInteractive != false
         }.getOrDefault(true)
-        val action = AccessibilityKeepalivePolicy.decideForegroundRecovery(
-            AccessibilityKeepalivePolicy.ForegroundRecoveryInputs(
-                repairEnabled = settings.accessibilityRepairEnabled(),
-                accessibilityConnected = OutpostAccessibilityService.hasResponsiveBinding(),
-                priorGrantAuthorized = settings.accessibilityEverAuthorized(),
-                systemGrantPresent = OutpostAccessibilityService.systemGrantPresent(react),
-                builtinPaired = modeStore.builtinPaired(),
-                tcpKeepaliveEnabled = modeStore.tcpKeepaliveEnabled(),
-                hasLiveDaemonBinder = false,
-                hasReachableConnectEndpoint = endpoint != null,
-                screenInteractive = screenInteractive,
-                keyguardLocked = keyguardLocked,
-            ),
+        val inputs = AccessibilityKeepalivePolicy.ForegroundRecoveryInputs(
+            repairEnabled = settings.accessibilityRepairEnabled(),
+            accessibilityConnected = OutpostAccessibilityService.hasResponsiveBinding(),
+            priorGrantAuthorized = settings.accessibilityEverAuthorized(),
+            systemGrantPresent = OutpostAccessibilityService.systemGrantPresent(react),
+            builtinPaired = modeStore.builtinPaired(),
+            tcpKeepaliveEnabled = modeStore.tcpKeepaliveEnabled(),
+            hasLiveDaemonBinder = false,
+            hasReachableConnectEndpoint = endpoint != null,
+            screenInteractive = screenInteractive,
+            keyguardLocked = keyguardLocked,
         )
+        val block = AccessibilityKeepalivePolicy.reconnectBlock(inputs, tcpKeepaliveActive, isWifiConnected())
+        if (block != null) Log.i(TAG, "Accessibility reconnect needs the keepalive switch: $block")
+        updateReconnectBlock(block)
+        val action = AccessibilityKeepalivePolicy.decideForegroundRecovery(inputs)
         if (action != AccessibilityKeepalivePolicy.ForegroundRecoveryAction.RECONNECT_DAEMON_AND_REPAIR || endpoint == null) {
             return null
         }
@@ -2072,6 +2095,7 @@ class BackgroundDisplayController private constructor(
         if (binder == null) {
             return RepairStatus(when {
                 !paired -> "NOT_PAIRED"
+                currentReconnectBlock() != null -> "KEEPALIVE_OFF"
                 shellRepairStatus != null || modeStore.daemonResumeToken() != null || state == "disconnected" -> "SHELL_DISCONNECTED"
                 else -> "SHELL_NOT_STARTED"
             })

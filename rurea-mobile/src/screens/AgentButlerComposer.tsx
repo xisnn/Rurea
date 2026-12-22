@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Platform, Text, View } from 'react-native';
 
+import { AccessibilityReconnectNotice } from '../components/AccessibilityReconnectNotice';
 import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundRecoveryNotice';
 import type { makeAgentButlerStyles } from '../components/AgentButlerStyles';
 import { AgentSlashSkillsTray } from '../components/AgentSlashSkillsTray';
@@ -12,6 +13,7 @@ import type {
   AgentSkill,
   AgentThinkingEffort,
   BackgroundDisplayStatus,
+  PhoneCapabilities,
 } from '../core/agent';
 import { THINKING_EFFORT_OPTIONS } from '../core/agentR4';
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
@@ -42,6 +44,7 @@ export interface AgentButlerComposerProps {
   backgroundIssueAction: string;
   backgroundBusy: boolean;
   autoStartEnabled: boolean;
+  accessibilityReconnectBlock?: PhoneCapabilities['accessibilityReconnectBlock'];
   showSlashTray: boolean;
   slashQuery: string | null;
   traySkills: AgentSkill[];
@@ -92,6 +95,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   backgroundIssueAction,
   backgroundBusy,
   autoStartEnabled,
+  accessibilityReconnectBlock,
   showSlashTray,
   slashQuery,
   traySkills,
@@ -173,6 +177,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
         onDisableAutoStart={() => void onDisableAutoStart()}
         onDismiss={onDismissBgNotice}
       />
+      <AccessibilityReconnectNotice block={accessibilityReconnectBlock} styles={styles} />
 
       <AgentSlashSkillsTray
         visible={showSlashTray}

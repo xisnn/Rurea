@@ -30,6 +30,7 @@ import {
 } from '../core/agent';
 import { requestOrOpenNotificationPermission } from '../core/agentCapabilities';
 import { canStopBackgroundDisplay, isBackgroundFailureState } from '../core/agentRecovery';
+import { askTcpKeepaliveConsent } from '../core/tcpKeepaliveConsent';
 import { useVendorSetup } from '../core/useVendorSetup';
 import { VENDOR_SETUP_COPY as SETUP_COPY, type VendorSetupCopyKey } from '../core/vendorSetupCopy';
 
@@ -387,14 +388,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
 
   const toggleTcpKeepalive = useCallback((enabled: boolean) => {
     if (!enabled) return saveTcpKeepalive(false);
-    showDialog(
-      '离开 Wi-Fi 后继续使用副屏？',
-      '手机会开放 5555 调试端口，同一网络的其他设备可能发现它。未授权的设备仍需在手机上通过 ADB 授权才能连接。\n\n重启手机后失效，下次在 Wi-Fi 下启动副屏时会重新开放。',
-      [
-        { text: '取消', style: 'cancel' },
-        { text: '开启', onPress: () => void saveTcpKeepalive(true) },
-      ],
-    );
+    askTcpKeepaliveConsent(showDialog, () => void saveTcpKeepalive(true));
   }, [saveTcpKeepalive, showDialog]);
 
   const retry = useCallback(async () => {
@@ -576,6 +570,11 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
         ) : null}
         {status.accessibilityRepairStatus === 'NOT_PAIRED' && (
           <Text style={styles.hint}>自动重连待无线调试配对</Text>
+        )}
+        {status.accessibilityRepairStatus === 'KEEPALIVE_OFF' && (
+          <Text style={styles.hint}>无障碍没能自动重连。{status.tcpKeepaliveActive
+            ? '打开下面的「离开 Wi-Fi 后继续使用」就能重连。'
+            : '要打开下面的「离开 Wi-Fi 后继续使用」，再连一次 Wi-Fi 并启动副屏。'}</Text>
         )}
         {status.accessibilityRepairStatus === 'SHELL_NOT_STARTED' && (
           <Text style={styles.hint}>自动重连待内置后台服务启动</Text>

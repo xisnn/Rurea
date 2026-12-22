@@ -2050,6 +2050,8 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
             .put("accessibilityConnected", supported && (a11yDiag?.connected == true))
             .put("accessibilityShortcutOnly", supported && (a11yDiag?.shortcutOnly == true))
             .put("accessibilityDiagnostic", a11yDiag?.diagnostic ?: JSONObject.NULL)
+            .put("accessibilityReconnectBlock",
+                BackgroundDisplayController.accessibilityReconnectBlock()?.name?.lowercase(java.util.Locale.ROOT) ?: JSONObject.NULL)
             .put("overlayAllowed", PhoneBridge.canDrawOverlays(react))
             .put("screenLocked", keyguard?.isKeyguardLocked == true)
             .put("notificationsEnabled", notificationsEnabled)

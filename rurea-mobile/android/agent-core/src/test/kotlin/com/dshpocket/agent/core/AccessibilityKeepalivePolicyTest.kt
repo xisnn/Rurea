@@ -3,6 +3,7 @@ package com.dshpocket.agent.core
 import com.dshpocket.agent.core.AccessibilityKeepalivePolicy.ForegroundRecoveryAction
 import com.dshpocket.agent.core.AccessibilityKeepalivePolicy.ForegroundRecoveryInputs
 import com.dshpocket.agent.core.AccessibilityKeepalivePolicy.HostPackageState
+import com.dshpocket.agent.core.AccessibilityKeepalivePolicy.ReconnectBlock
 import com.dshpocket.agent.core.AccessibilityKeepalivePolicy.ShellChannelStatus
 import com.dshpocket.agent.core.AccessibilityRepairMonitor.Observation
 import org.junit.Assert.assertEquals
@@ -275,6 +276,39 @@ class AccessibilityKeepalivePolicyTest {
             ForegroundRecoveryAction.REPAIR_VIA_EXISTING_DAEMON,
             AccessibilityKeepalivePolicy.decideForegroundRecovery(base.copy(hasLiveDaemonBinder = true)),
         )
+    }
+
+    @Test
+    fun reconnectBlockNamesTheKeepaliveSwitchOnlyWhenItIsTheCause() {
+        val blocked = ForegroundRecoveryInputs(
+            repairEnabled = true,
+            accessibilityConnected = false,
+            priorGrantAuthorized = true,
+            systemGrantPresent = false,
+            builtinPaired = true,
+            tcpKeepaliveEnabled = false,
+            hasLiveDaemonBinder = false,
+            hasReachableConnectEndpoint = false,
+            screenInteractive = true,
+            keyguardLocked = false,
+        )
+        fun block(inputs: ForegroundRecoveryInputs = blocked, listening: Boolean = true, wifi: Boolean = false) =
+            AccessibilityKeepalivePolicy.reconnectBlock(inputs, listening, wifi)
+
+        assertEquals(ReconnectBlock.SWITCH_OFF, block())
+        assertEquals(ReconnectBlock.SWITCH_OFF, block(wifi = true))
+        assertEquals(ReconnectBlock.SWITCH_OFF_NEEDS_WIFI, block(listening = false))
+        assertNull("on Wi-Fi the missing piece is Wireless Debugging", block(listening = false, wifi = true))
+        for (other in listOf(
+            blocked.copy(tcpKeepaliveEnabled = true),
+            blocked.copy(hasReachableConnectEndpoint = true),
+            blocked.copy(repairEnabled = false),
+            blocked.copy(accessibilityConnected = true),
+            blocked.copy(priorGrantAuthorized = false),
+            blocked.copy(builtinPaired = false),
+            blocked.copy(hasLiveDaemonBinder = true),
+            blocked.copy(keyguardLocked = true),
+        )) assertNull(other.toString(), block(other))
     }
 
     @Test
