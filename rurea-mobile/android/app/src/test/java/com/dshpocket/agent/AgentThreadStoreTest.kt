@@ -466,13 +466,15 @@ class AgentThreadStoreTest {
     @Test fun `a backup carries every chat to another phone, archive and partner tasks included`() {
         val dir = directory()
         seedInlineArchive(dir)
-        dir.head().writeText(dir.head().readText().replace("buddy-b", PARTNER))
+        dir.head().writeText(dir.head().readText().replace("buddy-b 第", "小溪 第").replace("buddy-b", PARTNER))
         val old = open(dir)
         old.createSession("后台任务", buddyId = PARTNER, parentId = PARTNER, id = "task-7")
         old.setPreferredProfile("s-a", "profile-old")
         val chats = old.backup()
-        val expected = listOf("s-a", PARTNER).associateWith { id -> history(old, id, "$id-0").map(::canonical) }
-        assertTrue(expected.values.all { it.size == 98 })
+        // Restoring checks privacy afresh, as a new key does: a private task receipt is reduced to its notice.
+        fun saved(store: AgentThreadStore, id: String) = history(store, id, "$id-0").also { assertEquals(98, it.size) }
+            .onEach { if (it.has("childId")) it.put("text", "") }.map(::canonical)
+        val expected = listOf("s-a", PARTNER).associateWith { id -> saved(old, id) }
 
         val index = MemoryIndex()
         val phone = directory()
@@ -482,7 +484,7 @@ class AgentThreadStoreTest {
         assertFalse(store.hasSession("s-a"))
         store.importChats(chats) { it == "profile-new" }
         val again = open(phone, index)
-        for ((id, rows) in expected) assertEquals(rows, history(again, id, "$id-0").map(::canonical))
+        for ((id, rows) in expected) assertEquals(rows, saved(again, id))
         assertEquals(PARTNER, again.parentOf("task-7"))
         assertNull("a model that is not set up here must not stay selected", again.preferredProfileId("s-a"))
         assertEquals("新手机上的第一句", again.list().single().text)
@@ -507,7 +509,9 @@ class AgentThreadStoreTest {
         store.importChats(chats) { false }
         val rows = history(open(other), "s-a", "s-a-0")
         assertEquals((0 until 98).toList() + listOf(200, 201), rows.map { it.getString("anchor").removePrefix("s-a-").toInt() })
-        assertTrue(open(other).backup().single { it.getString("id") == "s-a" }.getString("compactedSummary").contains("本机摘要"))
+        val merged = open(other).backup().single { it.getString("id") == "s-a" }
+        assertEquals("the live list starts after everything a summary covers", "s-a-60", merged.getJSONArray("messages").getJSONObject(0).getString("anchor"))
+        assertTrue(merged.getString("compactedSummary").isNotBlank())
     }
 
     @Test fun `restored messages are checked against the secrets of this phone`() {

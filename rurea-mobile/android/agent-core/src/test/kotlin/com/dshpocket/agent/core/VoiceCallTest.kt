@@ -17,7 +17,7 @@ class VoiceCallTest {
     }
     @Test fun everyStateTransition() {
         val transitions = mapOf(Connecting to setOf(Listening), Listening to setOf(Thinking, Speaking),
-            Thinking to setOf(Listening, Speaking), Speaking to setOf(Listening))
+            Thinking to setOf(Listening, Speaking), Speaking to setOf(Listening, Thinking))
         for (source in VoiceCallState.entries) for (target in VoiceCallState.entries) {
             val call = at(source)
             val allowed = transitions[source]?.let { target in it || target == Error || target == Ended } == true
@@ -42,6 +42,31 @@ class VoiceCallTest {
         val chunks = VoiceSentenceSplitter.split(long)
         assertEquals(long, chunks.joinToString("")); assertEquals(3, chunks.size)
         assertFalse(chunks.any { it.last().isHighSurrogate() })
+    }
+    @Test fun numbersAndLonePunctuationDoNotEndASentence() {
+        assertEquals(listOf("共 3.5 元，见 rurea.app。", "1. 打开设置"), VoiceSentenceSplitter.split("共 3.5 元，见 rurea.app。\n1. 打开设置"))
+        assertEquals(listOf("Done.", "Next?"), VoiceSentenceSplitter.split("Done. Next?!"))
+    }
+    @Test fun aGrowingReplyIsHandedOutSentenceBySentence() {
+        val reply = "今天多云，最高 21.5 度。傍晚可能有小雨！出门记得带伞"
+        val feed = VoiceReplyFeed()
+        val said = reply.indices.flatMap { feed.next(reply.take(it + 1)) }
+        assertEquals(listOf("今天多云，最高 21.5 度。", "傍晚可能有小雨！"), said)
+        assertEquals(listOf("出门记得带伞"), feed.finish(reply))
+        assertEquals(emptyList<String>(), feed.finish(reply))
+        assertEquals(listOf("今天多云，最高 21.5 度。"), VoiceReplyFeed().next("今天多云，最高 21.5 度。傍晚"))
+    }
+    @Test fun aRetryDoesNotRepeatAndANewStepIsSpoken() {
+        val feed = VoiceReplyFeed()
+        assertEquals(listOf("好的。", "我看一下。"), feed.next("好的。我看一下。"))
+        // The connection broke and the model starts over, with a different second sentence.
+        assertEquals(emptyList<String>(), feed.next("")); assertEquals(emptyList<String>(), feed.next("好的。我"))
+        assertEquals(listOf("我查查日历。"), feed.next("好的。我查查日历。"))
+        // After the tool call the text is a new one.
+        assertEquals(listOf("明天有两个会。"), feed.next("明天有两个会。第"))
+        assertEquals(listOf("第一个在九点。"), feed.finish("明天有两个会。第一个在九点。"))
+        // A reply that never arrived in parts is spoken as a whole.
+        assertEquals(listOf("你好。", "在的。"), VoiceReplyFeed().finish("你好。在的。"))
     }
     @Test fun echoWindowAndBargeIn() {
         val guard = VoiceCallEchoGuard()
