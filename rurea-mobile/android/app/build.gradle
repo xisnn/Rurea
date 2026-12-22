@@ -68,9 +68,10 @@ react {
 }
 
 /**
- * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ * release 包用 R8 删掉没用到的代码（规则见 proguard-rules.pro）。
+ * 仪器测试直接调用应用内部的类，裁剪后会找不到，所以带测试源码的构建不裁剪。
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = !project.hasProperty('DSH_TEST_INSTRUMENTATION_DIR')
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)

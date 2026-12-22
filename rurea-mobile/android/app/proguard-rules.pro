@@ -14,3 +14,12 @@
 -keep class com.dshpocket.agent.background.BackgroundDisplayUserService { *; }
 -keep class com.dshpocket.agent.background.BackgroundDisplayBinderProvider { *; }
 -keep class com.dshpocket.agent.background.IBackgroundDisplayService** { *; }
+
+# 只删没用到的代码，不改名：崩溃记录只留在本机，改名后堆栈就没法读了；
+# 后台守护进程也要靠类名启动。
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable
+
+# Tesseract 的 C++ 代码按名字读写这些类的字段和方法，aar 自己没带规则。
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }
