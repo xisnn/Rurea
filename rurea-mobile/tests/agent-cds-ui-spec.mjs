@@ -114,6 +114,8 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
     ],
     false,
   );
+  assert.equal(doneSummary.stepCount, 1, 'the start and the end of a step are one step');
+  assert.equal(doneSummary.title, '已完成 1 个执行步骤');
   assert.equal(doneSummary.statusTone, 'success');
   assert.equal(doneSummary.hasAlerts, false);
 

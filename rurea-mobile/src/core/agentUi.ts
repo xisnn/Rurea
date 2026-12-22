@@ -403,18 +403,14 @@ export function summarizeTimelineSteps(
     };
   }
 
-  let finishedCount = 0;
-  let startedCount = 0;
   let hasError = false;
   let hasWarning = false;
   let latestActiveTool: string | null = null;
 
   for (const event of events) {
     if (event.type === 'tool_started') {
-      startedCount += 1;
       latestActiveTool = event.toolName;
     } else if (event.type === 'tool_finished') {
-      finishedCount += 1;
       if (event.status === 'ERROR') hasError = true;
       else if (event.status === 'DENIED') hasWarning = true;
     } else if (event.type === 'approval_expired') {
@@ -422,7 +418,8 @@ export function summarizeTimelineSteps(
     }
   }
 
-  const stepCount = Math.max(finishedCount, startedCount, events.length);
+  // A finished step is reported twice, when it starts and when it ends: count what the list shows.
+  const stepCount = pairTimelineSteps(events).length;
   const hasAlerts = hasError || hasWarning;
 
   if (running) {
