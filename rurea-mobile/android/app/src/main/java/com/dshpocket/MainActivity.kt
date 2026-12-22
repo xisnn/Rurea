@@ -3,6 +3,8 @@ package com.dshpocket
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
 import android.widget.Toast
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -23,6 +25,7 @@ class MainActivity : ReactActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    makeRoomForKeyboard()
     applyPreferredHighRefreshRate()
     AgentScheduledTasks.get(this).dispatch()
     // Recreating the Activity must not enqueue the same external share a second time.
@@ -46,6 +49,20 @@ class MainActivity : ReactActivity() {
     // reconnected on a locked phone, so try once more after the unlock has finished.
     if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) {
       window.decorView.postDelayed({ if (AppForegroundTracker.isForeground) reconnectAccessibility() }, 1_500L)
+    }
+  }
+
+  /**
+   * From Android 15 on the window always reaches the bottom of the screen and "adjustResize" no longer
+   * makes it shorter, so the keyboard would cover every text field in the lower half. Take the keyboard
+   * off the page here, once for all pages, the way the system does it on older versions.
+   */
+  private fun makeRoomForKeyboard() {
+    if (Build.VERSION.SDK_INT < 35) return
+    findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { page, insets ->
+      val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
+      if (page.paddingBottom != keyboard) page.setPadding(0, 0, 0, keyboard)
+      insets
     }
   }
 

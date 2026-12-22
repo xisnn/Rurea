@@ -148,11 +148,16 @@ class R278MinimalConfigAndCardsTest {
         val okHeaders = ModelCatalogFetcher.parseCustomHeaders("""{"X-Title":"Rurea"}""")
         assertEquals(mapOf("X-Title" to "Rurea"), okHeaders)
 
-        val errTransport = CaptureTransport(getReply = HttpResponse(401, "invalid api key sk-top-secret-999"))
-        val res = ModelCatalogFetcher.fetch(ModelProtocol.OPENAI_COMPAT, "https://api.openai.com/v1", "sk-top-secret-999", transport = errTransport)
-        assertFalse(res.ok)
-        assertFalse(res.message.orEmpty().contains("sk-top-secret-999"))
-        assertTrue(res.message.orEmpty().contains("[redacted]"))
+        fun failed(status: Int) = ModelCatalogFetcher.fetch(
+            ModelProtocol.OPENAI_COMPAT, "https://api.openai.com/v1", "sk-top-secret-999",
+            transport = CaptureTransport(getReply = HttpResponse(status, "invalid api key sk-top-secret-999")),
+        )
+        for (status in listOf(400, 401)) {
+            assertFalse(failed(status).ok)
+            assertFalse(failed(status).message.orEmpty().contains("sk-top-secret-999"))
+        }
+        // The provider's own words are only shown for statuses without an explanation of ours.
+        assertTrue(failed(400).message.orEmpty().contains("[redacted]"))
     }
 
     @Test

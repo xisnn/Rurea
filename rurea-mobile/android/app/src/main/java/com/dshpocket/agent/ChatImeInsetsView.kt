@@ -13,6 +13,7 @@ import com.facebook.react.uimanager.util.ReactFindViewUtil
 import kotlin.math.roundToInt
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.uimanager.PixelUtil
+import com.facebook.react.uimanager.ReactClippingViewGroup
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
@@ -59,7 +60,7 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
             val host = parent as? View
             if (host != null) {
                 reading.update(host)
-                if (Build.VERSION.SDK_INT >= 30) syncInsets(host)
+                if (Build.VERSION.SDK_INT >= 30) syncInsets(host) else liftHistory(host, composerRaise = 0)
             }
         }
         true
@@ -171,6 +172,7 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
             val now = System.nanoTime()
             if (zeroSince == 0L) zeroSince = now
             if (now - zeroSince < 96_000_000L) {
+                liftHistory(host, composerRaise = -input.translationY.roundToInt())
                 postInvalidateOnAnimation()
                 return
             }
@@ -178,31 +180,30 @@ class ChatImeInsetsView(private val reactContext: ThemedReactContext) : View(rea
         zeroSince = 0L
         appliedBottom = imeBottom
         getLocationInWindow(windowLocation)
-        val overlap = if (imeBottom > 0) (windowLocation[1] + height - windowHeight + imeBottom).coerceIn(0, height) else 0
-        val gap = maxOf(restInset, overlap + PixelUtil.toPixelFromDIP(4f).roundToInt())
+        val belowPage = windowHeight - windowLocation[1] - height
+        val overlap = if (imeBottom > 0) (imeBottom - belowPage).coerceIn(0, height) else 0
+        // A page that already ends above the keyboard has no navigation bar left to keep clear of.
+        val gap = maxOf(restInset - belowPage.coerceAtLeast(0), overlap + PixelUtil.toPixelFromDIP(4f).roundToInt())
         val nextTranslationY = (height - input.bottom - gap).toFloat()
         if (input.translationY != nextTranslationY) {
             input.translationY = nextTranslationY
         }
-        val laidOutLift = ChatKeyboardLift.laidOutLift(
-            windowHeight = windowHeight,
-            pageBottom = windowLocation[1] + height,
-            barsBottom = rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0,
-            composerMargin = height - input.bottom,
-            restMargin = maxOf(restInset, PixelUtil.toPixelFromDIP(4f).roundToInt()),
-        )
-        liftHistory(host, laidOutLift, composerRaise = -nextTranslationY.roundToInt())
+        liftHistory(host, composerRaise = -nextTranslationY.roundToInt())
         if (immediate == null && animation == null) reportOverlap(overlap)
     }
 
     /** The messages go up and down together with the composer; the welcome page lays itself out. */
-    private fun liftHistory(host: View, laidOutLift: Int, composerRaise: Int) {
+    private fun liftHistory(host: View, composerRaise: Int) {
         val scroll = reading.find(host) ?: return
         val rows = scroll.getChildAt(0) as? ViewGroup ?: return
-        if (liftsHistory) lift.onFrame(laidOutLift, scroll.scrollY) { scroll.scrollTo(0, it); scroll.scrollY }
+        if (liftsHistory) lift.onFrame(scroll.width, scroll.height, scroll.scrollY) { scroll.scrollTo(0, it); scroll.scrollY }
         else lift.reset()
         val shift = if (liftsHistory) -ChatKeyboardLift.pendingShift(composerRaise, scroll.height, rows.height).toFloat() else 0f
-        if (rows.translationY != shift) rows.translationY = shift
+        if (rows.translationY != shift) {
+            rows.translationY = shift
+            // Moving the rows shows others at the edge: attach them now, nothing else will.
+            (scroll as? ReactClippingViewGroup)?.updateClippingRect()
+        }
     }
 
     private fun reportOverlap(overlap: Int) {

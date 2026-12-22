@@ -77,6 +77,7 @@ const EXPECTED = {
   // R27.12：跨步 & 跨轮 Prompt Cache 前缀命中率量化基准（三类高频场景，优化前 vs 优化后）。
   'PromptCacheEfficiencyTest.kt': 6,
   'ModelCapabilityProbeTest.kt': 5,
+  'ModelCatalogFetcherTest.kt': 3,
   'FixedPhoneLocatorTest.kt': 1,
   // C3 记忆与持久化深度，及 R9 Office 交付物持久化。
   'FileRunStoreTest.kt': 20,
@@ -210,7 +211,7 @@ const EXPECTED = {
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
   'BackgroundDisplayHomePolicyTest.kt': 2,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
-  'ChatKeyboardLiftTest.kt': 8,
+  'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。

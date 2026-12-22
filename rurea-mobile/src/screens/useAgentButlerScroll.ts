@@ -63,6 +63,7 @@ export function useAgentButlerScroll(params: {
   const scrollOffsetRef = useRef(0);
   const scrollContentHeightRef = useRef(0);
   const scrollViewportHeightRef = useRef(0);
+  const reportedViewportRef = useRef(0);
   const userDraggingRef = useRef(false);
   const userMomentumRef = useRef(false);
   const kbLiftTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -235,12 +236,17 @@ export function useAgentButlerScroll(params: {
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
-      const stableLayout =
-        Math.abs(scrollContentHeightRef.current - contentSize.height) < 1 &&
-        Math.abs(scrollViewportHeightRef.current - layoutMeasurement.height) < 1;
+      const userInteracting = userDraggingRef.current || userMomentumRef.current;
+      const stableLayout = Math.abs(scrollContentHeightRef.current - contentSize.height) < 1;
+      const resized = Math.abs(reportedViewportRef.current - layoutMeasurement.height) >= 1;
       scrollOffsetRef.current = contentOffset.y;
       scrollContentHeightRef.current = contentSize.height;
       scrollViewportHeightRef.current = layoutMeasurement.height;
+      reportedViewportRef.current = layoutMeasurement.height;
+      // The keyboard or the composer changed the height of the list. A taller list is clamped to its end
+      // before the chat view puts it back, and only the first of the two positions is reported: it says
+      // nothing about where the reader is, so keep what we knew.
+      if (resized && !userInteracting) return;
       const dist = followDistance({
         distance: distanceFromBottom({
           contentHeight: contentSize.height,
@@ -248,7 +254,7 @@ export function useAgentButlerScroll(params: {
           viewportHeight: layoutMeasurement.height,
         }),
         following: nearBottomRef.current,
-        userInteracting: userDraggingRef.current || userMomentumRef.current,
+        userInteracting,
         now: Date.now(),
         autoScrollUntil: autoScrollUntilRef.current,
       });
@@ -256,7 +262,7 @@ export function useAgentButlerScroll(params: {
         distance: dist,
         nearBottomThreshold: NEAR_BOTTOM_PX,
         prevNearBottom: nearBottomRef.current,
-        userInteracting: userDraggingRef.current || userMomentumRef.current || stableLayout,
+        userInteracting: userInteracting || stableLayout,
       });
       setFollowing(nextNearBottom);
       const currentUi = scrollUiRef.current;

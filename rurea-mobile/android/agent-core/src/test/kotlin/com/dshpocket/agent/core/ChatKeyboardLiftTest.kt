@@ -8,7 +8,7 @@ class ChatKeyboardLiftTest {
     private val keyboard = 1173
 
     /** A scroll view that clamps like the real one, also when the layout changes its height. */
-    private class History(var content: Int, var viewport: Int, var y: Int) {
+    private class History(var content: Int, var viewport: Int, var y: Int, var width: Int = 1440) {
         val end get() = (content - viewport).coerceAtLeast(0)
         /** Content line that sits right above the composer. */
         val bottomLine get() = y + viewport
@@ -16,64 +16,93 @@ class ChatKeyboardLiftTest {
         fun layout(height: Int) { viewport = height; scrollTo(y) }
     }
 
-    private fun ChatKeyboardLift.frame(lift: Int, history: History) = onFrame(lift, history.y, history::scrollTo)
+    private fun ChatKeyboardLift.frame(history: History) =
+        onFrame(history.width, history.viewport, history.y, history::scrollTo)
+
+    private fun open(history: History) = ChatKeyboardLift().also {
+        it.frame(history)
+        history.layout(tall - keyboard)
+        it.frame(history)
+    }
+
+    private fun ChatKeyboardLift.close(history: History) {
+        history.layout(tall)
+        frame(history)
+    }
 
     @Test
     fun newestMessageStaysAboveTheComposerThroughOpenAndClose() {
         val history = History(content = 42597, viewport = tall, y = 42597 - tall)
-        val lift = ChatKeyboardLift()
-        lift.frame(0, history)
-        history.layout(tall - keyboard)
-        lift.frame(keyboard, history)
+        val lift = open(history)
         assertEquals(42597, history.bottomLine)
-        history.layout(tall)
-        lift.frame(0, history)
+        lift.close(history)
         assertEquals(42597, history.bottomLine)
         assertEquals(42597 - tall, history.y)
     }
 
     @Test
     fun readingPositionIsLiftedAndRestoredExactly() {
-        val history = History(content = 42597, viewport = tall, y = 32100)
-        val line = history.bottomLine
-        val lift = ChatKeyboardLift()
-        lift.frame(0, history)
-        history.layout(tall - keyboard)
-        lift.frame(keyboard, history)
-        assertEquals(line, history.bottomLine)
-        history.layout(tall)
-        lift.frame(0, history)
-        assertEquals(32100, history.y)
+        for (start in listOf(0, 75, 32100, 39984)) {
+            val history = History(content = 42597, viewport = tall, y = start)
+            val line = history.bottomLine
+            val lift = open(history)
+            assertEquals(line, history.bottomLine)
+            lift.close(history)
+            assertEquals(start, history.y)
+        }
     }
 
     @Test
     fun scrollingWhileTheKeyboardIsOpenIsKeptWhenItCloses() {
         val history = History(content = 42597, viewport = tall, y = 32100)
-        val lift = ChatKeyboardLift()
-        lift.frame(0, history)
-        history.layout(tall - keyboard)
-        lift.frame(keyboard, history)
+        val lift = open(history)
         history.scrollTo(history.y - 5000)
-        lift.frame(keyboard, history)
-        history.layout(tall)
-        lift.frame(0, history)
+        lift.frame(history)
+        lift.close(history)
         assertEquals(27100, history.y)
     }
 
     @Test
     fun repliesArrivingWhileTypingLeaveTheNewestLineInViewAfterClosing() {
         val history = History(content = 1600, viewport = tall, y = 0)
-        val lift = ChatKeyboardLift()
-        lift.frame(0, history)
-        history.layout(tall - keyboard)
-        lift.frame(keyboard, history)
+        val lift = open(history)
         assertEquals(1600, history.bottomLine)
         history.content = 6000
         history.scrollTo(history.end)
-        lift.frame(keyboard, history)
-        history.layout(tall)
-        lift.frame(0, history)
+        lift.frame(history)
+        lift.close(history)
         assertEquals(6000, history.bottomLine)
+    }
+
+    @Test
+    fun composerGrowingLineByLineCarriesTheHistoryAlong() {
+        val history = History(content = 42597, viewport = tall, y = 32100)
+        val line = history.bottomLine
+        val lift = ChatKeyboardLift()
+        lift.frame(history)
+        for (height in listOf(tall - 60, tall - 120, tall - 180)) {
+            history.layout(height)
+            lift.frame(history)
+            assertEquals(line, history.bottomLine)
+        }
+        lift.close(history)
+        assertEquals(32100, history.y)
+    }
+
+    @Test
+    fun turningThePhoneOrReopeningThePageStartsOver() {
+        val history = History(content = 42597, viewport = tall, y = 32100)
+        val lift = ChatKeyboardLift()
+        lift.frame(history)
+        history.width = 3200
+        history.layout(900)
+        lift.frame(history)
+        assertEquals(32100, history.y)
+
+        lift.reset()
+        history.layout(tall)
+        lift.frame(history)
+        assertEquals(32100, history.y)
     }
 
     @Test
@@ -84,33 +113,5 @@ class ChatKeyboardLiftTest {
         assertEquals(0, ChatKeyboardLift.pendingShift(keyboard, tall, 400))
         assertEquals(0, ChatKeyboardLift.pendingShift(-300, tall, 42597))
         assertEquals(0, ChatKeyboardLift.pendingShift(0, tall, 42597))
-    }
-
-    @Test
-    fun reopeningThePageWithTheKeyboardUpStillReturnsToTheRestPosition() {
-        val history = History(content = 42597, viewport = tall - keyboard, y = 33273)
-        val lift = ChatKeyboardLift()
-        lift.frame(keyboard, history)
-        history.layout(tall)
-        lift.frame(0, history)
-        assertEquals(32100, history.y)
-
-        lift.reset()
-        history.scrollTo(100)
-        lift.frame(0, history)
-        assertEquals(100, history.y)
-    }
-
-    // Sizes from a phone with Android 14: status bar 120, navigation bar 56, keyboard 1229.
-    @Test
-    fun pageMadeShorterByTheSystemCountsAsLift() {
-        assertEquals(0, ChatKeyboardLift.laidOutLift(3200, pageBottom = 3144, barsBottom = 56, composerMargin = 14, restMargin = 14))
-        assertEquals(keyboard, ChatKeyboardLift.laidOutLift(3200, pageBottom = 1971, barsBottom = 56, composerMargin = 14, restMargin = 14))
-    }
-
-    @Test
-    fun largerComposerMarginOnAnEdgeToEdgePageCountsAsLift() {
-        assertEquals(0, ChatKeyboardLift.laidOutLift(3200, pageBottom = 3200, barsBottom = 56, composerMargin = 56, restMargin = 56))
-        assertEquals(keyboard + 14, ChatKeyboardLift.laidOutLift(3200, pageBottom = 3200, barsBottom = 56, composerMargin = 1243, restMargin = 56))
     }
 }

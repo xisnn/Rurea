@@ -539,6 +539,74 @@ test('end-to-end streaming wiring spans CloudModel (4/4 protocols), AgentRuntime
 });
 
 
+test('a saved reply is never shown a second time, however its text was cleaned up', () => {
+  // The store trims and redacts replies and may add a progress summary, so the texts can differ.
+  const live = '\n\n电话 13800000000，已经发好了。\n';
+  const view = (thread, text = live) => resolveStreamingBubble({
+    snapshot: makeSnapshot({ runId: 'run-1', phase: 'completed', text }), thread, backgroundPermissionMissing: false,
+  }).mode;
+  const reply = (over) => ({ role: 'assistant', at: 2, runId: 'run-1', text: '电话 [已隐藏]，已经发好了。\n\n已完成 3/3 项', ...over });
+  assert.equal(view([]), 'settling', 'the live copy bridges the moment until the reply is saved');
+  assert.equal(view([reply()]), 'hidden');
+  assert.equal(view([reply({ text: live.trim() })]), 'hidden');
+  assert.equal(view([reply({ runId: 'run-0' })]), 'settling', 'an older reply does not stand in for the new one');
+  // What was said before an interruption is saved without a run id: the final reply is still missing.
+  assert.equal(view([reply({ runId: undefined, text: '说到一半\n（被插话打断）' })]), 'settling');
+  assert.equal(view([reply({ runId: undefined, text: live.trim() })]), 'hidden');
+});
+
+test('closing the keyboard leaves a reader where they were instead of following the newest message', () => {
+  const [tall, short, content, readingAt] = [671, 354, 18_535, 17_579];
+  for (const layoutFirst of [true, false]) {
+    const jumps = [];
+    const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+      react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+      'react-native': {
+        AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+        Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+        Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+      },
+    }).useAgentButlerScroll, {
+      visible: true, reduceMotion: true, hasAndroidImeInsets: true, showWelcome: false, searchWindowActive: false,
+      clearSearchWindow() {}, onKeyboardHeightChange() {}, followDeps: [],
+    });
+    const at = (y, height) => ({ nativeEvent: {
+      contentSize: { height: content }, contentOffset: { y }, layoutMeasurement: { height },
+    } });
+    const resize = (y, height) => {
+      const steps = [() => h.render().handleViewportLayout(height), () => h.render().onScroll(at(y, height))];
+      for (const step of layoutFirst ? steps : steps.reverse()) step();
+    };
+    let chat = h.render();
+    chat.scrollRef.current = { scrollToEnd: () => jumps.push('end'), scrollTo: () => jumps.push('to') };
+    chat.handleViewportLayout(tall);
+    chat.onContentSizeChange(411, content);
+    chat.onScroll(at(content - tall, tall));
+    chat.onScrollBeginDrag();
+    chat.onScroll(at(readingAt, tall));
+    chat.onScrollEndDrag(at(readingAt, tall));
+    assert.equal(h.render().scrollUi.reading, true);
+    assert.equal(h.render().scrollUi.showJumpFab, true);
+
+    jumps.length = 0;
+    resize(readingAt + tall - short, short);
+    // The system clamps the list to its end first. The chat view puts it back in the same frame, but
+    // Android drops that second report, so the clamped position is the last one we hear about.
+    resize(content - tall, tall);
+    chat = h.render();
+    assert.equal(chat.scrollUi.reading, true, `still reading (layout first: ${layoutFirst})`);
+    assert.equal(chat.scrollUi.showJumpFab, true);
+    chat.onContentSizeChange(411, content + 40);
+    assert.deepEqual(jumps, [], 'a new message must not pull the reader down');
+
+    // A screen reader scrolls without a drag: reaching the end that way still follows again.
+    chat.onScroll(at(content + 30 - tall, tall));
+    chat.onScroll(at(content + 40 - tall, tall));
+    assert.equal(h.render().scrollUi.reading, false);
+    h.unmount();
+  }
+});
+
 test('background streams cannot replace an idle, waiting, or completed conversation', () => {
   for (const phase of ['idle', 'waiting_user', 'completed', 'waiting_phone_seat']) {
     const visible = makeSnapshot({threadId: 'B', phase, text: 'B only'});

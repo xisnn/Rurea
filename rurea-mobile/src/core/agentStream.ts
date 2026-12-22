@@ -193,7 +193,7 @@ export function resolveStreamingBubble({
     ? thread.filter((message) => message.role === 'assistant' && (
         message.runId
           ? message.runId === snapshot.runId
-          : terminal && message === last && message.text === snapshot.text
+          : terminal && message === last && message.text.trim() === snapshot.text?.trim()
       ))
     : [];
   const unsavedDeliverables = savedReplies.length > 0
@@ -250,18 +250,18 @@ export function resolveStreamingBubble({
     };
   }
 
-  if (phase === 'completed' && snapshot.text && snapshot.text.trim().length > 0) {
-    if (!savedReplies.some((message) => message.text === snapshot.text)) {
-      return {
-        visible: true,
-        mode: 'settling',
-        statusLabel: 'Rurea',
-        targetText: snapshot.text,
-        showCursor: false,
-        canStop: false,
-        ...deliveryState,
-      };
-    }
+  // Only the final reply carries the run id. Never compare its text: the saved copy is trimmed and
+  // redacted and may end with a progress summary, and the reply would then be shown twice.
+  if (phase === 'completed' && snapshot.text?.trim() && savedReplies.length === 0) {
+    return {
+      visible: true,
+      mode: 'settling',
+      statusLabel: 'Rurea',
+      targetText: snapshot.text,
+      showCursor: false,
+      canStop: false,
+      ...deliveryState,
+    };
   }
 
   return hidden;

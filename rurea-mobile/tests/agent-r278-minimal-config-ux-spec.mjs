@@ -231,8 +231,9 @@ test('our own scroll to the newest message never counts as the user scrolling aw
 
 test('the history rises and falls with the composer, and a clipped anchor never jumps to the oldest message', () => {
   const view = read('android/app/src/main/java/com/dshpocket/agent/ChatImeInsetsView.kt');
-  assert.match(view, /lift\.onFrame\(laidOutLift, scroll\.scrollY\)/);
+  assert.match(view, /lift\.onFrame\(scroll\.width, scroll\.height, scroll\.scrollY\)/);
   assert.match(view, /ChatKeyboardLift\.pendingShift\(composerRaise, scroll\.height, rows\.height\)/);
+  assert.match(view, /rows\.translationY = shift\s[^}]*updateClippingRect\(\)/, 'rows revealed by the shift must be attached');
   assert.match(view, /if \(target == 0\) reportOverlap\(0\)/);
   assert.doesNotMatch(view, /scrollTo\(0, 0\)/);
   assert.match(read('src/screens/AgentButlerScreen.tsx'), /liftsHistory=\{!showWelcome\}/);
