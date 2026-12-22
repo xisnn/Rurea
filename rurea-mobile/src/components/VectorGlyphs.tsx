@@ -11,6 +11,8 @@
 import React from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 
+import type { DocKind } from '../core/docx';
+
 type IconProps = { size?: number; color: string; style?: ViewStyle };
 
 /** 以 size 为基准换算 dp，避免每个图标里重复写比例。 */
@@ -236,95 +238,47 @@ export function RemindersGlyph({ size = 22, color, style }: IconProps) {
   );
 }
 
-/**
- * 小书架书本：竖排书脊 —— 左侧装订线 + 顶部书名条 + 中部书签带。
- * 尺寸固定跟随 SHELF_BOOK_WIDTH / SHELF_BOOK_HEIGHT 的比例，由调用方给宽高。
- */
-export function BookSpineGlyph({
-  width,
-  height,
-  color,
-  spineColor,
-  accent,
-  active = false,
-}: {
-  width: number;
-  height: number;
-  /** 书本描边与内部线条色 */
+/** 把 [color] 按比例调进 [base]，得到不透明的浅色；深色主题下 base 是深色表面，结果自然变暗。 */
+export function mixColor(color: string, base: string, amount: number): string {
+  const parse = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) : null);
+  const a = parse(color);
+  const b = parse(base);
+  if (!a || !b) return color;
+  return `#${a.map((v, i) => Math.round(v * amount + b[i] * (1 - amount)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+const PAGE_WIDTH = 28;
+const PAGE_HEIGHT = 36;
+const PAGE_FOLD = 9;
+
+/** 小书架上的一份文件：带折角的小纸页，表格画格线、文档画段落、文本画短行，颜色按类型区分。 */
+export function FilePageGlyph({ kind, color, surface, active = false }: {
+  kind: DocKind;
+  /** 文件类型的颜色 */
   color: string;
-  /** 书脊底色 */
-  spineColor: string;
-  /** 书签带颜色 */
-  accent: string;
-  /** 长按滑选命中时书本向内侧微弹探头 */
+  /** 架子的底色，纸页颜色由它调出来 */
+  surface: string;
+  /** 打开中或长按选中时颜色加深 */
   active?: boolean;
 }) {
-  const stroke = Math.max(1.3, width * 0.045);
-  const radius = Math.max(5, width * 0.16);
+  const paper = mixColor(color, surface, active ? 0.36 : 0.18);
+  const line = (top: number, width: number, left = 6) => (
+    <View key={`${top}-${left}`} style={[styles.pageLine, { top, left, width, backgroundColor: color }]} />
+  );
   return (
-    <View
-      style={[
-        styles.book,
-        {
-          width,
-          height,
-          borderRadius: radius,
-          borderWidth: active ? stroke * 1.5 : stroke,
-          borderColor: active ? accent : color,
-          backgroundColor: spineColor,
-          // 命中时向内侧（左）微弹探头，不挡手指。
-          transform: active ? [{ translateX: -Math.round(width * 0.2) }] : undefined,
-        },
-      ]}
-    >
-      {/* 装订线 */}
-      <View
-        style={{
-          position: 'absolute',
-          left: width * 0.17,
-          top: 0,
-          bottom: 0,
-          width: stroke,
-          backgroundColor: color,
-          opacity: 0.55,
-        }}
-      />
-      {/* 书名条 */}
-      <View
-        style={{
-          position: 'absolute',
-          left: width * 0.31,
-          top: height * 0.18,
-          width: width * 0.46,
-          height: stroke * 1.2,
-          borderRadius: stroke,
-          backgroundColor: color,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: width * 0.31,
-          top: height * 0.31,
-          width: width * 0.3,
-          height: stroke,
-          borderRadius: stroke / 2,
-          backgroundColor: color,
-          opacity: 0.6,
-        }}
-      />
-      {/* 书签带 */}
-      <View
-        style={{
-          position: 'absolute',
-          left: width * 0.31,
-          bottom: height * 0.14,
-          width: width * 0.18,
-          height: height * 0.2,
-          borderRadius: stroke,
-          backgroundColor: accent,
-        }}
-      />
+    <View style={styles.page}>
+      <View style={[styles.pageTop, { backgroundColor: paper }]} />
+      <View style={[styles.pageBody, { backgroundColor: paper }]} />
+      <View style={[styles.pageFold, { borderLeftColor: mixColor(color, surface, active ? 0.8 : 0.55) }]} />
+      {kind === 'sheet' ? (
+        <>
+          <View style={[styles.pageGrid, { borderColor: color }]} />
+          <View style={[styles.pageLine, { top: 22, left: 6, width: 16, backgroundColor: color }]} />
+          <View style={[styles.pageColumn, { backgroundColor: color }]} />
+        </>
+      ) : kind === 'docx' ? [line(15, 16), line(20, 16), line(25, 10)]
+        : kind === 'unsupported' ? <View style={[styles.pageDot, { backgroundColor: color }]} />
+          : [line(17, 16), line(22, 11)]}
     </View>
   );
 }
@@ -344,5 +298,18 @@ export function ShortcutGlyph({ kind, size, color }: { kind: 'browser' | 'miniAp
 }
 
 const styles = StyleSheet.create({
-  book: { overflow: 'hidden', position: 'relative' },
+  page: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
+  // 右上角留空，折角由下面的三角形补上，这样不需要裁剪或额外的图片。
+  pageTop: { position: 'absolute', left: 0, top: 0, width: PAGE_WIDTH - PAGE_FOLD, height: PAGE_FOLD + 1, borderTopLeftRadius: 4 },
+  pageBody: {
+    position: 'absolute', left: 0, right: 0, top: PAGE_FOLD - 0.5, bottom: 0, borderBottomLeftRadius: 4, borderBottomRightRadius: 4,
+  },
+  pageFold: {
+    position: 'absolute', left: PAGE_WIDTH - PAGE_FOLD, top: 0, width: 0, height: 0,
+    borderLeftWidth: PAGE_FOLD, borderTopWidth: PAGE_FOLD, borderTopColor: 'transparent',
+  },
+  pageLine: { position: 'absolute', height: 1.5, borderRadius: 1 },
+  pageGrid: { position: 'absolute', left: 6, top: 15, width: 16, height: 15, borderWidth: 1.5, borderRadius: 2 },
+  pageColumn: { position: 'absolute', left: 12.5, top: 15, width: 1.5, height: 15 },
+  pageDot: { position: 'absolute', left: 11, top: 18, width: 6, height: 6, borderRadius: 2 },
 });

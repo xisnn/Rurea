@@ -13,14 +13,15 @@
 /** 小屏同时露出的书本上限：超出部分在架内滚动，不淘汰。 */
 export const SHELF_VISIBLE_SLOTS = 5;
 
-/** 单本书的视觉尺寸（dp）。竖排，≥44dp 触控热区。 */
+/** 每份文件的触控热区（dp），不小于 44；画出来的小纸页比它小一圈。 */
 export const SHELF_BOOK_WIDTH = 44;
-export const SHELF_BOOK_HEIGHT = 52;
-export const SHELF_BOOK_GAP = 6;
-export const SHELF_PADDING = 5;
+export const SHELF_BOOK_HEIGHT = 44;
+export const SHELF_BOOK_GAP = 2;
+/** 架子上下两端的内边距。 */
+export const SHELF_PADDING = 6;
 
-/** 架子整体尺寸：宽度 = 书宽 + 左右内边距。 */
-export const SHELF_WIDTH = SHELF_BOOK_WIDTH + SHELF_PADDING * 2;
+/** 架子宽度就是热区宽度：左右不再加边距，少挡聊天内容。 */
+export const SHELF_WIDTH = SHELF_BOOK_WIDTH;
 
 /** 离屏幕边缘的最小留白。 */
 export const SHELF_EDGE_MARGIN = 10;
@@ -284,7 +285,7 @@ export function settleShelfGesture(
 /** 展开动画的起点矩形：书架上那本书的屏幕位置（供查看器从这里「拓开」）。 */
 export function bookRectInShelf(rect: ShelfRect, index: number, scrollY = 0): ShelfRect {
   return {
-    x: rect.x + SHELF_PADDING,
+    x: rect.x,
     y: rect.y + shelfBookTop(index) - scrollY,
     width: SHELF_BOOK_WIDTH,
     height: SHELF_BOOK_HEIGHT,

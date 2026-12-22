@@ -152,7 +152,6 @@ test('shelf yields to top bar, composer/keyboard, and snaps to an edge rememberi
 test('shelf books are vector glyphs and each book meets the 44dp touch target', () => {
   assert.ok(shelf.SHELF_BOOK_WIDTH >= 44 && shelf.SHELF_BOOK_HEIGHT >= 44);
   const glyphs = read('src/components/VectorGlyphs.tsx');
-  assert.match(glyphs, /export function BookSpineGlyph/);
   assert.match(glyphs, /export function ShortcutGlyph/);
   // 抽屉四张常用卡都是矢量几何图标，不再是字符符号。
   for (const name of ['BrowserGlyph', 'MiniAppsGlyph', 'FilesGlyph', 'RemindersGlyph']) {
@@ -162,6 +161,38 @@ test('shelf books are vector glyphs and each book meets the 44dp touch target', 
   assert.match(drawer, /ShortcutGlyph/);
   assert.doesNotMatch(drawer, /icon: '◎'/);
   assert.doesNotMatch(drawer, /icon: '▧'/);
+});
+
+test('each file on the shelf is a small page coloured by its type, on a strip as wide as one touch target', () => {
+  const names = ['价格对比.xlsx', '周报.docx', '买菜清单.md', '海报.pdf'];
+  const entries = names.map((name, index) => ({ key: name, name, uri: name, index }));
+  const opened = [];
+  const h = componentHarness('components/DocumentShelf.tsx', 'DocumentShelf', {
+    entries, side: 'end', offsetY: 0, viewport: { width: 412, height: 915, top: 96, bottom: 132 },
+    onOpen: (entry) => opened.push(entry.name), onPlacementChange() {},
+  }, { '../core/useDocumentViewer': { registerShelfLayout: () => () => {} }, '../design/haptics': { haptic() {} }, './VectorGlyphs': { FilePageGlyph: 'FilePageGlyph' } });
+  const flat = (style) => Object.assign({}, ...[style].flat(9).filter(Boolean));
+  const pages = () => h.nodes().filter((n) => n.type === 'FilePageGlyph');
+
+  assert.deepEqual(pages().map((n) => n.props.kind), ['sheet', 'docx', 'md', 'unsupported']);
+  assert.equal(new Set(pages().map((n) => n.props.color)).size, 4);
+  const strip = h.nodes().find((n) => String(n.props?.accessibilityLabel ?? '').includes('4 份文档'));
+  assert.equal(flat(strip.props.style).width, 44);
+
+  // Touching the second page opens the second file.
+  const pan = h.nodes().find((n) => n.props?.onPanResponderGrant).props;
+  const at = { nativeEvent: { pageX: flat(strip.props.style).left + 20, pageY: flat(strip.props.style).top + shelf.shelfBookTop(1) + 20 } };
+  pan.onPanResponderGrant(at);
+  pan.onPanResponderRelease(at, { dx: 0, dy: 0 });
+  assert.deepEqual(opened, ['周报.docx']);
+
+  // The open file stands out: its page is darker than the same page at rest.
+  const paper = (active) => {
+    const page = componentHarness('components/VectorGlyphs.tsx', 'FilePageGlyph', { kind: 'docx', color: '#756497', surface: '#ffffff', active });
+    return page.nodes().map((n) => flat(n.props.style)).find((style) => style.bottom === 0).backgroundColor;
+  };
+  assert.equal(paper(false), '#e6e3ec');
+  assert.ok(parseInt(paper(true).slice(1), 16) < parseInt(paper(false).slice(1), 16));
 });
 
 // ── 长按 + 竖向滑选 ───────────────────────────────────────────────────
@@ -220,7 +251,7 @@ test('opening an already-shelved document expands from that book instead of shel
 
   const rect = { x: 350, y: 200, width: shelf.SHELF_WIDTH, height: shelf.shelfVisibleHeight() };
   const from = shelf.bookRectInShelf(rect, 0, 0);
-  assert.equal(from.x, rect.x + shelf.SHELF_PADDING);
+  assert.equal(from.x, rect.x);
   assert.equal(from.y, rect.y + shelf.shelfBookTop(0));
   assert.equal(from.width, shelf.SHELF_BOOK_WIDTH);
 });
