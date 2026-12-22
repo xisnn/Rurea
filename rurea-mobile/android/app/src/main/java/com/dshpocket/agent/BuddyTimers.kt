@@ -21,8 +21,8 @@ internal class BuddyTimers private constructor(context: Context) {
     @Synchronized fun state(owner: String): JSONObject = row(owner).put("global", global())
     @Synchronized fun configure(owner: String, input: JSONObject, now: Long) {
         val r = row(owner)
-        for (key in listOf("interval", "cooldown", "near", "far", "bonus", "cap")) if (input.has(key)) r.put(key, input.getInt(key))
-        for (key in listOf("enabled", "dream")) if (input.has(key)) r.put(key, input.getBoolean(key))
+        for (key in NUMBERS) if (input.has(key)) r.put(key, input.getInt(key))
+        for (key in SWITCHES) if (input.has(key)) r.put(key, input.getBoolean(key))
         require(owner.isNotBlank() || !r.optBoolean("enabled"))
         val rhythm = rhythm(r)
         if (input.has("enabled") || input.has("interval")) r.put("nextBeat", now + rhythm.intervalMinutes * 60000L)
@@ -31,6 +31,15 @@ internal class BuddyTimers private constructor(context: Context) {
         if (input.has("global")) editor.putBoolean("global", input.getBoolean("global"))
         check(editor.commit())
         if (!global()) cancelAll() else if (!r.optBoolean("enabled")) cancel(owner)
+    }
+    /** What the user chose, without the running clock. */
+    @Synchronized fun exportJson(owner: String): JSONObject = row(owner).let { r ->
+        JSONObject().also { out -> for (key in NUMBERS + SWITCHES) if (r.has(key)) out.put(key, r.get(key)) }.put("global", global())
+    }
+    fun checkBackup(owner: String, saved: JSONObject) {
+        for (key in saved.keys()) if (key in NUMBERS) saved.getInt(key) else { require(key in SWITCHES || key == "global"); saved.getBoolean(key) }
+        require(owner.isNotBlank() || !saved.optBoolean("enabled"))
+        rhythm(saved)
     }
     @Synchronized fun enableDefaultDream(owner: String, now: Long) {
         val r = row(owner)
@@ -81,6 +90,8 @@ internal class BuddyTimers private constructor(context: Context) {
         return decision to 0L
     }
     companion object {
+        private val NUMBERS = listOf("interval", "cooldown", "near", "far", "bonus", "cap")
+        private val SWITCHES = listOf("enabled", "dream")
         @Volatile private var instance: BuddyTimers? = null
         fun get(context: Context): BuddyTimers = instance ?: synchronized(this) {
             instance ?: BuddyTimers(context.applicationContext).also { instance = it }

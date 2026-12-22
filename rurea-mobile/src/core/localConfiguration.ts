@@ -2,6 +2,7 @@ import type {AgentDeliverable} from './agent';
 import type {ThemeMode} from '../design/tokens';
 import {loadHapticPreference, loadHapticIntensity, setHapticEnabled, setHapticIntensity, type HapticIntensity} from '../design/haptics';
 import {getOutpostAgentNative} from './outpostBridge';
+import type { BackupCounts } from './backupSummary';
 
 interface LocalConfigNative {
   getRureaPaused(): Promise<boolean>;
@@ -26,9 +27,11 @@ export const localConfiguration = {
   preview: async (path: string): Promise<{image?: string; text?: string} | null> => {
     const raw = await native().previewOutput(path); return raw ? JSON.parse(raw) : null;
   },
-  async transfer(save: boolean, password: string, theme: ThemeMode) {
+  /** Null when the user left the file picker. */
+  async transfer(save: boolean, password: string, theme: ThemeMode): Promise<BackupCounts | null> {
     const haptics = await loadHapticPreference(); const intensity = await loadHapticIntensity();
-    return native().transferConfiguration(save, password, JSON.stringify({theme, haptics, intensity})) as Promise<string | null>;
+    const raw = await native().transferConfiguration(save, password, JSON.stringify({theme, haptics, intensity}));
+    return raw ? JSON.parse(raw) : null;
   },
   async applyAppearance(setMode: (mode: ThemeMode) => void | Promise<void>) {
     const raw = await native().pendingAppearance(); if (!raw) return;

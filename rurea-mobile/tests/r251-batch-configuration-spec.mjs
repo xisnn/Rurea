@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {loadSource} from './support/component-harness.mjs';
+import {backupSummary} from '../src/core/backupSummary.ts';
 const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 
 test('file library preserves native provenance, file size and relative path', async () => {
@@ -39,12 +40,20 @@ test('migration uses encrypted transfers and recovery, and rejects app-owned doc
   const base = 'android/app/src/main/java/com/dshpocket/agent/';
   const restore = read(base + 'LocalConfiguration.kt');
   const picker = read(base + 'BackupDocuments.kt');
-  assert.match(picker, /runtime[.]exportEncryptedConfiguration/);
-  assert.match(picker, /runtime[.]restoreEncryptedConfiguration/);
+  assert.match(picker, /runtime[.]exportBackup/);
+  assert.match(picker, /runtime[.]restoreBackup/);
+  assert.match(restore, /EncryptedConfiguration[.]seal\(out, password\)/);
   assert.match(restore, /atomicWriteBytes\(journal.toPath\(\), settings.encrypt/);
   assert.match(restore, /settings.decrypt\(saved\)/);
   for (const file of ['BackupDocuments.kt', 'MiniAppDocuments.kt', 'LinuxSandboxModule.kt', 'SpeechSettingsModule.kt', 'PersonaDocuments.kt']) {
     assert.ok(read(base + file).includes('externalDocument('), file);
   }
   assert.match(read(base + 'ExternalDocument.kt'), /provider.applicationInfo.uid != applicationInfo.uid/);
+});
+
+test('the backup result says what was saved, and that keys and old backups are different', () => {
+  assert.equal(backupSummary(true, { chats: 12, partners: 3, files: 48 }), '已存入：12 段聊天、3 位伙伴、48 个附件和照片、全部设置。请记住口令，忘记后无法打开。');
+  assert.equal(backupSummary(true, { chats: 0, partners: 0, files: 0 }), '已存入：全部设置。请记住口令，忘记后无法打开。');
+  assert.match(backupSummary(false, { chats: 1, partners: 0, files: 0 }), /^已恢复：1 段聊天、全部设置。API Key 不在备份里/);
+  assert.match(backupSummary(false, { old: true }), /旧版备份，里面没有聊天和伙伴/);
 });

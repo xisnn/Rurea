@@ -143,7 +143,9 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val miniApps = com.dshpocket.agent.core.MiniAppStore(File(app.noBackupFilesDir, "mini-apps").toPath())
         val miniAppAiRateGuard = com.dshpocket.agent.core.MiniAppAiRateGuard()
         val peopleContext = AgentPeopleStore(app)
-        val configuration = LocalConfiguration(app, soul, memory, skills, schedules, thread, miniApps, peopleContext).also {
+        fun buddy(id: String) = buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, thread::memoryPolicy) }
+        val configuration = LocalConfiguration(app, soul, memory, skills, schedules, thread, miniApps, peopleContext,
+            BackupContents(app, thread, miniApps, topics, ::buddy)).also {
             if (migrationReport.status != StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) it.recover()
         }
         var recovery: RunSnapshot? = if (migrationReport.status == StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) {
@@ -188,7 +190,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val app = process.app
     internal val migrationReport = process.migrationReport
     internal val buddyId = process.thread.buddyOf(threadId)
-    internal val files = buddyId?.let { id -> process.buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, process.thread::memoryPolicy) } }
+    internal val files = buddyId?.let(process::buddy)
     internal val soul = files?.soul ?: process.soul
     internal val workspace = files?.workspace ?: process.workspace
     internal val topics = files?.topics ?: process.topics
@@ -197,19 +199,15 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val attachmentStore = files?.attachments ?: process.attachmentStore
     internal val attachmentLifecycle = process.attachmentLifecycle
     internal val runs = process.runs
-    internal fun exportEncryptedConfiguration(style: JSONObject, passphrase: CharArray): ByteArray {
-        val snapshot = process.configuration.export(style)
-        return try { EncryptedConfiguration.encrypt(snapshot, passphrase) } finally { snapshot.fill(0) }
-    }
-    internal fun restoreEncryptedConfiguration(archive: ByteArray, passphrase: CharArray): JSONObject {
-        val snapshot = EncryptedConfiguration.decrypt(archive, passphrase)
-        val style = try {
-            lock.withLock {
-                check(!isStorageDowngradeBlocked() && !anyActive() && !demonstrationActive) { "请先结束当前任务，再恢复配置" }
-                process.configuration.restore(snapshot)
-            }
-        } finally { snapshot.fill(0) }
-        schedules.rearm(); schedules.dispatch(); return style
+    internal fun exportBackup(style: JSONObject, out: java.io.OutputStream, passphrase: CharArray): JSONObject =
+        process.configuration.export(style, out, passphrase)
+    internal fun restoreBackup(input: java.io.InputStream, passphrase: CharArray): JSONObject {
+        fun ready() = check(!isStorageDowngradeBlocked() && !anyActive() && !demonstrationActive) { "请先结束当前任务，再恢复备份" }
+        lock.withLock { ready() }
+        val opened = process.configuration.open(input, passphrase)
+        val counts = lock.withLock { ready(); process.configuration.restore(opened) }
+        schedules.rearm(); schedules.dispatch(); emitThreadChanged()
+        return counts
     }
     internal val miniApps = process.miniApps
     internal val miniAppAiRateGuard = process.miniAppAiRateGuard
