@@ -129,37 +129,18 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
             synchronized(displays) {
                 if (!displays.containsKey(displayId)) throw RemoteException("unknown display $displayId")
             }
-            val separator = component.indexOf('/')
-            if (separator <= 0 || separator == component.lastIndex) throw RemoteException("invalid component")
-            val packageName = component.substring(0, separator)
-            val className = component.substring(separator + 1)
-            if (!PACKAGE_NAME_REGEX.matches(packageName) || !CLASS_NAME_REGEX.matches(className) ||
-                AppCatalog.isPaymentRestricted(packageName) || PhoneBridge.isSensitivePackage(packageName)
-            ) {
+            // This display has no FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS, so Android refuses to
+            // place any CATEGORY_SECONDARY_HOME launcher on it and opens it on the main screen
+            // instead, covering Rurea with an empty page. Only the standby desktop is allowed.
+            if (component != "${BuildConfig.APPLICATION_ID}/${BackgroundDisplayHomeActivity::class.java.name}") {
                 throw RemoteException("secondary home component rejected")
             }
-            val isStandbyHome = packageName == BuildConfig.APPLICATION_ID &&
-                className == BackgroundDisplayHomeActivity::class.java.name
-            if (packageName == BuildConfig.APPLICATION_ID && !isStandbyHome) {
-                throw RemoteException("own non-home activity rejected")
-            }
-            val command = buildList {
-                add("/system/bin/am")
-                add("start")
-                add("--display")
-                add(displayId.toString())
-                add("-a")
-                add(Intent.ACTION_MAIN)
-                if (!isStandbyHome) {
-                    add("-c")
-                    add(Intent.CATEGORY_SECONDARY_HOME)
-                } else {
-                    add("--activity-exclude-from-recents")
-                }
-                add("--activity-multiple-task")
-                add("-n")
-                add(component)
-            }
+            val command = listOf(
+                "/system/bin/am", "start", "--display", displayId.toString(),
+                "-a", Intent.ACTION_MAIN,
+                "--activity-exclude-from-recents", "--activity-multiple-task",
+                "-n", component,
+            )
             val process = ProcessBuilder(command).redirectErrorStream(true).start()
             try {
                 if (!process.waitFor(8, TimeUnit.SECONDS)) throw RemoteException("secondary home launch timed out")

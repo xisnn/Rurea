@@ -19,12 +19,13 @@ import android.widget.TextView
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 
 /**
- * Isolated standby desktop rendered on the background virtual display when the
- * device ROM (such as HyperOS/MIUI) does not expose a dedicated safe
- * CATEGORY_SECONDARY_HOME launcher.
+ * Isolated standby desktop rendered on the background virtual display. System
+ * CATEGORY_SECONDARY_HOME launchers cannot be used: see [BackgroundDisplayHomePolicy].
  *
  * Isolation guarantees:
  * - Own taskAffinity + excludeFromRecents so it never touches MainActivity.
+ * - Own process: opening an activity on another display moves the default display
+ *   of its whole process there, and the app's overlays and toasts would follow.
  * - Immediately finishes if ever started on DEFAULT_DISPLAY (displayId <= 0).
  * - Displays zero private/user data; only clock, date, and standby status.
  */

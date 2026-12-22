@@ -933,19 +933,26 @@ test('R27.26 background display boots to safe Home instead of Contacts without t
 
   assert.doesNotMatch(controller, /launchInternal\(remote,\s*id,\s*"com\.android\.contacts"\)/);
   assert.match(controller, /launchDefaultHome\(remote,\s*id\)/);
-  assert.match(controller, /CATEGORY_SECONDARY_HOME/);
-  assert.match(controller, /BackgroundDisplayHomePolicy\.selectDefaultHome/);
+  // The display carries no system decorations, so Android would open a system
+  // launcher on the main screen instead (HyperOS: an empty page over Rurea).
+  assert.doesNotMatch(service, /FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS\s*=|1 shl 9\b/);
+  for (const source of [controller, service]) {
+    assert.doesNotMatch(source, /Intent\.CATEGORY_SECONDARY_HOME/);
+  }
+  assert.doesNotMatch(manifest, /android\.intent\.category\.SECONDARY_HOME/);
   assert.match(controller, /BackgroundDisplayHomePolicy\.isHomeForegroundPackage/);
 
   assert.match(aidl, /void launchSecondaryHome\(int displayId, String component\) = 23;/);
   assert.match(service, /override fun launchSecondaryHome\(displayId: Int, component: String\)/);
   assert.match(service, /if \(displayId <= 0\) throw RemoteException\("refusing default display"\)/);
-  assert.match(service, /Intent\.CATEGORY_SECONDARY_HOME/);
+  assert.match(service, /if \(component != "\$\{BuildConfig\.APPLICATION_ID\}\/\$\{BackgroundDisplayHomeActivity::class\.java\.name\}"\)/);
   assert.match(service, /--activity-multiple-task/);
 
   assert.match(standby, /BackgroundDisplayHomePolicy\.shouldFinishStandbyHome\(currentDisplayId\(\)\)/);
-  assert.match(manifest, /android\.intent\.category\.SECONDARY_HOME/);
-  assert.match(manifest, /com\.dshpocket\.agent\.background\.BackgroundDisplayHomeActivity/);
+  // Its own process: otherwise the app's overlays and toasts follow it to the second screen.
+  assert.match(manifest, /android:name="com\.dshpocket\.agent\.background\.BackgroundDisplayHomeActivity"\s+android:process=":background_home"/);
+  assert.match(read('android/app/src/main/java/com/dshpocket/MainApplication.kt'),
+    /getProcessName\(\)\.endsWith\(":background_home"\)\) return[\s\S]*SoLoader\.init/);
   assert.match(manifest, /android:taskAffinity="\$\{applicationId\}\.background_home"/);
   assert.match(manifest, /android:excludeFromRecents="true"/);
 });

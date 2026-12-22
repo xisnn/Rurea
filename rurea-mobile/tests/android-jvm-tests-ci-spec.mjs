@@ -207,8 +207,8 @@ const EXPECTED = {
   'R2714SystemSettingsWriteTest.kt': 12,
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
-  // R27.26：后台副屏默认桌面策略（优先安全 SECONDARY_HOME，拒绝主屏桌面/singleTask/singleInstance，HyperOS 回退隔离待机桌面）。
-  'BackgroundDisplayHomePolicyTest.kt': 7,
+  // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
+  'BackgroundDisplayHomePolicyTest.kt': 2,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。
