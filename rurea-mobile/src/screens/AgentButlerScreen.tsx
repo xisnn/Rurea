@@ -75,7 +75,7 @@ import {
   useButlerPolling,
 } from '../core/agentStore';
 import { isActiveAgentPhase, resolveStreamingBubble } from '../core/agentStream';
-import { formatModelBadge } from '../core/agentUi';
+import { describeAgentTool, formatModelBadge } from '../core/agentUi';
 import {
   getFloatingAvatarSnapshot,
   hydrateFloatingAvatar,
@@ -609,7 +609,10 @@ export function AgentButlerScreen({
   const configured = Boolean(settings?.hasKey && settings.model);
   const modelBadge = useMemo(() => formatModelBadge(settings), [settings]);
   const latestEventSummary = useMemo(
-    () => (events.length > 0 ? formatTimelineEvent(events[events.length - 1]).label : null),
+    () => {
+      const latest = events[events.length - 1];
+      return latest ? formatTimelineEvent(latest, describeAgentTool(latest.toolName).title).label : null;
+    },
     [events],
   );
   const pipModel = useMemo(

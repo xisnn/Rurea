@@ -71,6 +71,7 @@ test('agentR5 computes context window labels, meters, shrink warnings, checkpoin
     }),
     '检查点第 3 步 · deepseek-chat · verified output',
   );
+  assert.equal(formatCheckpointSummary({ step: 3, summaryLines: ['step 3: phone_open OK'] }), '检查点第 3 步');
 
   assert.equal(
     shouldOfferFailoverResume({

@@ -101,7 +101,7 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
           />
         );
         return selected ? <View key={message.anchor} onLayout={e => onHighlightLayout?.(e.nativeEvent.layout.y)} style={styles.attentionCard}>
-          <Text style={styles.systemHint}>搜索命中 · 原消息</Text>{bubble}
+          <Text style={[styles.systemHint, styles.searchHit]}>搜索命中 · 原消息</Text>{bubble}
         </View> : bubble;
       })}
     </>

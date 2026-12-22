@@ -73,7 +73,7 @@ test('parseMcpQualifiedToolName, describeAgentTool, summarizeApprovalAction, and
   });
   assert.equal(approval.toolTitle, '远端 · run_command');
   assert.equal(approval.riskTone, 'danger');
-  assert.equal(approval.previewArgs[0].label, '执行命令');
+  assert.equal(approval.previewArgs[0].value, 'git status');
 
   const summary = summarizeMcpNodes([
     {
@@ -180,7 +180,7 @@ test('R1 native Keystore store, runtime injection, bridge, overlay, and CDS scre
     new URL('../android/app/src/main/java/com/dshpocket/agent/AgentOverlayController.kt', import.meta.url),
     'utf8',
   );
-  assert.match(overlay, /startsWith\("mcp__"\)/);
+  assert.match(overlay, /ToolTitles\.of\(rawToolName\)/);
 
   const nodesScreen = fs.readFileSync(
     new URL('../src/screens/AgentNodesScreen.tsx', import.meta.url),

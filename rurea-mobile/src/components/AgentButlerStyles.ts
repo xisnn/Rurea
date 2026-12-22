@@ -341,6 +341,7 @@ export function makeAgentButlerStyles(tv: Theme) {
     systemTitle: { color: C.text, fontSize: tv.type.sm + 0.5, fontWeight: '600' },
     systemText: { color: C.text, fontSize: tv.type.sm, lineHeight: tv.type.sm * 1.55, marginTop: tv.space.xs },
     systemHint: { color: C.textSecondary, fontSize: tv.type.xs, lineHeight: tv.type.xs * 1.5, marginTop: tv.space.xs },
+    searchHit: { paddingHorizontal: tv.layout.screenPadding },
     smallAction: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12 },
     smallActionText: { color: C.brand, fontSize: tv.type.sm, fontWeight: '600' },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: tv.space.md },

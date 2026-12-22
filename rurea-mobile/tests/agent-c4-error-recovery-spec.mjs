@@ -25,6 +25,7 @@ const {
   classifyAgentFailure,
   extractAgentError,
   formatCrashRecoveryReason,
+  formatRunReason,
   formatTimelineEvent,
   hasAccessibilityToolError,
   hasRunSideEffects,
@@ -317,6 +318,20 @@ test('accessibility, approvals, step limit, interruptions, snapshot reads, crash
     requiresReconciliation: true,
   });
   assert.match(crashMsg, /副作用/);
+
+  for (const [run, copy] of [
+    [{ phase: 'completed', reason: 'model-completed' }, null],
+    [{ phase: 'completed', reason: 'step-limit-synthesized' }, /步数上限/],
+    [{ phase: 'cancelled', reason: 'stopped-by-user' }, /你停止了/],
+    [{ phase: 'interrupted', reason: 'screen-off' }, /息屏/],
+    [{ phase: 'interrupted', reason: 'process-interrupted: run was not resumed' }, /任务未继续执行/],
+    [{ phase: 'failed', reason: 'step-limit' }, /步数上限/],
+    [{ phase: 'failed', reason: 'something nobody mapped' }, /执行遇到异常/],
+    [{ phase: 'failed', reason: '附件已经不在了' }, /附件已经不在了/],
+  ]) {
+    const shown = formatRunReason(run);
+    if (copy) assert.match(shown, copy, run.reason); else assert.equal(shown, null, run.reason);
+  }
 
   const payEvt = formatTimelineEvent({
     seq: 1,

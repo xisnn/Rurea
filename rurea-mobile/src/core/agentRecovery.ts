@@ -195,15 +195,41 @@ export function formatCrashRecoveryReason(
     : '上次进程中断，任务没有恢复。';
 }
 
+const RUN_END_REASONS: Record<string, string> = {
+  'stopped-by-user': '你停止了这次任务',
+  'rurea-paused': '你暂停了 Rurea，任务随之停止',
+  'voice-turn-ended': '语音通话的这一轮已结束',
+  'run-deadline-exceeded': '运行超过 30 分钟上限，已自动停止',
+  'fgs-system-timeout': '系统限制了后台运行时长，任务已停止',
+  'screen-off': '需要操作主屏，息屏后已停止',
+  'step-limit-synthesized': '达到步数上限，已根据现有结果整理回答',
+};
+
+/** Why a past run ended, in words. Null when its phase tag already says everything. */
+export function formatRunReason(
+  run: { phase: string; reason?: string | null; requiresReconciliation?: boolean },
+): string | null {
+  const reason = run.reason?.trim() ?? '';
+  const known = RUN_END_REASONS[reason];
+  if (known && !run.requiresReconciliation) return known;
+  if (run.phase === 'interrupted' || run.requiresReconciliation) {
+    return formatCrashRecoveryReason({ reason, requiresReconciliation: Boolean(run.requiresReconciliation) });
+  }
+  if (!reason || run.phase === 'completed') return null;
+  if (/[\u4e00-\u9fff]/.test(reason)) return reason;
+  return run.phase === 'failed' ? classifyAgentFailure({ source: 'run', raw: reason }).title : null;
+}
+
+/** `toolName` is what the user reads: pass `describeAgentTool(event.toolName).title`. */
 export function formatTimelineEvent(
   event: AgentRunEvent,
+  toolName: string = event.toolName ?? '工具',
 ): { label: string; tone: 'pending' | 'ok' | 'warning' | 'error' } {
-  const toolName = event.toolName ?? '工具';
   const detail = event.detail ?? '';
 
   if (event.type === 'sandbox_progress') return { label: detail, tone: 'pending' };
   if (event.type === 'tool_started') {
-    return { label: `调用 ${toolName}`, tone: 'pending' };
+    return { label: `正在${toolName}`, tone: 'pending' };
   }
   if (event.type === 'playbook_lifecycle') {
     return { label: detail, tone: 'ok' };

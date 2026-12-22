@@ -178,7 +178,7 @@ test('agentUi maps all 8 R3 local tools, pairs TurnStatus steps, and formats app
     arguments: { title: '开会提醒', delaySeconds: 300 },
   });
   assert.match(remindApproval.headline, /设定本地提醒 · 开会提醒/);
-  assert.equal(remindApproval.previewArgs[1].label, '倒计时(秒)');
+  assert.equal(remindApproval.previewArgs[1].value, '300');
 
   assert.equal(
     hasRunSideEffects([

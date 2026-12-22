@@ -247,6 +247,42 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   miniapp_read_data: { title: '读取小工具数据', icon: '◫', category: 'other' },
   miniapp_write_data: { title: '写入小工具数据', icon: '◫', category: 'other' },
   miniapp_delete: { title: '删除离线小工具', icon: '◫', category: 'other' },
+  use_pack: { title: '准备工具', icon: '⊞', category: 'other' },
+  drop_pack: { title: '收起工具', icon: '⊟', category: 'other' },
+  read_skill: { title: '阅读技能说明', icon: '☰', category: 'other' },
+  do_each: { title: '逐项处理', icon: '☰', category: 'other' },
+  app_catalog_search: { title: '查找应用', icon: '⌕', category: 'phone' },
+  app_playbook_get: { title: '查看应用操作经验', icon: '☰', category: 'phone' },
+  app_playbook_save: { title: '记下应用操作经验', icon: '✎', category: 'phone' },
+  phone_do_steps: { title: '连续操作手机', icon: '◉', category: 'phone' },
+  phone_describe: { title: '看懂当前屏幕', icon: '◎', category: 'phone' },
+  phone_locate: { title: '在屏幕上找目标', icon: '⌖', category: 'phone' },
+  phone_confirm: { title: '核对要点的目标', icon: '◎', category: 'phone' },
+  phone_usage_stats: { title: '查看应用使用时长', icon: '◷', category: 'phone' },
+  phone_alarm_read: { title: '查看闹钟', icon: '⏰', category: 'phone' },
+  phone_alarm_set: { title: '设置闹钟', icon: '⏰', category: 'phone' },
+  phone_dnd_read: { title: '查看勿扰状态', icon: '◐', category: 'phone' },
+  phone_dnd_set: { title: '切换勿扰', icon: '◐', category: 'phone' },
+  phone_brightness_read: { title: '查看屏幕亮度', icon: '◐', category: 'phone' },
+  phone_brightness_set: { title: '调整屏幕亮度', icon: '◐', category: 'phone' },
+  phone_volume_read: { title: '查看音量', icon: '◐', category: 'phone' },
+  phone_volume_set: { title: '调整音量', icon: '◐', category: 'phone' },
+  assistant_search: { title: '用系统助手查询', icon: '⌕', category: 'phone' },
+  assistant_smarthome: { title: '控制智能家居', icon: '⌂', category: 'phone' },
+  assistant_system_control: { title: '用系统助手调整手机设置', icon: '◐', category: 'phone' },
+  assistant_shortcut: { title: '运行系统助手捷径', icon: '↗', category: 'phone' },
+  assistant_ask: { title: '询问系统助手', icon: '✦', category: 'phone' },
+  doc_preview: { title: '预览文档排版', icon: '▤', category: 'workspace' },
+  research_collect: { title: '整理收集到的资料', icon: '▦', category: 'workspace' },
+  browser_open: { title: '打开网页', icon: '◪', category: 'other' },
+  browser_read_page: { title: '阅读网页', icon: '◪', category: 'other' },
+  browser_click: { title: '点击网页', icon: '◉', category: 'other' },
+  browser_type: { title: '在网页中输入', icon: '✎', category: 'other' },
+  browser_scroll: { title: '滑动网页', icon: '↕', category: 'other' },
+  browser_list_tabs: { title: '查看网页标签', icon: '◪', category: 'other' },
+  browser_close_tab: { title: '关闭网页标签', icon: '◪', category: 'other' },
+  browser_download_to_workspace: { title: '从网页下载文件', icon: '⤓', category: 'other' },
+  browser_upload_from_workspace: { title: '上传文件到网页', icon: '⤴', category: 'other' },
 };
 
 export function describeAgentTool(toolName: string | null | undefined): AgentToolVisualMeta {
@@ -271,44 +307,6 @@ function formatArgValue(val: unknown, maxLen = 48): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-const ARG_LABEL_MAP: Record<string, string> = {
-  package: '应用包名',
-  packageName: '应用包名',
-  app: '目标应用',
-  nodeId: '目标元素',
-  element: '目标元素',
-  x: '横坐标 X',
-  y: '纵坐标 Y',
-  width: '参考宽度',
-  height: '参考高度',
-  text: '输入内容',
-  direction: '滚动方向',
-  key: '按键',
-  path: '文件路径',
-  pages: '页码范围',
-  file: '文件路径',
-  content: '写入内容',
-  reason: '说明',
-  query: '筛选关键词',
-  command: '执行命令',
-  timeoutMs: '超时上限(ms)',
-  networkAllowed: '允许联网',
-  cwd: '工作目录',
-  repo: '代码仓库',
-  branch: '分支',
-  url: '目标地址',
-  delaySeconds: '倒计时(秒)',
-  title: '标题',
-  body: '内容',
-  subject: '主题',
-  value: '记忆内容',
-  kind: '分类',
-  pinned: '置顶',
-  freshness: '时效范围',
-  count: '结果条数',
-  maxChars: '最大字数',
-};
-
 const RISK_META: Record<
   AgentApprovalRisk,
   { label: string; tone: 'accent' | 'warning' | 'danger' }
@@ -318,35 +316,6 @@ const RISK_META: Record<
   phone: { label: '手机操作', tone: 'warning' },
   dangerous: { label: '高风险操作', tone: 'danger' },
 };
-
-/** The safety policy explains itself to the model in English; these are the same reasons for the user. */
-const APPROVAL_REASONS: Record<string, string> = {
-  'outward or high-risk action requires user approval': '这一步会对外发送内容或风险较高',
-  'outward-sending or destructive action requires user approval': '这一步会对外发送内容，或造成难以撤销的改动',
-  'making workspace content available outside Rurea requires user approval': '内容将离开 Rurea，其他应用可以看到',
-  'WeChat sending requires approval unless the file and sole File Transfer recipient are verified':
-    '即将在微信中发送，请核对文件和收件人',
-  'tap target or screen requires user approval': '无法确认这个按钮或页面是否安全',
-  'tap action requires user approval': '将点击屏幕上的按钮',
-  'coordinate tap on visual/canvas screen requires user approval': '将按坐标点击，无法读出点到的是什么',
-  'touch gesture requires user approval': '将在屏幕上执行手势',
-  'text input requires user approval': '将在应用里输入文字',
-  'unknown key requires approval': '将按下一个不常用的按键',
-  'opening an app shortcut requires user approval': '将打开应用内的快捷入口',
-  'sensitive or invalid package requires approval': '将打开敏感或无法识别的应用',
-  'opening external link requires user approval': '将在其他应用中打开链接',
-  'workspace write requires user approval': '将写入工作区文件',
-  'writing clipboard requires user approval': '将替换手机剪贴板里的内容',
-  'scheduling a phone reminder requires user approval': '将添加一条定时提醒',
-  'changing a schedule requires user approval': '将改动定时任务',
-  'saving phone memory requires user approval': '将保存到长期记忆',
-};
-
-export function describeApprovalReason(reason: string | null | undefined): string {
-  const text = (reason ?? '').trim();
-  if (!text || /[\u4e00-\u9fff]/.test(text)) return text;
-  return APPROVAL_REASONS[text] ?? '这一步需要你确认后才会执行';
-}
 
 export interface ApprovalActionSummary {
   toolTitle: string;
@@ -358,7 +327,7 @@ export interface ApprovalActionSummary {
 }
 
 export function summarizeApprovalAction(
-  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'risk'>,
+  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'argumentLabels' | 'risk'>,
 ): ApprovalActionSummary {
   const meta = describeAgentTool(approval.toolName);
   const args = approval.arguments ?? {};
@@ -393,12 +362,7 @@ export function summarizeApprovalAction(
     .filter(([, value]) => value !== undefined && value !== null && String(value).length > 0)
     .slice(0, 2)
     .map(([key, value]) => ({
-      label:
-        key === 'key' && approval.toolName === 'memory_save'
-          ? '记忆键'
-          : key === 'query' && approval.toolName === 'web_search'
-            ? '搜索词'
-            : ARG_LABEL_MAP[key] ?? key,
+      label: approval.argumentLabels?.[key] ?? key,
       value: formatArgValue(value, 64),
     }));
 
@@ -503,8 +467,26 @@ function normalizeStepSnippet(raw: string | null | undefined, maxLen = 88): stri
   return `${clean.slice(0, maxLen - 1)}…`;
 }
 
+/** One readable line of a tool's answer; the full answer stays behind the row's arrow. */
+function briefToolResult(event: AgentRunEvent, expired: boolean): string {
+  const detail = event.detail ?? '';
+  if (event.status === 'DENIED' && /^approval rejected$/i.test(detail.trim())) {
+    return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
+  }
+  if (event.status === 'OK' && (event.toolName === 'use_pack' || event.toolName === 'drop_pack')) return '';
+  // Screen reads answer with JSON, sometimes after a readable first line.
+  return normalizeStepSnippet(detail.replace(/(^|\s)[{[]\s*["{[][\s\S]*$/, ''));
+}
+
 export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTurnStep[] {
   const steps: TimelineTurnStep[] = [];
+  const expired = new Set<string>();
+  const waiting = (toolName: string | null | undefined): number => {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i].status === 'busy' && steps[i].toolName === (toolName ?? null)) return i;
+    }
+    return -1;
+  };
   for (const event of events) {
     if (event.type === 'tool_started') {
       steps.push({
@@ -530,17 +512,11 @@ export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTur
             : 'ok';
       const prefix =
         nextStatus === 'error' ? '失败' : nextStatus === 'warning' ? '已拦截' : '完成';
-      const brief = normalizeStepSnippet(event.detail);
+      const pairedIndex = waiting(event.toolName);
+      const brief = briefToolResult(event, pairedIndex >= 0 && expired.has(steps[pairedIndex].id));
       const label = brief ? `${prefix} · ${brief}` : prefix;
       const fullOut = event.fullDetail?.trim() || event.detail?.trim() || null;
 
-      let pairedIndex = -1;
-      for (let i = steps.length - 1; i >= 0; i -= 1) {
-        if (steps[i].status === 'busy' && steps[i].toolName === (event.toolName ?? null)) {
-          pairedIndex = i;
-          break;
-        }
-      }
       if (pairedIndex >= 0) {
         const existing = steps[pairedIndex];
         steps[pairedIndex] = {
@@ -568,6 +544,15 @@ export function pairTimelineSteps(events: readonly AgentRunEvent[]): TimelineTur
         });
       }
       continue;
+    }
+
+    if (event.type === 'approval_expired') {
+      // The tool's own refusal follows; the expiry only says why, it is not another step.
+      const index = waiting(event.toolName);
+      if (index >= 0) {
+        expired.add(steps[index].id);
+        continue;
+      }
     }
 
     const msg =

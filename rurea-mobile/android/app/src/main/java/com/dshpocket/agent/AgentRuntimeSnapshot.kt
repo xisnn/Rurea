@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import com.dshpocket.agent.AgentRuntime.QueuedTask
 import com.dshpocket.agent.core.ApprovalTtl
+import com.dshpocket.agent.core.ApprovalWording
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
 import com.dshpocket.agent.core.ModelWindowCatalog
 import com.dshpocket.agent.core.RunPhase
@@ -77,7 +78,8 @@ fun AgentRuntime.overlaySnapshot(): JSONObject {
                 .put("toolName", request.call.name)
                 .put("digest", request.digest)
                 .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
-                .put("reason", request.reason)
+                .put("reason", ApprovalWording.reason(request.reason))
+                .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
                 .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
                 .put("risk", request.risk.name.lowercase())
@@ -157,7 +159,8 @@ internal fun AgentRuntime.snapshotLocked(): JSONObject {
             .put("toolName", request.call.name)
             .put("digest", request.digest)
             .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
-            .put("reason", request.reason)
+            .put("reason", ApprovalWording.reason(request.reason))
+            .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
             .put("code", request.code ?: JSONObject.NULL)
             .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))

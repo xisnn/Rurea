@@ -185,9 +185,11 @@ export interface AgentApproval {
   toolName: string;
   digest: string;
   expiresAt?: number;
+  /** Already in Chinese: ApprovalWording.kt words it for every approval card. */
   reason: string;
   code?: string;
   arguments: Record<string, unknown>;
+  argumentLabels?: Record<string, string>;
   risk: AgentApprovalRisk;
   /** Live per-snapshot state; the top-level backgroundLost is step-boundary only. */
   backgroundLost: boolean;

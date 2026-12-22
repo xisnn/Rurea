@@ -20,7 +20,7 @@ import {
 } from '../core/agent';
 import { formatCheckpointSummary } from '../core/agentR5';
 import {
-  formatCrashRecoveryReason,
+  formatRunReason,
   formatTimelineEvent,
 } from '../core/agentRecovery';
 import { describeAgentTool } from '../core/agentUi';
@@ -169,13 +169,8 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
           const updatedText = formatShortTime(item.updatedAt);
           const reconciledText = formatShortTime(item.reconciledAt);
           const lastToolMeta = item.lastToolName ? describeAgentTool(item.lastToolName) : null;
-          const reasonCopy =
-            item.phase === 'interrupted' || item.requiresReconciliation
-              ? formatCrashRecoveryReason({
-                  reason: item.reason,
-                  requiresReconciliation: item.requiresReconciliation,
-                })
-              : item.reason;
+          const reasonCopy = formatRunReason(item);
+          const checkpointCopy = item.phase === 'completed' ? null : formatCheckpointSummary(item.checkpoint);
 
           return (
             <View
@@ -234,10 +229,10 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
               ) : null}
               {item.deliverables?.length ? <AgentDeliverableList deliverables={item.deliverables} /> : null}
 
-              {formatCheckpointSummary(item.checkpoint) ? (
+              {checkpointCopy ? (
                 <View style={styles.checkpointBox}>
                   <Text style={styles.checkpointText} numberOfLines={2}>
-                    {formatCheckpointSummary(item.checkpoint)}
+                    {checkpointCopy}
                   </Text>
                   {item.resumable && !item.requiresReconciliation ? (
                     <Pressable
@@ -313,14 +308,14 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
                     headerStyle={styles.eventsToggle}>
                     <View style={styles.eventsList}>
                       {events.map((evt) => {
-                        const formatted = formatTimelineEvent(evt);
                         const meta = describeAgentTool(evt.toolName);
+                        const formatted = formatTimelineEvent(evt, meta.title);
                         return (
                           <Text
                             key={`${item.runId}-${evt.seq}-${evt.type}`}
                             style={styles.eventLine}
                           >
-                            {meta.icon} {meta.title} · {formatted.label}
+                            {meta.icon} {formatted.label}
                           </Text>
                         );
                       })}

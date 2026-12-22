@@ -397,7 +397,7 @@ test('R8 Kotlin, Native Bridge, RN integration and Rurea isolation invariants ho
   assert.match(phoneTools, /class PhoneScreenshotTool[\s\S]*override val risk = ToolRisk\.READ/);
   assert.match(bgDisplay, /fun captureScreenshotJpeg/);
   assert.match(a11yXml, /android:canTakeScreenshot="true"/);
-  assert.match(overlayKt, /"phone_screenshot" ->/);
+  assert.match(overlayKt, /ToolTitles\.of\(rawToolName\)/);
 
   assert.equal(AGENT_TOOL_META.phone_screenshot.title, '截取当前屏幕');
   assert.equal(describeAgentTool('phone_screenshot').title, '截取当前屏幕');
