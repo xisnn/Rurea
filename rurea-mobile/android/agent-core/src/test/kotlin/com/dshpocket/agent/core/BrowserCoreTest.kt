@@ -60,6 +60,29 @@ class BrowserCoreTest {
     }
 
     @Test
+    fun ordinaryFieldNamesThatMerelyContainPinOrOtpCanBeFilled() {
+        for (name in listOf("shipping", "shipping_address", "shippingCity", "shopping-list", "opinion", "your_opinion",
+            "typing", "spin", "spinner", "pinyin", "namePinyin", "pink", "pinterest_url", "hotpot", "footprint", "search")) {
+            val field = BrowserControl("r1", "input", "", name)
+            assertFalse(name, BrowserSecurityPolicy.isPasswordField(field))
+            assertTrue(name, BrowserSecurityPolicy.decide(BrowserMode.BALANCED, BrowserAction.TYPE, control = field).allowed)
+        }
+    }
+
+    @Test
+    fun namesOfPinAndOneTimeCodeFieldsStayBlocked() {
+        for (name in listOf("pin", "PIN", "pin1", "user_pin", "userPin", "userPIN", "PINCode", "pincode", "userpin", "smspin",
+            "txtpincode", "newPinConfirm", "mpin", "otp", "OTP", "otp-1", "otpInput", "OTPInput", "otpbox", "loginotp",
+            "smsotpcode", "totp", "one-time-code", "one_time_code", "oneTimeCode", "password", "new_password", "passwd",
+            "passcode", "短信验证码", "支付密码")) {
+            val decision = BrowserSecurityPolicy.decide(BrowserMode.FULL_ACCESS, BrowserAction.TYPE,
+                control = BrowserControl("r1", "input", "", name))
+            assertFalse(name, decision.allowed)
+            assertEquals(name, "PASSWORD_FIELD_DENIED", decision.code)
+        }
+    }
+
+    @Test
     fun outwardLinkNeedsInteractiveApprovalEvenWithoutASubmitType() {
         val control = BrowserControl("ref-7", "a", "Publish")
         for (mode in listOf(BrowserMode.BALANCED, BrowserMode.STRICT)) {
