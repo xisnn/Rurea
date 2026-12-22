@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
 import { hookHarness } from './support/hook-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const agentStream = loadSource('core/agentStream.ts');
 const {
@@ -172,11 +173,11 @@ test('chat refresh follows native thread commits and live state is scoped outsid
   assert.match(streaming, /setRevealedLen[\s\S]*onAdvance\(\)/);
   assert.match(approval, /setApprovalNow[\s\S]*approvalRemainingMs\(pending, now\)/);
 
-  const runtime = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url), 'utf8');
+  const runtime = kotlinClass('AgentRuntime');
   for (const role of ['user', 'assistant']) {
     assert.match(runtime, new RegExp(`thread\\.appendToSession\\(targetSessionId, "${role}"[^\\n]*\\)\\s*emitThreadChanged\\(\\)`));
   }
-  const module = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url), 'utf8');
+  const module = kotlinClass('AgentModule');
   assert.match(module, /if \(update\.threadChanged\) put\("threadChanged", true\)/);
   const workspace = [
     '../src/screens/AgentWorkspaceScreen.tsx',
@@ -252,7 +253,7 @@ test('the chat screen re-reads the snapshot as soon as pushed state needs it', a
 
 // AgentRuntime 依赖 Android 框架，JVM 单测跑不了；这里只守住"先推送、再等待"的顺序。
 test('native pushes approval and handoff state before it starts waiting for the user', () => {
-  const runtime = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url), 'utf8');
+  const runtime = kotlinClass('AgentRuntime');
   const body = (name) => runtime.slice(runtime.indexOf(`private fun ${name}(`), runtime.indexOf('\n    }\n', runtime.indexOf(`private fun ${name}(`)));
   for (const [name, state] of [['awaitApproval', 'pending = request'], ['awaitHandoff', 'pendingHandoff = reason']]) {
     const code = body(name);
@@ -515,18 +516,12 @@ test('end-to-end streaming wiring spans CloudModel (4/4 protocols), AgentRuntime
   assert.match(cloudModel, /fun stream\(request: HttpRequest[\s\S]*?return transport\.stream\(request, onEvent\)/);
   assert.match(cloudModel, /responsesTextDelta\(event\)/);
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /override fun onStepStarted\(step: Int\)/);
   assert.match(runtime, /fun setStreamListener\(/);
   assert.match(runtime, /abortedInFlight/);
 
-  const moduleSrc = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const moduleSrc = kotlinClass('AgentModule');
   assert.match(moduleSrc, /STREAM_EVENT_NAME = "agentStream"/);
   assert.match(moduleSrc, /detachStreamListener\(\)/);
 

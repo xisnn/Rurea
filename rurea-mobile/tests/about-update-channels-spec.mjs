@@ -16,6 +16,7 @@ import {
   summarizeReleaseNotes,
 } from '../src/core/update-channels.ts';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileDir = path.resolve(testsDir, '..');
@@ -354,7 +355,7 @@ test('version.ts prefers native Android appVersionName over package.json and eli
   assert.equal(resolveAppVersion({ nativeVersion: null, packageVersion: null }), '0.0.0');
 
   // Native module wiring check
-  const agentModuleKt = readMobile('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const agentModuleKt = kotlinClass('AgentModule');
   assert.match(agentModuleKt, /"appVersionName"\s+to\s+resolveAppVersionName\(\)/);
   assert.match(agentModuleKt, /BuildConfig\.VERSION_NAME/);
   assert.match(agentModuleKt, /getPackageInfo/);

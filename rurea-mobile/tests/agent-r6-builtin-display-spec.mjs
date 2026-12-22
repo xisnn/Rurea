@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -143,7 +144,7 @@ test('Controller, RN bridge, TypeScript types, and UI isolate useApp() while pre
   assert.match(controller, /BackendMode\.SHIZUKU/);
   assert.match(controller, /if \(!retain && repairBinder != null\).*\.destroy\(\)/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const agentTs = read('src/core/agent.ts');
   for (const fn of [
     'backgroundStartDiscovery',
@@ -331,7 +332,7 @@ test('R6 native code reports the blocked reconnect to the chat and retries once 
   assert.match(controller, /updateReconnectBlock\(block\)/);
   assert.match(controller, /reconnectBlock = next\s+PhoneBridge\.notifyCapabilitiesChanged/);
   assert.match(controller, /if \(enabled\) \{[^}]*lastRepairReconnectFailureMs = 0L\s+requestAccessibilityRepair\(\)/);
-  assert.match(kotlin('AgentModule.kt'), /"accessibilityReconnectBlock",\s*BackgroundDisplayController\.accessibilityReconnectBlock\(\)/);
+  assert.match(kotlinClass('AgentModule'), /"accessibilityReconnectBlock",\s*BackgroundDisplayController\.accessibilityReconnectBlock\(\)/);
   const activity = kotlin('../MainActivity.kt');
   assert.match(activity, /isKeyguardLocked == true\) \{\s+window\.decorView\.postDelayed\(\{ if \(AppForegroundTracker\.isForeground\) reconnectAccessibility\(\)/);
   const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
@@ -781,7 +782,7 @@ test('AgentFloatingPip switches between compact, expanded, and hidden modes and 
 });
 
 test('On-demand lazy background display activation is wired in AgentRuntime and AgentButlerScreen', () => {
-  const runtimeKt = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtimeKt = kotlinClass('AgentRuntime');
   assert.match(runtimeKt, /ON_DEMAND_DISPLAY_TOOLS/);
   assert.match(runtimeKt, /BackgroundDisplayController\.get\(app\)\s*\.startAndWait\(/);
   assert.match(runtimeKt, /BACKGROUND_DISPLAY_LOST/);
@@ -806,7 +807,7 @@ test('On-demand lazy background display activation is wired in AgentRuntime and 
   assert.match(overlayKt, /removeViewImmediate\(/);
   assert.match(overlayKt, /RureaOverlayNoAnimation/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   assert.match(moduleKt, /fun setOverlayTheme\(/);
 
   const rureaApp = read('src/rurea/RureaApp.tsx');
@@ -849,7 +850,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
   assert.match(controller, /fun stopPairingGuide\(\)/);
   assert.match(controller, /fun submitNotificationPairCode\(/);
 
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const agentTs = read('src/core/agent.ts');
   for (const fn of [
     'backgroundStartPairingGuide',

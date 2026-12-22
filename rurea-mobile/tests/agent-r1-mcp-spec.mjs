@@ -15,6 +15,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const agentMcp = loadSource('core/agentMcp.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -165,19 +166,13 @@ test('R1 native Keystore store, runtime injection, bridge, overlay, and CDS scre
   assert.match(mcpStore, /hasAuthToken/);
   assert.doesNotMatch(mcpStore, /\.put\("authToken"/);
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /includeRemoteMcp:\s*Boolean\s*=\s*false/);
   assert.match(runtime, /activeMcpClients\.forEach\s*\{\s*runCatching\s*\{\s*it\.cancelInFlight\(\)\s*\}\s*\}/);
   assert.match(runtime, /activeRedactionTokens/);
   assert.match(runtime, /\.put\("remoteMcp",\s*mcpStore\.summaryJson\(\)\)/);
 
-  const moduleSrc = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const moduleSrc = kotlinClass('AgentModule');
   assert.match(moduleSrc, /fun testMcpNode\(/);
   assert.match(moduleSrc, /probeExecutor\.execute/);
 

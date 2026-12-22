@@ -19,6 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -167,7 +168,7 @@ test('Phase R7 zero composer clutter invariant and cross-layer security wiring h
   assert.match(settingsStore, /fun setWebSearchMode\(/);
   assert.match(settingsStore, /fun saveSearchSettings\(/);
 
-  const runtime = readRel('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /WebSearchTool\(/);
   assert.match(runtime, /WebFetchTool\(/);
   assert.match(runtime, /WEB_SEARCH_APPROVAL/);

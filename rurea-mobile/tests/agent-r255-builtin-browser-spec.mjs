@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {componentHarness} from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -51,7 +52,7 @@ test('the browser returns human control and requires the destructive dialog choi
 });
 
 test('Android registers the browser package and nine model tools', () => {
-  const runtime = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   const core = read('android/agent-core/src/main/kotlin/com/dshpocket/agent/core/BrowserCore.kt');
   const module = read('android/app/src/main/java/com/dshpocket/agent/RureaBrowserModule.kt');
   const app = read('android/app/src/main/java/com/dshpocket/MainApplication.kt');

@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const persistence = loadSource('core/agentPersistence.ts');
 const recovery = loadSource('core/agentRecovery.ts');
@@ -274,10 +275,7 @@ test('C3 wiring spans StorageMigrator, RunStore/RunRecovery, native stores/runti
   assert.match(threadFiles, /StorageMigrator\.atomicWriteBytes\(/);
   assert.match(threadFiles, /StorageMigrator\.quarantineCorruptFile\(/);
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /StorageMigrator\.migrateIfNeeded\(/);
   assert.match(runtime, /RunRecovery\.pendingReconciliation\(runs\)/);
   assert.match(runtime, /runs\.acknowledgeReconciliation\(/);
@@ -285,10 +283,7 @@ test('C3 wiring spans StorageMigrator, RunStore/RunRecovery, native stores/runti
   assert.match(runtime, /STORAGE_DOWNGRADE_BLOCKED/);
   assert.match(runtime, /RUN_ACTIVE/);
 
-  const mod = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const mod = kotlinClass('AgentModule');
   for (const method of ['storageStatus', 'sessions', 'createSession', 'switchSession', 'renameSession', 'deleteSession', 'getMemoryBudget', 'saveMemoryEntry', 'acknowledgeRun']) {
     assert.match(mod, new RegExp(`fun ${method}\\(`), `AgentModule missing ${method}`);
   }

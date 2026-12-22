@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const mobileRoot = path.resolve(import.meta.dirname, '..');
 const repoRoot = path.resolve(mobileRoot, '..');
@@ -258,7 +259,7 @@ test('R27.9.4 Delivery 3: VoiceCallScreen pure pen-icon switcher has zero text, 
   assert.match(nativeView, /AnimatedImageDrawable/);
   assert.match(nativeView, /ImageDecoder\.decodeBitmap/);
   assert.match(nativeView, /resolveAppPrivateFile/);
-  const agentModule = readMobile('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /RureaCallBackgroundViewManager\(\)/);
 
   // Verify callBackgroundStore supports JPG/PNG/WebP/GIF, copies to app-private dir, persists, and resets

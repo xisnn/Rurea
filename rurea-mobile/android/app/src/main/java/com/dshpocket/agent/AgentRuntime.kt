@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.provider.OpenableColumns
 import com.dshpocket.agent.core.CollectedScreen
 import com.dshpocket.agent.core.ActionExecutor
 import com.dshpocket.agent.core.ActionSafetyPolicy
@@ -21,10 +20,7 @@ import com.dshpocket.agent.core.AgentMessage
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppCatalogSearchTool
-import com.dshpocket.agent.core.AppPlaybook
-import com.dshpocket.agent.core.AppPlaybookExplorer
 import com.dshpocket.agent.core.AppPlaybookGetTool
-import com.dshpocket.agent.core.AppPlaybookPatch
 import com.dshpocket.agent.core.AppPlaybookSaveTool
 import com.dshpocket.agent.core.AppPlaybookStore
 import com.dshpocket.agent.core.ApprovalDecision
@@ -109,7 +105,6 @@ import com.dshpocket.agent.background.BackgroundModeStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
@@ -117,17 +112,7 @@ import java.time.ZoneId
 import com.dshpocket.agent.core.ConditionTriggerPolicy
 import com.dshpocket.agent.core.ScheduledOutcome
 import com.dshpocket.agent.core.ScheduledTask
-import com.dshpocket.agent.core.ScheduledTaskJson
-import com.dshpocket.agent.core.ScheduledTaskKind
-import com.dshpocket.agent.core.ScheduledCondition
 import com.dshpocket.agent.core.TaskSchedule
-import com.dshpocket.agent.core.WebUrlPolicy
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -140,7 +125,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /** One conversation owns its progress, approvals, model connections and steering inbox. */
-class AgentRuntime private constructor(private val process: Process, val threadId: String) {
+class AgentRuntime private constructor(internal val process: Process, val threadId: String) {
     companion object {
         @Volatile private var instance: Process? = null
 
@@ -179,10 +164,10 @@ class AgentRuntime private constructor(private val process: Process, val threadI
 
         private const val MAX_QUEUED_TASKS = 8
         private const val DEFAULT_CLOUD_MAX_STEPS = 80
-        private const val MAX_PREPARED_SKILLS = 4
-        private const val PREPARED_SKILL_TTL_MS = 10 * 60 * 1000L
-        private const val GLOBAL_SCOPE = "global"
-        private const val BUDDY_SCOPE = "buddy"
+        internal const val MAX_PREPARED_SKILLS = 4
+        internal const val PREPARED_SKILL_TTL_MS = 10 * 60 * 1000L
+        internal const val GLOBAL_SCOPE = "global"
+        internal const val BUDDY_SCOPE = "buddy"
 
         private val ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy.visionTools + setOf(
             "phone_screen",
@@ -252,7 +237,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         }
     }
 
-    private class Process(context: Context) {
+    internal class Process(context: Context) {
         val app = context.applicationContext
         // Stop-the-world schema check & v1 -> v2 migration BEFORE stores or recovery run.
         val migrationReport: StorageMigrator.MigrationReport =
@@ -319,15 +304,15 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         @Volatile var streamListener: ((StreamUpdate) -> Unit)? = null
     }
 
-    private val app = process.app
+    internal val app = process.app
     private val migrationReport = process.migrationReport
     internal val buddyId = process.thread.buddyOf(threadId)
-    private val files = buddyId?.let { id -> process.buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, process.thread::memoryPolicy) } }
+    internal val files = buddyId?.let { id -> process.buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, process.thread::memoryPolicy) } }
     internal val soul = files?.soul ?: process.soul
     internal val workspace = files?.workspace ?: process.workspace
     private val topics = files?.topics ?: process.topics
     private val sandbox = process.sandbox
-    private val workspaceDocuments = files?.documents ?: process.workspaceDocuments
+    internal val workspaceDocuments = files?.documents ?: process.workspaceDocuments
     internal val attachmentStore = files?.attachments ?: process.attachmentStore
     private val attachmentLifecycle = process.attachmentLifecycle
     private val runs = process.runs
@@ -353,25 +338,25 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         check(thread.hasSession(threadId)) { "SESSION_DELETED" }
         browser
     }
-    private val memory = files?.memory ?: process.memory
-    private val thread = process.thread
-    private val mcpStore = process.mcpStore
-    private val skills = process.skills
-    private val reminders = process.reminders
-    private val schedules = process.schedules
-    private val worker = process.worker
-    private val lock = process.lock
+    internal val memory = files?.memory ?: process.memory
+    internal val thread = process.thread
+    internal val mcpStore = process.mcpStore
+    internal val skills = process.skills
+    internal val reminders = process.reminders
+    internal val schedules = process.schedules
+    internal val worker = process.worker
+    internal val lock = process.lock
     private val scheduler = process.scheduler
     private val workspaceMedia = WorkspaceMedia(app, workspace, ::isRunStopped)
-    private val appPlaybooks get() = process.appPlaybooks
+    internal val appPlaybooks get() = process.appPlaybooks
     private var recovery by process::recovery
     @Volatile private var activeUnattended = false
-    private val steerInbox = com.dshpocket.agent.core.RunSteerInbox(QueuedTask::id, ::signalSteerLocked)
+    internal val steerInbox = com.dshpocket.agent.core.RunSteerInbox(QueuedTask::id, ::signalSteerLocked)
     @Volatile private var brief: DataBriefTask? = null
     private var closingRun = false
     @Volatile private var claimedRevision = 0L
     private fun directionChanged() = steerInbox.revision != claimedRevision
-    private fun sessionModel(
+    internal fun sessionModel(
         config: ModelConfig,
         transport: com.dshpocket.agent.core.HttpTransport = UrlConnectionTransport(),
         ownerRun: String? = null,
@@ -432,9 +417,9 @@ class AgentRuntime private constructor(private val process: Process, val threadI
     private val main = Handler(Looper.getMainLooper())
     private val approvalChanged = lock.newCondition()
     private val controlChanged = lock.newCondition()
-    private var playbookLearning by process::playbookLearning
+    internal var playbookLearning by process::playbookLearning
 
-    private class PlaybookLearning(val id: String, val app: AppCatalog.InstalledApp, val model: ModelClient) {
+    internal class PlaybookLearning(val id: String, val app: AppCatalog.InstalledApp, val model: ModelClient) {
         @Volatile var cancelled = false
         var phase = "connecting"
         var step = 0
@@ -449,12 +434,12 @@ class AgentRuntime private constructor(private val process: Process, val threadI
 
     private var runId: String? = null
     private var currentGoal: String? = null
-    private var active = false
+    internal var active = false
     private var activeAttachmentIds = emptySet<String>()
     private val routedToolIds = mutableSetOf<String>()
     private val activeTools = linkedMapOf<String, String>()
     private var currentStep = 0
-    private var pending: ApprovalRequest? = null
+    internal var pending: ApprovalRequest? = null
     // P6-next candidate 3: node identity captured when the approval is rendered.
     @Volatile private var approvalBoundCall: ToolCall? = null
     @Volatile private var approvalBoundElement = false
@@ -616,7 +601,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         emitStream(update.copy(threadChanged = true))
     }
 
-    private fun isRunStopped(): Boolean {
+    internal fun isRunStopped(): Boolean {
         lock.lock()
         return try {
             stopped || (activeUnattended && AgentSettingsStore(app).paused())
@@ -780,7 +765,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         return verdict
     }
 
-    private data class QueuedTask(
+    internal data class QueuedTask(
         val id: String,
         val goal: String,
         val config: ModelConfig?,
@@ -909,7 +894,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         get(app, id).modelForThread()
         id
     }
-    private fun modelForThread(): Pair<String?, ModelConfig?> = synchronized(attachmentLifecycle) {
+    internal fun modelForThread(): Pair<String?, ModelConfig?> = synchronized(attachmentLifecycle) {
         if (!thread.hasSession(threadId)) return@synchronized null to null
         val preferred = thread.preferredProfileId(threadId)
         val choice = AgentSettingsStore(app).runProfile(preferred, threadId == thread.activeSessionId())
@@ -2745,13 +2730,6 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         require(thread.buddyOf(session) == buddyId) { "对话属于其他伙伴" }
         return attachDataReceipts(session, thread.anchorWindow(session, anchor))
     }
-    fun officePreview(path: String, page: Int): JSONObject {
-        val storage = workspace.storageForRead(path)
-        val file = com.dshpocket.agent.core.OfficeFiles.resolve(storage, path)
-        val result = requireNotNull(storage.officeRenderer).check(storage, file, path.substringAfterLast('.').lowercase(), page)
-        return JSONObject().put("pages", result.pages).put("ink", result.pixels[page - 1])
-            .put("image", "data:image/jpeg;base64," + result.images.first().base64Data)
-    }
     fun toolPacks() = process.packs.list()
     fun setToolPack(id: String, mode: String): JSONArray {
         check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
@@ -3089,7 +3067,6 @@ class AgentRuntime private constructor(private val process: Process, val threadI
             receipt("sent", 1).put("notified", AgentReminderReceiver.postNotification(app, id, thread.titleOf(threadId).orEmpty(), message, buddyThread = threadId))
         }
     }
-    fun getMemory(): JSONArray = memory.visible(thread.projectOf(threadId))
 
     fun reviewMemory(session: String, action: String): JSONObject = lock.withLock {
         check(threadId == session && thread.activeSessionId() == session) { "对话已切换，请刷新" }
@@ -3111,323 +3088,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
     }
     private fun scheduleIdleReview() { main.removeCallbacks(idleReview); main.postDelayed(idleReview, 60_000L) }
 
-    fun getMemoryBudget(): JSONObject {
-        val id = threadId
-        val project = thread.projectOf(id)
-        return memory.promptBudget(project = project).put("sessionId", id).put("project", project)
-    }
-
-    fun bindMemoryProject(id: String, name: String) {
-        check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
-        thread.bindProject(id, name)
-    }
-
-    fun saveMemory(id: String?, key: String, value: String): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return memory.save(id, key, value).also { runCatching { rebuildWelcomeCache() } }
-    }
-
-    fun saveMemoryEntry(
-        id: String?,
-        key: String,
-        value: String,
-        kind: String,
-        pinned: Boolean,
-        enabled: Boolean,
-        scope: String? = null,
-        project: String? = null,
-    ): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return memory.save(id, key, value, kind, pinned, enabled, scope, project).also { runCatching { rebuildWelcomeCache() } }
-    }
-
-    fun deleteMemory(id: String): Boolean {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return memory.delete(id).also { if (it) runCatching { rebuildWelcomeCache() } }
-    }
-
-    fun listMcpCalls(): JSONArray = mcpStore.listCalls()
-
-    fun listMcpNodes(): JSONArray = mcpStore.listJson()
-
-    fun saveMcpNode(
-        id: String?,
-        name: String,
-        url: String,
-        authToken: String?,
-        clearToken: Boolean,
-        headersJson: String?,
-        enabled: Boolean,
-        allowLanHttp: Boolean,
-        allowAutonomousRead: Boolean,
-    ): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return mcpStore.saveNode(
-            id = id,
-            name = name,
-            url = url,
-            authToken = authToken,
-            clearToken = clearToken,
-            headersJson = headersJson,
-            enabled = enabled,
-            allowLanHttp = allowLanHttp,
-            allowAutonomousRead = allowAutonomousRead,
-        ).also { refreshPrivateIndexes() }
-    }
-
-    fun setMcpNodeEnabled(id: String, enabled: Boolean): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return mcpStore.setEnabled(id, enabled)
-    }
-
-    fun deleteMcpNode(id: String): Boolean {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return mcpStore.deleteNode(id)
-    }
-
-    fun testMcpNode(id: String): JSONObject {
-        val config = mcpStore.resolveNodeConfig(id)
-            ?: throw IllegalArgumentException("MCP_NODE_NOT_FOUND")
-        val discovery = StreamableHttpMcpClient(config).discover()
-        val updatedNode = mcpStore.recordDiscovery(
-            expected = config,
-            result = discovery,
-            persist = !isStorageDowngradeBlocked(),
-        )
-        return JSONObject()
-            .put("ok", discovery.ok)
-            .put("node", updatedNode)
-            .put(
-                "discovery",
-                JSONObject()
-                    .put("ok", discovery.ok)
-                    .put("serverName", discovery.serverName ?: JSONObject.NULL)
-                    .put("serverVersion", discovery.serverVersion ?: JSONObject.NULL)
-                    .put("protocolVersion", discovery.protocolVersion ?: JSONObject.NULL)
-                    .put("latencyMs", discovery.latencyMs)
-                    .put("toolCount", discovery.tools.size)
-                    .put("errorCode", discovery.errorCode ?: JSONObject.NULL)
-                    .put("message", discovery.message ?: JSONObject.NULL),
-            )
-    }
-
-    fun listWorkspaceFiles(relativePath: String? = null): JSONArray {
-        val cleanRel = relativePath?.trim()?.takeIf { it.isNotEmpty() } ?: "."
-        val root = workspace.storageForRead(cleanRel).root
-        val entries = workspace.list(cleanRel).filter { entry ->
-            val name = entry.fileName.toString()
-            !name.startsWith(".agent-") && !name.endsWith(".tmp")
-        }.sortedWith(
-            compareByDescending<java.nio.file.Path> { Files.isDirectory(it) }
-                .thenBy { it.fileName.toString().lowercase() },
-        )
-        return JSONArray().apply {
-            for (entry in entries) {
-                val isDir = Files.isDirectory(entry)
-                val rel = (if (entry.startsWith(root)) root.relativize(entry) else entry.fileName).toString().replace('\\', '/')
-                val size = if (isDir) 0L else runCatching { Files.size(entry) }.getOrDefault(0L)
-                val updatedAt = runCatching { Files.getLastModifiedTime(entry).toMillis() }.getOrDefault(0L)
-                put(
-                    JSONObject()
-                        .put("name", entry.fileName.toString())
-                        .put("path", rel)
-                        .put("isDirectory", isDir)
-                        .put("size", size)
-                        .put("updatedAt", updatedAt),
-                )
-            }
-        }
-    }
-
-    fun readWorkspaceFile(relativePath: String): JSONObject {
-        val storage = workspace.storageForRead(relativePath)
-        val target = storage.resolve(relativePath)
-        require(Files.isRegularFile(target)) { "file not found: $relativePath" }
-        val size = Files.size(target)
-        require(size <= 256 * 1024) { "file exceeds 256 KB preview limit" }
-        val rel = storage.root.relativize(target).toString().replace('\\', '/')
-        val updatedAt = runCatching { Files.getLastModifiedTime(target).toMillis() }.getOrDefault(0L)
-        return JSONObject()
-            .put("path", rel)
-            .put("content", String(Files.readAllBytes(target), StandardCharsets.UTF_8))
-            .put("size", size)
-            .put("updatedAt", updatedAt)
-    }
-
-    fun writeWorkspaceFile(relativePath: String, content: String): JSONObject = synchronized(workspace) {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        val target = workspace.resolve(relativePath)
-        val bytes = content.toByteArray(StandardCharsets.UTF_8)
-        require(bytes.size <= 256 * 1024) { "file content exceeds 256 KB limit" }
-        StorageMigrator.atomicWriteBytes(
-            target = target,
-            bytes = bytes,
-            tempPrefix = ".agent-ws-",
-        )
-        val rel = workspace.root.relativize(target).toString().replace('\\', '/')
-        val updatedAt = runCatching { Files.getLastModifiedTime(target).toMillis() }.getOrDefault(System.currentTimeMillis())
-        outputs.record(rel)
-        JSONObject()
-            .put("path", rel)
-            .put("size", bytes.size.toLong())
-            .put("updatedAt", updatedAt)
-    }
-
-    fun deleteWorkspaceFile(relativePath: String): Boolean = synchronized(workspace) {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        val target = workspace.storageForRead(relativePath).resolve(relativePath)
-        if (!Files.isRegularFile(target)) return@synchronized false
-        Files.deleteIfExists(target)
-    }
-
-    fun listSkills(): JSONArray = skills.list()
-
-    fun visibleSkillPackageDirectories(sessionId: String?): List<File> {
-        val owner = if (sessionId == null) {
-            null
-        } else {
-            require(thread.hasSession(sessionId)) { "SESSION_DELETED" }
-            thread.buddyOf(sessionId)
-        }
-        return skills.visiblePackageDirectories(owner)
-    }
-
-    fun visibleSkillPackageMounts(sessionId: String?): List<com.dshpocket.agent.core.SandboxSkillMount> {
-        val owner = if (sessionId == null) {
-            null
-        } else {
-            require(thread.hasSession(sessionId)) { "SESSION_DELETED" }
-            thread.buddyOf(sessionId)
-        }
-        return skills.visiblePackageMounts(owner)
-    }
-
-    fun listSkillsForBuddy(buddyId: String?): JSONArray {
-        val owner = validateSkillScope(if (buddyId.isNullOrBlank()) GLOBAL_SCOPE else BUDDY_SCOPE, buddyId)
-        return skills.listForBuddy(owner)
-    }
-
-    fun previewSkill(id: String): JSONObject = skills.preview(id)
-
-    fun previewSkillFile(fileUri: String): JSONObject {
-        val uri = Uri.parse(fileUri)
-        require(uri.scheme == "content") { "choose a skill file from the system picker" }
-        val displayName = runCatching {
-            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty()
-        val importer = com.dshpocket.agent.core.SkillPackageImporter()
-        val result = app.contentResolver.openInputStream(uri)?.use { input ->
-            when {
-                displayName.endsWith(".zip", ignoreCase = true) -> importer.previewZip(input)
-                displayName.endsWith(".md", ignoreCase = true) -> importer.previewMarkdown(input, displayName)
-                else -> throw IllegalArgumentException("choose a SKILL.md file or a ZIP package")
-            }
-        } ?: throw IllegalArgumentException("could not open selected skill file")
-        val source = if (displayName.endsWith(".zip", ignoreCase = true)) "zip" else "local"
-        return prepareSkillImport(result.copy(source = source))
-    }
-
-    fun previewSkillUrl(
-        url: String,
-        importer: com.dshpocket.agent.core.SkillPackageImporter = com.dshpocket.agent.core.SkillPackageImporter(),
-    ): JSONObject = prepareSkillImport(importer.previewUrl(url).copy(source = "github"))
-
-    fun installPreparedSkill(token: String, scope: String, buddyId: String?): JSONObject {
-        val cleanToken = token.trim()
-        require(cleanToken.isNotEmpty()) { "skill preview expired" }
-        val owner = validateSkillScope(scope, buddyId)
-        synchronized(process.preparedSkillImports) {
-            val prepared = process.preparedSkillImports[cleanToken] ?: throw IllegalArgumentException("skill preview expired")
-            if (System.currentTimeMillis() - prepared.second > PREPARED_SKILL_TTL_MS) {
-                process.preparedSkillImports.remove(cleanToken)
-                throw IllegalArgumentException("skill preview expired")
-            }
-            val result = prepared.first
-            val installed = skills.installStandardPackage(
-                markdown = result.skillMarkdown,
-                files = result.files,
-                source = result.source,
-                scope = if (owner == null) GLOBAL_SCOPE else BUDDY_SCOPE,
-                buddyId = owner,
-            )
-            process.preparedSkillImports.remove(cleanToken)
-            return installed
-        }
-    }
-
-    fun importSkillMarkdown(markdown: String, scope: String, buddyId: String?): JSONObject {
-        val owner = validateSkillScope(scope, buddyId)
-        return skills.installStandardPackage(
-            markdown = markdown,
-            files = mapOf("SKILL.md" to markdown.toByteArray(Charsets.UTF_8)),
-            source = "local",
-            scope = if (owner == null) GLOBAL_SCOPE else BUDDY_SCOPE,
-            buddyId = owner,
-        )
-    }
-
-    fun setSkillScope(id: String, scope: String, buddyId: String?): JSONObject {
-        val owner = validateSkillScope(scope, buddyId)
-        return skills.setScope(id, if (owner == null) GLOBAL_SCOPE else BUDDY_SCOPE, owner)
-    }
-
-    fun setSkillEnabled(id: String, enabled: Boolean): JSONObject = skills.setEnabled(id, enabled)
-
-    private fun validateSkillScope(scope: String, buddyId: String?): String? {
-        require(scope == GLOBAL_SCOPE || scope == BUDDY_SCOPE) { "invalid skill scope" }
-        if (scope == GLOBAL_SCOPE) return null
-        val owner = buddyId?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw IllegalArgumentException("a buddy must be selected")
-        require(thread.hasSession(owner) && thread.buddyOf(owner) == owner) { "unknown buddy" }
-        return owner
-    }
-
-    private fun prepareSkillImport(
-        input: com.dshpocket.agent.core.SkillPackageImportResult,
-    ): JSONObject {
-        val manifest = com.dshpocket.agent.core.SkillManifestParser.parse(input.skillMarkdown)
-        val slug = com.dshpocket.agent.core.SkillNamePolicy.normalize(input.slug)
-        require(input.name == manifest.name && input.description == manifest.description && slug == manifest.name) {
-            "skill preview metadata does not match SKILL.md"
-        }
-        require(input.files.size in 1..128) { "skill package entry limit exceeded" }
-        var totalBytes = 0L
-        val checkedFiles = linkedMapOf<String, ByteArray>()
-        for ((rawPath, content) in input.files) {
-            val path = com.dshpocket.agent.core.SkillPathPolicy.normalizeRelativePath(rawPath)
-            require(content.size <= 512 * 1024) { "skill package file is too large" }
-            totalBytes += content.size
-            require(totalBytes <= 4L * 1024 * 1024) { "skill package is too large" }
-            require(checkedFiles.put(path, content.copyOf()) == null) { "duplicate skill package path" }
-        }
-        val markdownBytes = input.skillMarkdown.toByteArray(Charsets.UTF_8)
-        require(checkedFiles["SKILL.md"]?.contentEquals(markdownBytes) == true) { "skill package document mismatch" }
-        val now = System.currentTimeMillis()
-        return synchronized(process.preparedSkillImports) {
-            process.preparedSkillImports.entries.filter { now - it.value.second > PREPARED_SKILL_TTL_MS }
-                .forEach { process.preparedSkillImports.remove(it.key, it.value) }
-            if (process.preparedSkillImports.size >= MAX_PREPARED_SKILLS) {
-                process.preparedSkillImports.entries.minByOrNull { it.value.second }?.let {
-                    process.preparedSkillImports.remove(it.key, it.value)
-                }
-            }
-            val token = UUID.randomUUID().toString()
-            val safeResult = input.copy(files = checkedFiles)
-            process.preparedSkillImports[token] = safeResult to now
-            JSONObject()
-                .put("token", token)
-                .put("slug", slug)
-                .put("name", manifest.name)
-                .put("description", manifest.description)
-                .put("files", JSONArray(checkedFiles.keys.sorted()))
-                .put("markdown", input.skillMarkdown)
-                .put("source", input.source?.let { if (it == "github") "github" else if (it == "zip") "zip" else "local" })
-        }
-    }
-
-    private var demonstrationActive by process::demonstrationActive
+    internal var demonstrationActive by process::demonstrationActive
 
     internal fun reserveDemonstration() = lock.withLock {
         check(!isStorageDowngradeBlocked()) { "本机技能库需要升级后才能使用" }
@@ -3440,290 +3101,6 @@ class AgentRuntime private constructor(private val process: Process, val threadI
     internal fun releaseDemonstration() {
         lock.withLock { demonstrationActive = false }
         schedules.dispatch()
-    }
-
-    internal fun saveDemonstratedSkill(draft: com.dshpocket.agent.core.DemonstrationDraft): JSONObject {
-        val reviewId = draft.reviewId ?: UUID.randomUUID().toString()
-        check(!isStorageDowngradeBlocked()) { "本机技能库需要升级后才能保存" }
-        val settings = AgentSettingsStore(app)
-        require(draft.steps.all { it.packageName !in settings.blockedPackages() }) { "应用访问权限已变更，请删去对应步骤" }
-        val slug = "teach-" + reviewId.take(12)
-        val rules = mutableMapOf<AppCatalog.InstalledApp, MutableList<com.dshpocket.agent.core.PlaybookRule>>()
-        val installed = installedApps().associateBy { it.packageName }
-        val prompt = buildString {
-            appendLine("示范目标：${draft.goal}")
-            appendLine("以下是待试用的语义参考。先核对当前界面及条件，找不到对应控件就停止并询问。")
-            draft.steps.forEachIndexed { index, step ->
-                val name = draft.goal.take(32) + "·" + reviewId.take(5) + "·" + (index + 1)
-                if (step.tool == null) appendLine("${index + 1}. [${step.packageName}] ${step.text}") else {
-                    val rule = com.dshpocket.agent.core.PlaybookRule.parse(mapOf("name" to name, "startCondition" to step.startCondition,
-                        "target" to step.target, "resourceId" to step.resourceId, "postCheck" to step.postCheck,
-                        "postPackage" to step.postPackage, "stopCondition" to step.stopCondition))
-                    val app = requireNotNull(installed[step.packageName]) { "示范应用已卸载" }
-                    rules.getOrPut(app) { mutableListOf() }.add(rule)
-                    appendLine("[" + step.packageName + "] " + step.text + " · phone_do_steps rule=" + name + " tool=" + step.tool)
-                }
-            }
-            if (rules.isNotEmpty()) appendLine("用本次条目构造 route.item，输入参数使用 route.value={{value}}。按手册逐步核验。")
-        }
-        require(prompt.length <= 2000) { "技能内容过长，请缩短或删去部分步骤" }
-        appPlaybooks.addDemonstratedSteps(rules)
-        val existing = skills.list()
-        for (i in 0 until existing.length()) if (existing.getJSONObject(i).optString("slug") == slug) return existing.getJSONObject(i)
-        return skills.save(null, slug, draft.goal.take(60),
-            "用户确认的本机示范 · 待试用", prompt, "phone", source = draft.source)
-    }
-
-    fun saveSkill(
-        id: String?,
-        slug: String,
-        title: String,
-        description: String,
-        prompt: String,
-        category: String,
-        toolHints: List<String>,
-        enabled: Boolean,
-    ): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return skills.save(id, slug, title, description, prompt, category, toolHints, enabled)
-    }
-
-    fun deleteSkill(id: String): Boolean {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return skills.delete(id)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun installedApps(): List<AppCatalog.InstalledApp> {
-        val apps = PhoneBridge.launchableApps(app, limit = Int.MAX_VALUE)
-        if (apps.isEmpty()) return emptyList()
-        val versions = runCatching {
-            app.packageManager.getInstalledPackages(0).associate { it.packageName to it.versionName }
-        }.getOrDefault(emptyMap())
-        return apps.map { AppCatalog.InstalledApp(it.packageName, it.label, versions[it.packageName]) }
-    }
-
-    fun listAppCatalog(query: String?): List<AppCatalog.Match> =
-        appPlaybooks.searchCatalog(query, installedApps(), limit = Int.MAX_VALUE)
-
-    fun listAppPlaybooks(): List<AppPlaybook> = appPlaybooks.list(installedApps())
-
-    fun appPlaybookLearningStatus(): Map<String, Any?>? = lock.withLock { playbookLearning?.fields() }
-
-    fun startAppPlaybookLearning(packageName: String): Map<String, Any?> {
-        check(process.packs.selection(threadId).mode("phone") != "off") { "PACK_OFF: phone" }
-        check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
-        require(packageName !in AgentSettingsStore(app).blockedPackages()) { "APP_BLOCKED" }
-        require(!AppCatalog.isPaymentRestricted(packageName)) { "PAYMENT_HARD_DENIED" }
-        val target = installedApps().firstOrNull { it.packageName == packageName }
-            ?: throw IllegalArgumentException("APP_NOT_INSTALLED")
-        check(packageName != app.packageName && !PhoneBridge.isSensitivePackage(packageName)) { "EXPLORE_WRITE_DENIED" }
-        val existing = appPlaybooks.getInstalled(target)
-        check(existing?.pinned != true) { "PLAYBOOK_PINNED" }
-        check(existing?.source != AppPlaybook.Source.USER) { "PLAYBOOK_USER_OWNED" }
-        val config = modelForThread().second ?: throw IllegalStateException("MODEL_NOT_CONFIGURED")
-        check(PhoneBridge.isConnected()) { "BACKGROUND_NOT_READY" }
-        val model = sessionModel(config.copy(maxOutputTokens = 768, thinkingEffort = ThinkingEffort.OFF))
-        return lock.withLock {
-            check(!anyActive() && !demonstrationActive && steerInbox.size() == 0 && playbookLearning?.active != true) { "PLAYBOOK_LEARNING_BUSY" }
-            val learning = PlaybookLearning(UUID.randomUUID().toString(), target, model)
-            playbookLearning = learning
-            worker.execute { executePlaybookLearning(learning) }
-            learning.fields()
-        }
-    }
-
-    fun stopAppPlaybookLearning(id: String): Map<String, Any?>? = lock.withLock {
-        val learning = playbookLearning ?: return@withLock null
-        if (learning.id == id && learning.active) {
-            learning.cancelled = true
-            AndroidQuickPass.bindTask(null)
-            learning.phase = "stopping"
-            learning.model.cancelInFlight()
-        }
-        learning.fields()
-    }
-
-    private fun executePlaybookLearning(learning: PlaybookLearning) {
-        val packageName = learning.app.packageName
-        val output = runCatching {
-            if (learning.cancelled) return@runCatching "CANCELLED"
-            val controller = BackgroundDisplayController.get(app)
-            val status = controller.startAndWait(8_000, requestPermission = false)
-            val displayId = status.optInt("displayId", -1)
-            if (!status.optBoolean("connected") || !status.optBoolean("permissionGranted") ||
-                !controller.hasLearningDisplay(displayId)
-            ) return@runCatching "BACKGROUND_NOT_READY"
-            lock.withLock {
-                if (learning.cancelled) return@runCatching "CANCELLED"
-                AndroidQuickPass.bindTask(displayId, packageName)
-            }
-            OutpostAccessibilityService.instance?.cancelRequested = false
-            val phone = PlaybookLearningPhone(AgentSettingsStore(app), controller, displayId, packageName) { learning.cancelled }
-            val phoneTools = PhoneTools(app, ::installedApps, appPlaybooks, workspaceDocuments, handoff = { false }).all()
-            val tools = phoneTools.filter { it.spec.name in ActionSafetyPolicy.EXPLORE_READ_ONLY_TOOLS } + listOf(
-                AppPlaybookGetTool(appPlaybooks, ::installedApps),
-                AppPlaybookSaveTool(appPlaybooks, ::installedApps, requireStructure = true),
-            )
-            AppPlaybookExplorer(
-                model = learning.model, tools = tools, context = phone::context, page = phone::page,
-                cancelled = { learning.cancelled || process.packs.selection(threadId).mode("phone") == "off" },
-                progress = { step, saving -> lock.withLock {
-                    if (!learning.cancelled) {
-                        learning.step = step
-                        learning.phase = if (saving) "saving" else "exploring"
-                    }
-                } },
-                trace = { step, tool, toolStatus, code ->
-                    android.util.Log.i("RureaPlaybookLearning", "step=$step tool=$tool status=$toolStatus code=$code")
-                },
-                execute = { tool, call ->
-                    if (process.packs.selection(threadId).mode("phone") == "off") ToolOutput(ToolStatus.DENIED, "PACK_OFF: phone") else
-                    // Commit and Stop serialize so the reported terminal state matches disk.
-                    if (call.name == "app_playbook_save") lock.withLock {
-                        val result = phone.execute(tool, call)
-                        if (result.status == ToolStatus.OK) learning.phase = "completed"
-                        result
-                    } else phone.execute(tool, call)
-                },
-            ).run(packageName)
-        }.getOrElse { failure ->
-            failure.message?.takeIf { it == "BACKGROUND_DISPLAY_LOST" || it == "CANCELLED" } ?: "EXPLORE_FAILED"
-        }
-        lock.withLock {
-            AndroidQuickPass.bindTask(null)
-            learning.phase = when {
-                output == "SAVED" -> "completed"
-                learning.cancelled || output == "CANCELLED" -> "stopped"
-                else -> "failed"
-            }
-            learning.error = output.takeIf { learning.phase == "failed" }
-        }
-        schedules.dispatch()
-    }
-
-    fun saveAppPlaybook(packageName: String, patch: AppPlaybookPatch): AppPlaybook {
-        val cleanPackage = packageName.trim()
-        val store = appPlaybooks
-        val identity = installedApps().firstOrNull { it.packageName == cleanPackage }
-            ?: store.get(cleanPackage)?.let { AppCatalog.InstalledApp(it.packageName, it.appName, it.appVersion) }
-            ?: throw IllegalArgumentException("APP_NOT_INSTALLED")
-        return store.save(identity, patch, AppPlaybook.Source.USER)
-    }
-
-    fun deleteAppPlaybook(packageName: String): Boolean = appPlaybooks.delete(packageName)
-
-    fun setAppPlaybookPinned(packageName: String, pinned: Boolean): AppPlaybook =
-        appPlaybooks.setPinned(packageName, pinned, installedApps().firstOrNull { it.packageName == packageName })
-
-    fun listReminders(): JSONArray = reminders.list()
-
-    private fun readScheduledObservation(condition: ScheduledCondition): String {
-        condition.workspacePath?.let { return readWorkspaceFile(it).getString("content") }
-        check(AgentSettingsStore(app).webSearchConfig().mode == WebSearchMode.AUTO) {
-            ActionSafetyPolicy.UNATTENDED_APPROVAL_UNAVAILABLE
-        }
-        val (_, response) = WebUrlPolicy.executeSafeGetWithRedirects(UrlConnectionTransport(cancelled = ::isRunStopped),
-            requireNotNull(condition.publicUrl), maxBytes = 64 * 1024)
-        check(response.status in 200..299) { "HTTP ${response.status}" }
-        val field = condition.jsonField ?: return response.body
-        val value = field.split('.').fold(Json.parseToJsonElement(response.body)) { current, key ->
-            requireNotNull(when (current) {
-                is JsonObject -> current[key]
-                is JsonArray -> key.toIntOrNull()?.let(current::getOrNull)
-                else -> null
-            }) { "JSON field not found" }
-        }
-        return requireNotNull((value as? JsonPrimitive)?.contentOrNull) { "JSON field must contain one scalar" }
-    }
-
-    internal fun manageScheduledTasks(op: String, args: JSONObject, ownerThreadId: String? = null): JSONObject {
-        check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
-        schedules.initialize()
-        val store = schedules.store
-        val now = System.currentTimeMillis()
-        fun authorized(task: ScheduledTask) = ownerThreadId == null || ownerThreadId == task.threadId
-        fun wire(task: ScheduledTask) = JSONObject(ScheduledTaskJson.encode(task).toString())
-        if (ownerThreadId == null && op == "quietHours") return schedules.quietSettings()
-        if (ownerThreadId == null && op == "saveQuietHours") return schedules.quietSettings(args)
-        if (op == "list") return JSONObject().put("tasks", JSONArray(store.list().filter(::authorized).map(::wire)))
-        val task = synchronized(store) {
-            val existing = if (op == "create") null else {
-                requireNotNull(store.get(args.getString("id"))?.takeIf(::authorized)) { "scheduled plan not found" }
-            }
-            when (op) {
-                "create", "edit" -> {
-                    val schedule = args.optJSONObject("schedule")?.let { rule ->
-                        if (rule.optString("type") == "once" && rule.has("delaySeconds")) {
-                            val delay = rule.getLong("delaySeconds")
-                            require(!rule.has("at") && delay in 5L..604800L) { "choose one future time or a 5–604800 second delay" }
-                            rule.put("at", now + delay * 1_000L)
-                        }
-                        ScheduledTaskJson.decodeSchedule(Json.parseToJsonElement(rule.toString()).jsonObject, now, ZoneId.systemDefault())
-                    } ?: requireNotNull(existing?.schedule) { "schedule is required" }
-                    if (schedule is TaskSchedule.Once) {
-                        require(schedule.at < now + 5L * 366 * 86_400_000) { "choose a date within five years" }
-                    }
-                    val condition = if (!args.has("condition")) existing?.condition else args.optJSONObject("condition")?.let { rule ->
-                        ScheduledTaskJson.decodeCondition(Json.parseToJsonElement(rule.toString()).jsonObject)
-                            .also { it.workspacePath?.let(workspace::resolve) }
-                    }
-                    val title = args.optString("title", existing?.title.orEmpty()).trim()
-                    val goal = args.optString("goal", existing?.goal.orEmpty()).trim()
-                    if (existing != null) {
-                        store.edit(existing.id, title, goal, schedule, condition, now)
-                    } else {
-                        val kind = ScheduledTaskKind.valueOf(args.optString("kind", "task").uppercase())
-                        val origin = ownerThreadId ?: thread.activeSessionId()
-                        store.create(ScheduledTask(UUID.randomUUID().toString(), title, goal, origin, schedule, now, kind,
-                            condition = condition), now)
-                    }
-                }
-                "pause", "resume" -> store.setEnabled(requireNotNull(existing).id, op == "resume", now)
-                "runNow" -> store.runNow(requireNotNull(existing).id, now)
-                "delete" -> {
-                    requireNotNull(existing)
-                    require(existing.pending?.startedAt == null) { "wait for this run to finish before deleting" }
-                    check(store.delete(existing.id)) { "scheduled plan not found" }
-                    existing
-                }
-                else -> throw IllegalArgumentException("invalid schedule operation")
-            }
-        }
-        if (op == "runNow") schedules.startWakeJob() else schedules.rearm()
-        return JSONObject().put("task", wire(task))
-    }
-
-    fun scheduleReminder(title: String, body: String, delaySeconds: Long): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return reminders.schedule(title, body, delaySeconds)
-    }
-
-    fun scheduleSkillRoutine(
-        skillSlug: String,
-        title: String,
-        prompt: String,
-        delaySeconds: Long?,
-        repeatDaily: Boolean,
-        dailyHour: Int?,
-        dailyMinute: Int?,
-    ): JSONObject {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return reminders.scheduleSkillRoutine(
-            skillSlug = skillSlug,
-            title = title,
-            prompt = prompt,
-            delaySeconds = delaySeconds,
-            repeatDaily = repeatDaily,
-            dailyHour = dailyHour,
-            dailyMinute = dailyMinute,
-            threadId = thread.activeSessionId(),
-        )
-    }
-
-    fun cancelReminder(id: String): Boolean {
-        if (isStorageDowngradeBlocked()) throw IllegalStateException("STORAGE_DOWNGRADE_BLOCKED")
-        return reminders.cancel(id)
     }
 
     fun runLocalToolDirect(toolName: String, argsJson: String?): JSONObject {
@@ -4517,7 +3894,7 @@ class AgentRuntime private constructor(private val process: Process, val threadI
         }
     }
 
-    private fun error(code: String): JSONObject =
+    internal fun error(code: String): JSONObject =
         JSONObject().put("supported", true).put("ok", false).put("code", code)
 }
 

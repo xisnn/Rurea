@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentHarness } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -153,7 +154,7 @@ test('AgentSandboxScreen renders installed state, logs, and requires destructive
 
 test('R25.6 registers native package, shared AndroidLinuxSandbox, model tools, pause & output library linkage', () => {
   const app = read('android/app/src/main/java/com/dshpocket/MainApplication.kt');
-  const runtime = read('android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   const host = read('android/app/src/main/java/com/dshpocket/agent/AndroidLinuxSandbox.kt');
   const module = read('android/app/src/main/java/com/dshpocket/agent/LinuxSandboxModule.kt');
   const core = read('android/agent-core/src/main/kotlin/com/dshpocket/agent/core/LinuxSandbox.kt');

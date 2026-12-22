@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentR5 = loadSource('core/agentR5.ts');
@@ -275,14 +276,14 @@ test('Phase R5 cross-layer wiring and isolation invariants hold across Kotlin an
   assert.match(threadStore, /preferredProfileId/);
   assert.match(threadStore, /fun applyCompactionSummary\(/);
 
-  const runtime = readRel('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt');
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /fun compactActiveSession\(/);
   assert.match(runtime, /fun resumeRun\(/);
   assert.match(runtime, /fun setSessionProfile\(/);
   assert.match(runtime, /onContextCompacted/);
   assert.match(runtime, /onModelRetry/);
 
-  const agentModule = readRel('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /fun resumeRun\(/);
   assert.match(agentModule, /fun compactSession\(/);
   assert.match(agentModule, /fun setSessionProfile\(/);

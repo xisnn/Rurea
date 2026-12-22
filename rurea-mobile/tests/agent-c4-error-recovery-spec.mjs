@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const recovery = loadSource('core/agentRecovery.ts');
 const {
@@ -397,10 +398,7 @@ test('AgentRecoveryCard renders plan copy, collapsible technical details, and ke
 });
 
 test('C4 wiring spans AgentRuntime, AgentService, agent.ts, and all three Agent UI screens', () => {
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /\.put\("goal", currentGoal \?: run\?\.goal \?: JSONObject\.NULL\)/);
   assert.match(runtime, /"screen-off" ->/);
 

@@ -19,6 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -292,10 +293,7 @@ test('CDS tokens, native probe endpoint guard, theme hydration, and Rurea shell 
   assert.match(settingsStore, /fun resolveProbeConfig\(/);
   assert.match(settingsStore, /savedEndpoint == null \|\| savedEndpoint != probeEndpoint/);
 
-  const agentModule = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /fun testModelConnection\(/);
   assert.match(agentModule, /ModelCapabilityProbe\.run\(CloudModelClient\(config,/);
 

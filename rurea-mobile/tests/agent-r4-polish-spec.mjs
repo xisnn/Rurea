@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentR4 = loadSource('core/agentR4.ts');
@@ -411,10 +412,7 @@ test('Phase R4 cross-layer wiring and isolation invariants hold across Kotlin an
   assert.match(manifest, /android\.permission\.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
   assert.match(manifest, /android:stopWithTask="false"/);
 
-  const agentModule = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const agentModule = kotlinClass('AgentModule');
   assert.match(agentModule, /fun listModelProfiles\(/);
   assert.match(agentModule, /fun scheduleSkillRoutine\(/);
   assert.match(agentModule, /fun consumePendingSkillLaunch\(/);
@@ -423,10 +421,7 @@ test('Phase R4 cross-layer wiring and isolation invariants hold across Kotlin an
   assert.match(agentModule, /ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
   assert.match(agentModule, /CAPABILITIES_EVENT_NAME\s*=\s*"agentCapabilitiesChanged"/);
 
-  const agentRuntime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const agentRuntime = kotlinClass('AgentRuntime');
   assert.match(agentRuntime, /phoneCapabilityPromptBlock/);
   assert.match(agentRuntime, /Accessibility screen-control service IS CONNECTED right now/);
 

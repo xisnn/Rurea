@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const agentSkills = loadSource('core/agentSkills.ts');
 const agentUi = loadSource('core/agentUi.ts');
@@ -316,19 +317,13 @@ test('Phase R3 cross-layer Kotlin, AndroidManifest, RN bridge, and useApp isolat
     assert.ok(safetyPolicy.includes(branch), `ActionSafetyPolicy missing branch ${branch}`);
   }
 
-  const runtime = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentRuntime.kt', import.meta.url),
-    'utf8',
-  );
+  const runtime = kotlinClass('AgentRuntime');
   assert.match(runtime, /localUtilityTools\.all\(\)/);
   assert.match(runtime, /fun runLocalToolDirect\(/);
   assert.match(runtime, /fun listSkills\(/);
   assert.match(runtime, /fun scheduleReminder\(/);
 
-  const moduleKt = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/AgentModule.kt', import.meta.url),
-    'utf8',
-  );
+  const moduleKt = kotlinClass('AgentModule');
   for (const fn of [
     'fun listWorkspaceFiles(',
     'fun saveSkill(',

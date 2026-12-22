@@ -6,6 +6,7 @@ import test from 'node:test';
 import * as agentPip from '../src/core/agentPip.ts';
 import * as pipPhysics from '../src/core/pipPhysics.ts';
 import { componentHarness } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -70,7 +71,7 @@ test('2. RureaLiveAvatar resets loop drivers to 0 before restarting, handles App
 
 // 3. 「手机与副屏」：修复默认数字助理「打开系统设置」跳转 + 删除已废弃「弧形快捷盘」
 test('3a. openAssistantSettings drops silent-fail createRequestRoleIntent and resolves prioritized Settings intents', () => {
-  const moduleKt = read('android/app/src/main/java/com/dshpocket/agent/AgentModule.kt');
+  const moduleKt = kotlinClass('AgentModule');
   const fnStart = moduleKt.indexOf('fun openAssistantSettings(');
   const fnEnd = moduleKt.indexOf('private val personaDocuments', fnStart);
   const fnBody = moduleKt.slice(fnStart, fnEnd);
