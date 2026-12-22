@@ -28,8 +28,6 @@ import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.dshpocket.agent.core.ArcAction
-import com.dshpocket.agent.core.ArcQuickConfig
 import com.dshpocket.agent.core.CapsuleDragMotion
 import com.dshpocket.agent.core.CapsuleDragPhysics
 import com.dshpocket.agent.core.CapsuleEdge
@@ -137,10 +135,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private var frameTop = 0f
     private var lastDragLandingAtMs = 0L
     private var deferredWindowChange = false
-    private var arc: ArcQuickDial? = null
-    private var arcTouch = false
-    private var arcSource: String? = null
-    private var arcConfig: ArcQuickConfig? = null
     private var usingVoice = false
     private var pendingCaptures = 0
     private var closed = false
@@ -309,11 +303,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             return
         }
         if (replyOverlay.isShowing || quickCardOverlay.isShowing) return
-        val config = settings.arcQuickConfig()
-        if (arcTouch || arc != null) {
-            if (arcSource == state.foregroundPackage && arcConfig == config && config.enabled) return
-            dismissArc()
-        }
         if (usingVoice || gesture.phase != CapsuleGesture.Phase.IDLE || dragging || snappingToEdge || SystemClock.uptimeMillis() < launchUntil) return
         val runtime = AgentRuntime.get(service).overlaySnapshot()
         val running = runtime.optBoolean("active")
@@ -354,7 +343,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             drawFrame()
             return
         }
-        syncPanelWindow(side, pillTop, config.enabled, signal, running, learning, approval, takeover, step)
+        syncPanelWindow(side, pillTop, signal, running, learning, approval, takeover, step)
         drawFrame()
     }
 
@@ -516,7 +505,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             signal = signal,
             expanded = expanded,
             interacting = isInteracting(),
-            arcOpen = arc != null || arcTouch,
         )
         if (stayAwake) {
             main.removeCallbacks(idleFadeCheck)
@@ -536,7 +524,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             signal = signal,
             expanded = expanded,
             interacting = isInteracting(),
-            arcOpen = arc != null || arcTouch,
             lastActivityMs = lastActivityAtMs,
             nowMs = now,
         )
@@ -1046,7 +1033,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                 signal = currentSignal,
                 expanded = expanded,
                 interacting = isInteracting(),
-                arcOpen = arc != null || arcTouch,
             )
         ) return
         val delay = CapsuleIdleFadePolicy.remainingDelayMs(lastActivityAtMs, SystemClock.uptimeMillis())
@@ -1107,7 +1093,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private fun syncPanelWindow(
         side: Int,
         pillTop: Int,
-        arcEnabled: Boolean,
         signal: CapsuleSignal,
         running: Boolean,
         learning: Boolean,
@@ -1116,7 +1101,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         step: Int,
     ) {
         val nextPanel = listOf(
-            dock, pillTop, arcEnabled, signal, step, approval, takeover, learning,
+            dock, pillTop, signal, step, approval, takeover, learning,
             tray.items, ui.paper, ui.accent, ui.amber, ui.line, screenWidth, screenHeight,
         )
         val existingHost = panelWindow
@@ -1228,51 +1213,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             })
             start()
         }
-    }
-
-    private fun dismissArc() {
-        arc?.let { view ->
-            view.animate().cancel()
-            runCatching { ui.windows.removeViewImmediate(view) }
-        }
-        arc = null
-        arcTouch = false
-        arcSource = null
-        arcConfig = null
-    }
-
-    private fun finishArc(action: ArcAction?) {
-        val source = arcSource
-        val config = arcConfig
-        dismissArc()
-        if (closed || dispatching || action == null || config != settings.arcQuickConfig() ||
-            source != service.mainApplicationPackage() || !FloatingCapsulePolicy.visible(state())) return
-        when (action) {
-            ArcAction.CAPTURE -> captureScreen()
-            ArcAction.VOICE -> open("arc_voice")
-            ArcAction.MINI_APPS -> open("mini_apps")
-            ArcAction.TASK -> open("attention")
-        }
-    }
-
-    private fun showArc(handle: View, pinned: Boolean) {
-        val config = settings.arcQuickConfig()
-        if (closed || dispatching || !config.enabled || !FloatingCapsulePolicy.visible(state())) return
-        val pos = IntArray(2).also(handle::getLocationOnScreen)
-        val dial = ArcQuickDial(service, ui, dock, pos[0] + handle.width / 2f, pos[1] + handle.height / 2f, config.slots, ::finishArc)
-        val params = ui.params(-1, Gravity.TOP or Gravity.LEFT).apply {
-            height = WindowManager.LayoutParams.MATCH_PARENT
-            if (!pinned) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        runCatching { ui.windows.addView(dial, params) }.onSuccess {
-            arc = dial
-            arcConfig = config
-            arcSource = service.mainApplicationPackage()
-            if (animationsEnabled(service)) {
-                dial.alpha = 0f
-                dial.animate().alpha(1f).setDuration(100).start()
-            }
-        }.onFailure { dismissArc() }
     }
 
     private fun updatePillAppearance(
@@ -1926,7 +1866,6 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         panelSignature = emptyList()
     }
     private fun removeWindows() {
-        dismissArc()
         main.removeCallbacks(idleFadeCheck)
         stopIdleFadeAnimator()
         abortDrag()

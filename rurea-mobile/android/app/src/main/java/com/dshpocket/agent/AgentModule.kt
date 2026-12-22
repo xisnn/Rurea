@@ -349,14 +349,6 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
     }
 
     @ReactMethod
-    fun setCapsuleArc(config: String, promise: Promise) {
-        packageExecutor.execute {
-            try { promise.resolve(AgentSettingsStore(react).saveArcQuickConfig(com.dshpocket.agent.core.ArcQuickConfig.decode(config))) }
-            catch (error: Exception) { fail(promise, error) }
-        }
-    }
-
-    @ReactMethod
     fun confirmOverlayDataNotice() { AgentSettingsStore(react).confirmOverlayDataNotice() }
 
     @ReactMethod
@@ -2562,7 +2554,6 @@ class AgentModule(private val react: ReactApplicationContext) : ReactContextBase
                     .put("repairEnabled", settings.accessibilityRepairEnabled())
                     .put("floatingCapsule", settings.capsuleEnabled())
                     .put("capsuleAppearance", JSONObject(settings.capsuleAppearance().encode()))
-                    .put("capsuleArc", JSONObject(settings.arcQuickConfig().encode()))
                     .put("autoMute", settings.backgroundAutoMuteEnabled()).toString())
             } catch (error: Exception) { promise.reject("APP_ACCESS", error) }
         }

@@ -94,7 +94,6 @@ export function useAgentButlerIntake(params: {
   showSession: (next: AgentSessionsState) => void;
   handleDraftChange: (next: string) => void;
   voiceResult: (text: string, sendNow: boolean) => void;
-  openVoiceCall: () => void;
   reportError: (source: 'read' | 'action', failure: unknown) => void;
   showDialog: (title: string, message: string, buttons?: Array<{ text: string; style?: 'cancel' | 'destructive' | 'default'; onPress?: () => void }>) => void;
   nav: { push: (screen: string, params?: Record<string, unknown>) => void; popToRoot: () => void };
@@ -141,7 +140,6 @@ export function useAgentButlerIntake(params: {
     showSession,
     handleDraftChange,
     voiceResult,
-    openVoiceCall,
     reportError,
     showDialog,
     nav,
@@ -453,8 +451,6 @@ export function useAgentButlerIntake(params: {
       if (next.route === 'teach') patchUi({ teachOpen: true });
       else if (next.route === 'people') nav.push('PeopleContext');
       else if (next.route === 'attention') patchUi({ overlayAttention: true });
-      else if (next.route === 'mini_apps') nav.push('MiniApps');
-      else if (next.route === 'arc_voice') openVoiceCall();
       else if (next.route === 'voice_settings') nav.push('SpeechSettings');
       else if (next.route === 'voice_permission') {
         if (Platform.OS === 'android') {

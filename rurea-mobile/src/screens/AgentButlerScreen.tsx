@@ -869,7 +869,6 @@ export function AgentButlerScreen({
     showSession,
     handleDraftChange: actions.handleDraftChange,
     voiceResult: actions.voiceResult,
-    openVoiceCall: actions.openVoiceCall,
     reportError,
     showDialog,
     nav,

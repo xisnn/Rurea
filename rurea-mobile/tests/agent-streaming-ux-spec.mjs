@@ -228,7 +228,7 @@ test('the chat screen re-reads the snapshot as soon as pushed state needs it', a
     scrollRef: { current: null }, attentionCardYRef: { current: { approval: 0, handoff: 0 } }, nav: { push() {}, popToRoot() {} },
     setSnapshot: (next) => { snapshot = typeof next === 'function' ? next(snapshot) : next; },
     ...Object.fromEntries(['setForeground', 'setDraft', 'setStagedAttachments', 'patchUi', 'bumpComposerFocus', 'setFollowing',
-      'persistCurrentDraft', 'acceptStaged', 'showSession', 'handleDraftChange', 'voiceResult', 'openVoiceCall', 'reportError', 'showDialog',
+      'persistCurrentDraft', 'acceptStaged', 'showSession', 'handleDraftChange', 'voiceResult', 'reportError', 'showDialog',
       'refreshSettings', 'refreshStorage', 'refreshPhone', 'refreshBackground', 'checkPendingSkillLaunch', 'ensureAutoStart'].map((name) => [name, noop])),
     refresh: count('refresh'), refreshThread: count('refreshThread'), refreshSessions: count('refreshSessions'),
   });

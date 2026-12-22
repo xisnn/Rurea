@@ -38,7 +38,6 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
             .put("schedules", JSONArray(schedules.store.list().map { JSONObject(ScheduledTaskJson.encode(it.copy(pending = null)).toString()) }))
             .put("miniApps", JSONObject(miniApps.snapshot()))
             .put("peopleContext", JSONObject(people.exportJson()))
-            .put("capsuleArc", JSONObject(settings.arcQuickConfig().encode()))
             .put("capsuleAppearance", JSONObject(settings.capsuleAppearance().encode()))
             .put("maxSteps", settings.cloudMaxSteps())
             .put("blocked", JSONArray(settings.blockedPackages().sorted()))
@@ -62,7 +61,6 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
         val style = appearance(data.getJSONObject("appearance"))
         val apps = if (data.has("miniApps")) data.getJSONObject("miniApps").toString().also { MiniAppStore.validateSnapshot(it) } else null
         val peopleBackup = if (data.has("peopleContext")) data.getJSONObject("peopleContext").toString().also { people.validateBackupJson(it) } else null
-        val arc = if (data.has("capsuleArc")) ArcQuickConfig.decode(data.getJSONObject("capsuleArc").toString()) else null
         val capsuleAppearance = if (data.has("capsuleAppearance")) {
             com.dshpocket.agent.core.FloatingCapsuleAppearance.decode(data.getJSONObject("capsuleAppearance").toString())
         } else null
@@ -109,7 +107,6 @@ internal class LocalConfiguration(private val app: Context, private val soul: So
         persona?.let { soul.save(it.enabled, it.text) }
         apps?.let(miniApps::restore)
         peopleBackup?.let(people::restoreBackupJson)
-        arc?.let { check(settings.saveArcQuickConfig(it)) { "快捷盘设置保存失败" } }
         capsuleAppearance?.let { check(settings.saveCapsuleAppearance(it)) { "悬浮胶囊外观设置保存失败" } }
         // R27.9.8：恢复系统助手设置。缺字段时保持本机现值，不做隐式重置。
         assistant?.let { saved ->
