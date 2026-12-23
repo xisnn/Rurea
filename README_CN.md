@@ -14,7 +14,7 @@
 [![Stack](https://img.shields.io/badge/Stack-Kotlin%20%2B%20React%20Native-7F52FF)](rurea-mobile)
 [![No Root](https://img.shields.io/badge/Root-Not%20Required-10b981)](#三阶上手从零权限到完全体)
 
-[下载签名 APK (`v0.19.0`)](https://github.com/xisnn/Rurea/releases/latest) · [校验安装包](docs/release-verification.md) · [真机兼容矩阵](#真机兼容性矩阵) · [参与贡献](CONTRIBUTING.md)
+[下载最新签名 APK](https://github.com/xisnn/Rurea/releases/latest) · [校验安装包](docs/release-verification.md) · [真机兼容矩阵](#真机兼容性矩阵) · [参与贡献](CONTRIBUTING.md)
 
 </div>
 
@@ -49,7 +49,7 @@
 
 ### Level 1｜1 分钟零权限尝鲜（Android 7.0+ / API 24+）
 
-1. 前往 [Releases](https://github.com/xisnn/Rurea/releases/latest) 下载开箱即用的签名包 `rurea-v0.19.0.apk`，按 [docs/release-verification.md](docs/release-verification.md) 核对 SHA-256 校验和后安装。
+1. 前往 [Releases](https://github.com/xisnn/Rurea/releases/latest) 下载最新版的签名包（`rurea-v*.apk`），按 [docs/release-verification.md](docs/release-verification.md) 核对 SHA-256 校验和后安装。
 2. 打开「设置 → 模型与搜索」，填入你常用的大模型 API Key（或 OpenAI 兼容接口）。
 3. 立刻体验多伙伴文字聊天、独立记忆与离线 WebGL2 2.5D 立绘语音通话——全程**无需**无障碍或 ADB 权限。
 
@@ -75,7 +75,9 @@
 ### 伙伴陪伴与离线语音通话
 
 - **多伙伴独立灵魂与记忆**：按伙伴管理会话、独立人格（`SOUL.md`）与长期记忆，轻点顶栏即可编辑会话名。
-- **离线 WebGL2 2.5D 立绘**：实时呼吸、眨眼与场景光影（「庭院廊下」「柔光窗边」或「随昼夜自动」），角色渲染完全离线运行，不绑定第三方商业角色 SDK。是否联网仅取决于你自选的模型、语音识别与合成服务。
+- **离线 WebGL2 2.5D 立绘**：实时呼吸、眨眼与场景光影（「庭院廊下」「柔光窗边」或「随昼夜自动」），角色渲染完全离线运行，不绑定第三方商业角色 SDK。播放云端语音时，嘴形跟着真实音量动。是否联网仅取决于你自选的模型、语音识别与合成服务。
+- **会动的桌宠**：让小猫、Hotaru 或 Rurea 以悬浮胶囊的样子趴在屏幕边。它们会呼吸、眨眼、张望，没人理就打瞌睡；戳一下会笑，拎着来回甩会晕，按住说话时会凑过来听。在「设置 → 手机与副屏」里选择角色（需要悬浮窗权限）。关闭系统动画时，桌宠保持静止。
+- **中日英三语与三档字号**：首次打开跟随手机语言，可在「设置 → 外观与品牌」里切换语言和字号。你和 AI 写的内容不会被翻译。
 
 ### 前台与后台控屏自动化
 

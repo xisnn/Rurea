@@ -14,7 +14,7 @@ Native UI control + background virtual display · Rootless local Linux sandbox �
 [![Stack](https://img.shields.io/badge/Stack-Kotlin%20%2B%20React%20Native-7F52FF)](rurea-mobile)
 [![No Root](https://img.shields.io/badge/Root-Not%20Required-10b981)](#progressive-onboarding)
 
-[Download APK (`v0.19.0`)](https://github.com/xisnn/Rurea/releases/latest) · [Verify APK](docs/release-verification.md) · [Device Matrix](#device-compatibility-matrix) · [Contributing](CONTRIBUTING.md)
+[Download latest APK](https://github.com/xisnn/Rurea/releases/latest) · [Verify APK](docs/release-verification.md) · [Device Matrix](#device-compatibility-matrix) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -25,7 +25,7 @@ Native UI control + background virtual display · Rootless local Linux sandbox �
 | Offline WebGL2 2.5D Portrait | Floating Capsule Context-Aware Reply | On-Device Sandbox & Document Preview |
 | :---: | :---: | :---: |
 | ![Offline WebGL2 2.5D portrait switching from moonlit courtyard to sunlit window](docs/demos/webgl2-portrait.gif) | ![Floating capsule recognizing contact, drafting 3 tone options, and filling input without sending](docs/demos/capsule-reply.gif) | ![Generating a 3-slide PPT on device and inspecting slides and speaker notes in-app](docs/demos/sandbox-doc-preview.gif) |
-| Real-time breathing, blinking, and day/night lighting (`Courtyard` ↔ `Sunlit Window`), rendered locally with zero third-party character SDKs. | Reads the active chat screen, recognizes the contact & relationship, drafts 3 reply styles in an isolated channel, and fills the input box on tap without auto-sending. | Runs `doc_create_ppt` right on the phone, renders slide previews in-app, and opens structured outlines with speaker notes in Mobile Workbench. |
+| Real-time breathing, blinking, and day/night lighting (`Courtyard veranda` ↔ `Soft light by the window`), rendered locally with zero third-party character SDKs. | Reads the active chat screen, recognizes the contact & relationship, drafts 3 reply styles in an isolated channel, and fills the input box on tap without auto-sending. | Runs `doc_create_ppt` right on the phone, renders slide previews in-app, and opens structured outlines with speaker notes in Mobile Workbench. |
 
 ---
 
@@ -49,8 +49,8 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 
 ### Level 1 — 1-Minute Zero-Permission Start (Android 7.0+ / API 24+)
 
-1. Download the signed `rurea-v0.19.0.apk` from [Releases](https://github.com/xisnn/Rurea/releases/latest) and verify its SHA-256 checksum via [docs/release-verification.md](docs/release-verification.md).
-2. Open **Settings → Model & Search** and configure your preferred LLM API key (or OpenAI-compatible endpoint).
+1. Download the signed APK (`rurea-v*.apk`) from the latest [Release](https://github.com/xisnn/Rurea/releases/latest) and verify its SHA-256 checksum via [docs/release-verification.md](docs/release-verification.md).
+2. Open **Settings → Models & search** and configure your preferred LLM API key (or OpenAI-compatible endpoint).
 3. Start chatting with multi-companion personas & memory, or tap into **Voice Call** for the offline WebGL2 2.5D portrait right away — no Accessibility or ADB permissions required.
 
 ### Level 2 — 3-Minute On-Device Productivity
@@ -61,10 +61,10 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 
 ### Level 3 — 5-Minute Full Autonomy (Android 11+ / API 30+)
 
-1. Open **Settings → Phone & Virtual Display** and enable the Android **Accessibility Service**. Start with a read-only check to confirm Rurea can inspect the target screen.
+1. Open **Settings → Phone & background screen** and enable the Android **Accessibility Service**. Start with a read-only check to confirm Rurea can inspect the target screen.
 2. Complete on-device **Wireless Debugging** pairing on trusted Wi-Fi to enable the **background virtual display**.
-3. Optionally enable local port `5555` keepalive before switching to 5G, and turn on **Auto-reconnect Accessibility** so the background service attempts to restore authorized connections even after swiping the app away from Recents.
-4. Unlock the **Floating Capsule** (context-aware reply drafting), **Playbooks** (learnable app step guides), **Quick Pass** (local UI skip rules), and system assistant collaboration (such as Xiaomi Super XiaoAi).
+3. Optionally enable local port `5555` keepalive before switching to 5G, and turn on **Reconnect Accessibility automatically** so the background service attempts to restore authorized connections even after swiping the app away from Recents.
+4. Unlock the **Floating Capsule** (context-aware reply drafting), **Playbooks** (learnable app step guides, shown as **App handbook** in the app), **Quick Pass** (local UI skip rules), and system assistant collaboration (such as Xiaomi Super XiaoAi).
 
 > **Version note:** Rurea installs and runs on **Android 7.0+ (API 24+)** (`targetSdk 36`). On-device Wireless Debugging pairing and the background virtual display require **Android 11+ (API 30+)**; background keepalive and recovery behavior also depend on OEM power-management policies.
 
@@ -75,7 +75,9 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 ### Companions & Offline Voice Calls
 
 - **Multi-Companion Workspace**: Organize threads by companion with independent personas (`SOUL.md`), memories, and editable conversation titles.
-- **Offline WebGL2 2.5D Portrait**: Real-time breathing, blinking, and scene lighting (`Courtyard`, `Sunlit Window`, or `Auto Day/Night`) rendered locally via WebGL2 with no third-party avatar SDK. Online traffic is only used for the LLM, ASR, or TTS providers you choose.
+- **Offline WebGL2 2.5D Portrait**: Real-time breathing, blinking, and scene lighting (`Courtyard veranda`, `Soft light by the window`, or `Follow day and night`) rendered locally via WebGL2 with no third-party avatar SDK. When a cloud voice speaks, the mouth follows its actual loudness. Online traffic is only used for the LLM, ASR, or TTS providers you choose.
+- **Animated Edge Pets**: Let the cat, Hotaru, or Rurea peek in from the edge of your screen as the floating capsule. They breathe, blink, look around, and doze off when left alone; tap them and they smile, swing them around and they get dizzy, hold to talk and they lean in to listen. Pick one under **Settings → Phone & background screen** (needs the overlay permission). With system animations off, they stay still.
+- **Chinese, Japanese & English, Three Text Sizes**: The app follows your phone's language on first launch. Change the language or text size under **Settings → Appearance & brand**. Anything you or the AI writes is never translated.
 
 ### Foreground & Background Phone Control
 
@@ -94,13 +96,13 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 
 ## Safety, Approval Modes & Privacy
 
-Configure automation autonomy under **Settings → Safety & Approval**. **Balanced** is recommended for first-time use:
+Configure automation autonomy under **Settings → Safety & approvals**. **Balanced** is recommended for first-time use:
 
 | Mode | What Requires Your Confirmation |
 | --- | --- |
 | **Strict** | Step-by-step confirmation for taps, text input, workspace writes, and long-term memory saves. |
 | **Balanced** *(Default)* | Routine browsing, short searches, and reversible local actions run automatically; outbound messaging, publishing, and destructive actions prompt for approval. |
-| **Full Access** | Allows broader automation including sharing and outbound actions. Enable only when you trust the task and target app. |
+| **Full access** | Allows broader automation including sharing and outbound actions. Enable only when you trust the task and target app. |
 
 **Hardcoded across all modes (`ActionSafetyPolicy`):** Rurea strictly blocks **real payments**, **banking apps**, **password input fields**, and **automated writes to Rurea's own UI**. Always take over manually on sensitive system or financial screens.
 
