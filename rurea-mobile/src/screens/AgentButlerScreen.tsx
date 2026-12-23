@@ -87,6 +87,7 @@ import {
   subscribeCompactMode,
 } from '../core/chatDisplayPreference';
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
+import { createSettledPatch } from '../core/settledPatch';
 import { noteTouchStart } from '../core/tapPoint';
 import { getThreadDraft, hydrateDrafts, saveThreadDraft } from '../core/draftStore';
 import { getModelThinkingSpec, normalizeEffortForModel } from '../core/modelThinking';
@@ -979,19 +980,43 @@ export function AgentButlerScreen({
   const handleTopBarHeightChange = useCallback((h: number) => {
     setLayout((prev) => (prev.topBarHeight === h ? prev : { ...prev, topBarHeight: h }));
   }, []);
-  const handleChatBoundsChange = useCallback((width: number, height: number) => {
-    setLayout((prev) =>
-      prev.chatBounds?.width === width && prev.chatBounds?.height === height
-        ? prev
-        : { ...prev, chatBounds: { width, height } },
-    );
+  // 输入框展开时这两个尺寸逐帧变化，停稳后才更新页面；首次测量和键盘引起的变化立即生效。
+  const toolsOpenRef = useRef(false);
+  const keyboardMovedRef = useRef(false);
+  const measuredRef = useRef({ chat: false, composer: false });
+  const applyMeasured = useCallback((patch: { chatBounds?: { width: number; height: number } | null; composerBodyHeight?: number }) => {
+    setLayout((prev) => {
+      // 工具抽屉开着时欢迎页留在原位，不为它重新居中。
+      const chatBounds = patch.chatBounds && !(toolsOpenRef.current && prev.chatBounds) ? patch.chatBounds : prev.chatBounds;
+      const composerBodyHeight = patch.composerBodyHeight ?? prev.composerBodyHeight;
+      const same = prev.composerBodyHeight === composerBodyHeight &&
+        prev.chatBounds?.width === chatBounds?.width && prev.chatBounds?.height === chatBounds?.height;
+      return same ? prev : { ...prev, chatBounds, composerBodyHeight };
+    });
   }, []);
+  const settled = useMemo(() => createSettledPatch<{
+    chatBounds: { width: number; height: number }; composerBodyHeight: number;
+  }>(applyMeasured), [applyMeasured]);
+  useEffect(() => settled.cancel, [settled]);
+  const handleToolsOpenChange = useCallback((open: boolean) => {
+    toolsOpenRef.current = open;
+    keyboardMovedRef.current = false;
+  }, []);
+  const handleChatBoundsChange = useCallback((width: number, height: number) => {
+    const chatBounds = { width, height };
+    if (measuredRef.current.chat && !keyboardMovedRef.current) { settled.push({ chatBounds }); return; }
+    measuredRef.current.chat = true;
+    keyboardMovedRef.current = false;
+    settled.flush({ chatBounds });
+  }, [settled]);
   const handleFloatingAvatarHeightChange = useCallback((h: number) => {
     setLayout((prev) => (prev.floatingAvatarHeight === h ? prev : { ...prev, floatingAvatarHeight: h }));
   }, []);
-  const handleComposerHeightChange = useCallback((h: number) => {
-    setLayout((prev) => (prev.composerBodyHeight === h ? prev : { ...prev, composerBodyHeight: h }));
-  }, []);
+  const handleComposerHeightChange = useCallback((composerBodyHeight: number) => {
+    if (measuredRef.current.composer) { settled.push({ composerBodyHeight }); return; }
+    measuredRef.current.composer = true;
+    settled.flush({ composerBodyHeight });
+  }, [settled]);
   const handleContinueOnboarding = useCallback(
     (step: OnboardingStep) =>
       nav.push('AgentSettings', { page: step === 'phone' ? 'phone' : 'model' }),
@@ -1173,6 +1198,7 @@ export function AgentButlerScreen({
           liftsHistory={!showWelcome}
           onImeOverlapChange={({ nativeEvent: { bottom } }) => {
             const next = Math.max(0, Math.round(bottom));
+            keyboardMovedRef.current = true;
             setLayout((prev) => (prev.kbHeight === next ? prev : { ...prev, kbHeight: next }));
           }}
         />
@@ -1323,6 +1349,7 @@ export function AgentButlerScreen({
         voiceCalls={voiceCalls}
         composerFocus={uiFlags.composerFocus}
         onComposerHeightChange={handleComposerHeightChange}
+        onToolsOpenChange={handleToolsOpenChange}
         onBackgroundIssue={actions.handleBackgroundIssue}
         onDisableAutoStart={actions.disableAutoStart}
         onDismissBgNotice={handleDismissBgNotice}

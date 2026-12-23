@@ -48,7 +48,7 @@ export function ChatComposer({
   value, attachments, sending, uploading, running, maxLength, sendScope, enabled = true,
   onChangeText, onAddAttachment, onRemoveAttachment, onSend, onStop, selection, onSelectionChange, focusRequest,
   attachmentsEnabled = true, showStopButton = true, placeholder = '发消息…',
-  brandSend = false, footerLeft, tools, onVoiceResult, onVoiceCall, onInstallPack,
+  brandSend = false, footerLeft, tools, onToolsOpenChange, onVoiceResult, onVoiceCall, onInstallPack,
 }: {
   value: string;
   attachments: readonly ComposerAttachment[];
@@ -69,6 +69,7 @@ export function ChatComposer({
   /** 工具栏左侧自定义指示胶囊 */
   footerLeft?: React.ReactNode;
   tools?: readonly { title: string; label: string; icon: LineIconName; run: () => void }[];
+  onToolsOpenChange?: (open: boolean) => void;
   onChangeText: (value: string) => void;
   focusRequest?: number;
   selection?: {start: number; end: number};
@@ -105,6 +106,11 @@ export function ChatComposer({
     animation.start();
     return () => animation.stop();
   }, [moreTools, page, reduceMotion, open, closing]);
+  useEffect(() => {
+    if (!open) return;
+    onToolsOpenChange?.(true);
+    return () => onToolsOpenChange?.(false);
+  }, [open, onToolsOpenChange]);
   const closeDrawer = () => {
     if (open && !reduceMotion) setClosing(true);
     if (reduceMotion) setMoreTools(false);

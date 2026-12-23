@@ -55,6 +55,7 @@ export interface AgentButlerComposerProps {
   voiceCalls: boolean;
   composerFocus?: number;
   onComposerHeightChange: (height: number) => void;
+  onToolsOpenChange?: (open: boolean) => void;
   onBackgroundIssue: () => void;
   onDisableAutoStart: () => Promise<void>;
   onDismissBgNotice: () => void;
@@ -106,6 +107,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   voiceCalls,
   composerFocus,
   onComposerHeightChange,
+  onToolsOpenChange,
   onBackgroundIssue,
   onDisableAutoStart,
   onDismissBgNotice,
@@ -196,6 +198,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
         running={running}
         maxLength={maxDraft}
         sendScope={sendScope}
+        onToolsOpenChange={onToolsOpenChange}
         attachmentsEnabled={false}
         showStopButton={false}
         brandSend

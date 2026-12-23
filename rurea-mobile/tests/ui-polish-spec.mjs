@@ -322,3 +322,39 @@ test('the bar next to the finger stays on the page, copies or deletes, and leave
     assert.ok(top >= 12 && top + 44 <= 600, `y=${y} top=${top}`);
   }
 });
+
+test('sizes that change on every frame reach the page once, after they have come to rest', async () => {
+  const { createSettledPatch } = loadSource('core/settledPatch.ts');
+  const seen = [];
+  const settled = createSettledPatch(patch => seen.push({ ...patch }), 30);
+  for (let frame = 0; frame < 12; frame++) {
+    settled.push({ composer: 112 + frame });
+    settled.push({ chat: 600 - frame });
+    await wait(4);
+  }
+  assert.deepEqual(seen, [], 'nothing while it is still moving');
+  await wait(60);
+  assert.deepEqual(seen, [{ composer: 123, chat: 589 }]);
+  settled.push({ composer: 112 });
+  await wait(60);
+  assert.deepEqual(seen.slice(1), [{ composer: 112 }], 'an old value is not repeated');
+  settled.push({ composer: 130, chat: 580 });
+  settled.flush({ chat: 300 });
+  assert.deepEqual(seen.slice(2), [{ composer: 130, chat: 300 }], 'the keyboard does not wait, and what was pending goes along');
+  settled.push({ composer: 1 });
+  settled.cancel();
+  await wait(60);
+  assert.equal(seen.length, 3);
+});
+
+test('the chat page does not re-render on every frame of the tool drawer', () => {
+  const screen = read('screens/AgentButlerScreen.tsx');
+  const body = name => screen.match(new RegExp(`const ${name} = useCallback\\([\\s\\S]*?\\n  \\}, \\[`))?.[0] ?? '';
+  for (const name of ['handleChatBoundsChange', 'handleComposerHeightChange']) {
+    assert.match(body(name), /settled\.push\(/, name);
+    assert.doesNotMatch(body(name), /setLayout\(/, name);
+  }
+  assert.match(screen, /onImeOverlapChange=[\s\S]{0,200}keyboardMovedRef\.current = true/);
+  const composer = read('components/ChatComposer.tsx');
+  assert.match(composer, /onToolsOpenChange\?\.\(true\);\s*return \(\) => onToolsOpenChange\?\.\(false\);/);
+});
