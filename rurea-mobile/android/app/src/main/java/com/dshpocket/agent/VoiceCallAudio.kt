@@ -3,7 +3,6 @@ package com.dshpocket.agent
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -13,8 +12,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.dshpocket.agent.core.SpeechLevels
 import com.dshpocket.agent.core.VoiceCallAudioRoute
 import com.dshpocket.agent.core.VoiceCallAudioRoute.Device
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 
 /** One utterance at a time. The controller owns segmentation and cancellation. */
@@ -51,7 +53,7 @@ internal class SystemCallVoice(context: Context, ready: (String?) -> Unit) : Cal
         })
         ready(null)
     }
-    private fun finish(id: String, success: Boolean) { main.post {
+    private fun finish(id: String, success: Boolean) { envelope.finished(id); main.post {
         if (id == sequence.toString()) completion?.also { completion = null }?.invoke(success)
     } }
     override fun speak(text: String, done: (Boolean) -> Unit) {
@@ -64,50 +66,22 @@ internal class SystemCallVoice(context: Context, ready: (String?) -> Unit) : Cal
     override fun close() { closed = true; try { stop() } finally { engine.shutdown() } }
 }
 
-/** Synthesis can run ahead of playback. Keep one RMS value per 50 ms, then sample at playback time. */
+/** Ties the measured loudness to the utterance that is playing. */
 private class SpeechEnvelope {
     private var utterance = ""
     private var startedAt = -1L
-    private var format = 0
-    private var window = 0
-    private var sum = 0.0
-    private var count = 0
-    private val levels = ArrayList<Float>()
+    private var levels = SpeechLevels()
 
-    @Synchronized fun reset(id: String) {
-        utterance = id; startedAt = -1L; window = 0; levels.clear(); sum = 0.0; count = 0
-    }
+    @Synchronized fun reset(id: String) { utterance = id; startedAt = -1L; levels = SpeechLevels() }
     @Synchronized fun started(id: String) { if (id == utterance) startedAt = SystemClock.elapsedRealtime() }
+    @Synchronized fun finished(id: String) { if (id == utterance) startedAt = -1L }
     @Synchronized fun format(id: String, rate: Int, encoding: Int, channels: Int) {
-        if (id != utterance) return
-        window = rate * channels / 20; format = encoding
+        if (id == utterance) levels.format(rate, channels, sampleBytes(encoding))
     }
     @Synchronized fun append(id: String, audio: ByteArray) {
-        if (id != utterance || window <= 0) return
-        val buffer = java.nio.ByteBuffer.wrap(audio).order(java.nio.ByteOrder.nativeOrder())
-        val bytes = when (format) {
-            AudioFormat.ENCODING_PCM_8BIT -> 1
-            AudioFormat.ENCODING_PCM_16BIT -> 2
-            AudioFormat.ENCODING_PCM_FLOAT -> 4
-            else -> return
-        }
-        while (buffer.remaining() >= bytes) {
-            val sample = when (bytes) {
-                1 -> ((buffer.get().toInt() and 255) - 128) / 128.0
-                2 -> buffer.short / 32768.0
-                else -> buffer.float.toDouble()
-            }
-            sum += sample * sample
-            if (++count >= window) {
-                levels.add((kotlin.math.sqrt(sum / count) * 4).coerceIn(0.0, 1.0).toFloat())
-                sum = 0.0; count = 0
-            }
-        }
+        if (id == utterance) levels.append(ByteBuffer.wrap(audio).order(ByteOrder.nativeOrder()))
     }
-    @Synchronized fun current(): Float {
-        if (startedAt < 0) return 0f
-        return levels.getOrNull(((SystemClock.elapsedRealtime() - startedAt) / 50).toInt()) ?: 0f
-    }
+    @Synchronized fun current(): Float = if (startedAt < 0) 0f else levels.at(SystemClock.elapsedRealtime() - startedAt)
 }
 
 @Suppress("DEPRECATION")
