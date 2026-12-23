@@ -17,7 +17,7 @@ export function AssistantSettings({
   return (
     <SettingsRow
       first={first}
-      icon="◎"
+      icon="mic"
       title="默认数字助理"
       trailing="arrow"
       attention={selected === false}

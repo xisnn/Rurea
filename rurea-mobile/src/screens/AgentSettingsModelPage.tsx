@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Text, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { AgentRecoveryCard } from '../components/AgentRecoveryCard';

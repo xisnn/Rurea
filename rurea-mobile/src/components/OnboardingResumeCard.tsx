@@ -1,5 +1,6 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { resumeCardStep, steps, type OnboardingState, type OnboardingStep } from '../core/onboarding';
 import { useTheme } from '../design/theme';
 import { layout, radius, space } from '../design/tokens';
@@ -24,7 +25,7 @@ export function OnboardingResumeCard({ state, onContinue, onDismiss }: {
         <Text style={[styles.kicker, { color: c.brand }]}>继续配置</Text>
         {state.chatOnly ? <Text style={[styles.chatOnlyTag, { color: c.textSecondary }]}>当前只聊天 · 手机操作未就绪</Text> : null}
       </View>
-      <View style={styles.dots} accessible accessibilityLabel={steps.map((step) => state[step] === 'done' ? '已完成' : '未完成').join('，')}>
+      <View style={styles.dots} accessible accessibilityLabel={tr(steps.map((step) => state[step] === 'done' ? '已完成' : '未完成').join('，'))}>
         {steps.map((step) => (
           <View key={step} style={[styles.dot, { backgroundColor: state[step] === 'done' ? c.brand : c.borderStrong }]} />
         ))}

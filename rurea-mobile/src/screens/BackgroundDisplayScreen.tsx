@@ -2,15 +2,8 @@ import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { switchColors } from '../design/switchColors';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  AppState,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text, tr } from '../i18n/native';
 
 import { CollapsibleDrawer } from '../components/CollapsibleDrawer';
 import { Header } from '../components/Header';
@@ -83,14 +76,17 @@ function RunPowerPreferences() {
     return () => { live = false; sub.remove(); };
   }, []);
   return <>
-    <Pressable style={styles.preferenceRow} accessibilityRole="button" onPress={() => void agentClient.openBatteryOptimizationSettings().catch(e => showDialog('电池设置', String(e)))}>
+    <Pressable style={styles.preferenceRow} accessibilityRole="button" accessibilityLabel="后台保活，电池无限制" onPress={() => void agentClient.openBatteryOptimizationSettings().catch(e => showDialog('电池设置', String(e)))}>
       <View style={styles.preferenceText}><Text style={styles.preferenceTitle}>后台保活（电池无限制）</Text>
-        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery ? '已放行' : '去系统设置放行'} ›</Text>
+        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery ? '已放行' : '去系统设置放行'}</Text>
       </View>
+      <Text style={styles.preferenceArrow}>›</Text>
     </Pressable>
+    <View style={styles.divider} />
     <View style={styles.preferenceRow}><Text style={[styles.preferenceTitle, styles.preferenceText]}>任务运行期间保持屏幕常亮</Text>
       <Switch accessibilityLabel="任务运行期间保持屏幕常亮" value={keepScreen === true} {...switchColors(tv.colors, keepScreen === true)} disabled={keepScreen === null}
         onValueChange={value => void agentClient.setRunKeepScreenOn(value).then(setKeepScreen).catch(e => showDialog('常亮设置', String(e)))} /></View>
+    <View style={styles.divider} />
   </>;
 }
 
@@ -620,7 +616,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
                           { backgroundColor: needsYou ? tv.colors.warning : tv.colors.success },
                         ]}
                       />
-                      <Text style={styles.taskSummaryTitle} numberOfLines={1}>
+                      <Text raw style={styles.taskSummaryTitle} numberOfLines={1}>
                         {task.title}
                       </Text>
                       <Text
@@ -668,7 +664,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
                         frame={frame}
                         style={[styles.preview, frameAspect > 1 ? styles.previewLandscape : null]}
                         resizeMode="contain"
-                        accessibilityLabel="后台虚拟屏实时预览"
+                        accessibilityLabel={tr('后台虚拟屏实时预览')}
                         onLoad={event => {
                           const source = event.nativeEvent.source;
                           if (source.width > 0 && source.height > 0) setFrameAspect(source.width / source.height);
@@ -726,7 +722,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
         )}
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>日常偏好</Text>
+          <Text style={[styles.sectionTitle, styles.preferenceHeading]}>日常偏好</Text>
           <RunPowerPreferences />
           <View style={styles.preferenceRow}>
             <View style={styles.preferenceText}>
@@ -929,11 +925,13 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     errorActionText: { color: C.danger, fontSize: tv.type.xs, fontWeight: '600', textDecorationLine: 'underline' },
     retryButton: { alignSelf: 'flex-start', marginTop: tv.space.md },
     sectionTitle: { color: C.text, fontSize: tv.type.base, fontWeight: '600' },
-    preferenceRow: { flexDirection: 'row', alignItems: 'center', gap: tv.space.md },
+    preferenceRow: { minHeight: tv.layout.controlHeight, flexDirection: 'row', alignItems: 'center', gap: tv.space.md },
+    preferenceHeading: { marginBottom: tv.space.md },
     preferenceText: { flex: 1 },
+    preferenceArrow: { color: C.textTertiary, fontSize: tv.type.lg },
     preferenceTitle: { color: C.text, fontSize: tv.type.sm, fontWeight: '600', lineHeight: tv.type.sm * 1.5 },
     preferenceBody: { color: C.textSecondary, fontSize: tv.type.xs, lineHeight: tv.type.xs * 1.65, marginTop: tv.space.xs },
-    divider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginVertical: tv.space.lg },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginVertical: tv.space.md },
     portNotice: { color: C.warning, fontSize: tv.type.xs, lineHeight: tv.type.xs * 1.55, marginTop: tv.space.sm },
     wifiBanner: { padding: tv.space.lg, borderRadius: tv.radius.lg, backgroundColor: C.brandWash },
     wifiBannerTitle: { color: C.text, fontSize: tv.type.sm, fontWeight: '600' },

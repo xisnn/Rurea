@@ -29,8 +29,8 @@ test('haptic intensity policy normalizes valid levels and falls back to standard
   assert.equal(shouldPerformHaptic(false, 'confirm', 'android'), false);
 });
 
-test('single-message deletion button renders on user and assistant rows and passes exact index/message', () => {
-  const deleted = [];
+test('copy and delete stay on the newest reply; holding any other message offers them next to the finger', () => {
+  const deleted = [], menus = [];
   const thread = [
     { role: 'user', text: '测试第一条', at: 1001 },
     { role: 'assistant', text: '测试回复', at: 1002 },
@@ -47,6 +47,7 @@ test('single-message deletion button renders on user and assistant rows and pass
     './AgentMessageAttachments': { AgentMessageAttachments: () => null },
     './MarkdownView': { MarkdownView: () => null },
     './clipboard': { copyTextToClipboard: () => true },
+    './useHold': { useHold: (onHold) => ({ onHold }) },
     '../rurea/assets/rurea-avatar.jpg': 1,
   };
   const h = componentHarness(
@@ -57,26 +58,36 @@ test('single-message deletion button renders on user and assistant rows and pass
       styles,
       onSaveToMemory: () => {},
       onDeleteMessage: (index, message) => deleted.push({ index, role: message.role, at: message.at }),
+      onMenu: (target) => menus.push(target),
     },
     stubs,
   );
-  const deleteButtons = h.nodes().filter((node) => node.props?.accessibilityLabel === '删除这条消息');
-  assert.equal(deleteButtons.length, 3);
-  deleteButtons[0].props.onPress();
-  deleteButtons[1].props.onPress();
-  deleteButtons[2].props.onPress();
+  const deletes = () => h.nodes().filter((node) => node.props?.accessibilityLabel === '删除这条消息');
+  assert.equal(deletes().length, 1, 'only the newest reply shows its buttons');
+  deletes()[0].props.onPress();
+  const held = h.nodes().filter((node) => node.props?.onHold);
+  assert.equal(held.length, 2, 'every message with text can be held');
+  for (const node of held) node.props.onHold({ x: 100, y: 300 });
+  assert.deepEqual(menus.map(({ text, x, y }) => [text, x, y]), [['测试第一条', 100, 300], ['测试回复', 100, 300]]);
+  for (const menu of menus) menu.onDelete();
   assert.deepEqual(deleted, [
+    { index: 2, role: 'assistant', at: 1003 },
     { index: 0, role: 'user', at: 1001 },
     { index: 1, role: 'assistant', at: 1002 },
-    { index: 2, role: 'assistant', at: 1003 },
   ]);
+
+  // 读屏用户没有「长按」这条路，按钮一直都在。
+  const spoken = componentHarness('components/AgentThreadMessageRow.tsx', 'AgentThreadHistory',
+    { thread, styles, onDeleteMessage: () => {} }, { ...stubs, '../design/useScreenReader': { useScreenReader: () => true } });
+  assert.equal(spoken.nodes().filter((node) => node.props?.accessibilityLabel === '删除这条消息').length, 3);
 
   const readOnly = componentHarness(
     'components/AgentThreadMessageRow.tsx',
     'AgentThreadHistory',
-    { thread, styles },
+    { thread, styles, onMenu: (target) => assert.equal(target.onDelete, undefined, 'a running chat only offers copying') },
     stubs,
   );
+  readOnly.nodes().filter((node) => node.props?.onHold).forEach((node) => node.props.onHold({ x: 1, y: 1 }));
   assert.equal(
     readOnly.nodes().filter((node) => node.props?.accessibilityLabel === '删除这条消息').length,
     0,

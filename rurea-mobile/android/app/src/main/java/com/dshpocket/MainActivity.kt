@@ -98,7 +98,7 @@ class MainActivity : ReactActivity() {
     if (incoming?.action != BackgroundPairingNotification.ACTION_OPEN_PAIRING_SETTINGS) return
     incoming.action = null
     runCatching { BackgroundPairingSettings.open(this) }.onFailure { failure ->
-      Toast.makeText(this, failure.message ?: "请返回 Rurea 重试配对", Toast.LENGTH_LONG).show()
+      Toast.makeText(this, com.dshpocket.agent.uiText(failure.message ?: "请返回 Rurea 重试配对"), Toast.LENGTH_LONG).show()
     }
   }
 

@@ -261,7 +261,7 @@ test('Workspace routes a case-insensitive PPTX file to the same preview on filen
   };
   const noopStyles = new Proxy({}, { get: () => ({}) });
   const h = hookHarness((react) => loadSource('screens/AgentWorkspaceFilesTab.tsx', {
-    react: Object.assign(react, { useCallback: (fn, deps) => react.useMemo(() => fn, deps) }),
+    react: Object.assign(react, { memo: component => component, useCallback: (fn, deps) => react.useMemo(() => fn, deps) }),
     'react-native': native({ AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }),
     '../core/agent': { agentClient: client },
     '../components/AgentDeliverableCard': { AgentDeliverableCard: 'DeliverableCard' },

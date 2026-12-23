@@ -7,7 +7,8 @@
  *   3. 自定义本地图片头像（系统选择器安全导入）与「发送专属图标到桌面」。
  */
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Image, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { SectionLabel } from './ui';
@@ -188,7 +189,7 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
                           <View style={[styles.swatchDot, { backgroundColor: p.brand }]} />
                           <View style={[styles.swatchBar, { backgroundColor: p.textSecondary }]} />
                         </View>
-                        <Text style={[styles.swatchLabel, { color: p.textSecondary }]} numberOfLines={1}>{label}</Text>
+                        <Text fit style={[styles.swatchLabel, { color: p.textSecondary }]} numberOfLines={1}>{label}</Text>
                       </View>
                     ))}
                   </View>

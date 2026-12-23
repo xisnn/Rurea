@@ -315,7 +315,7 @@ check('Markdown 代码块渲染复制按钮', () =>
 );
 
 check('代码块正文仍可选择（selectable）', () =>
-  /<Text style=\{styles\.codeText\} selectable>/.test(mdSrc) ? true : '代码块正文不可选择',
+  /<Text raw style=\{styles\.codeText\} selectable>/.test(mdSrc) ? true : '代码块正文不可选择',
 );
 
 check('代码块不被外层长按 Pressable 包裹（避免抢复制按钮点击与代码选区）', () =>

@@ -1,5 +1,13 @@
-import React, { useMemo } from 'react';
-import { Platform, ScrollView, Text, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import React, { useCallback, useMemo, useRef } from 'react';
+import {
+  Platform,
+  ScrollView,
+  View,
+  type GestureResponderHandlers,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 function loadGestureDetector(): React.ComponentType<{ gesture: unknown; children: React.ReactNode }> | null {
   try {
@@ -30,6 +38,7 @@ import { AgentWelcomeCanvas } from '../components/AgentWelcomeCanvas';
 import { BatchProgressCard } from '../components/BatchProgressCard';
 import { DataBriefCard } from '../components/DataBriefCard';
 import { JumpToBottomFab } from '../components/JumpToBottomFab';
+import { MessageMenu, type MessageMenuTarget } from '../components/MessageMenu';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { OnboardingResumeCard } from '../components/OnboardingResumeCard';
 import { RureaLiveAvatar } from '../components/RureaLiveAvatar';
@@ -263,6 +272,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   onQueueAction,
 }: AgentButlerFeedProps) {
   const tv = useTheme();
+  const messageMenuRef = useRef<((target: MessageMenuTarget) => void) | null>(null);
+  const openMessageMenu = useCallback((target: MessageMenuTarget) => messageMenuRef.current?.(target), []);
   const showResume = progress === 'done' && onboardingState && !onboardingState.cardDismissed && resumeCardStep(onboardingState);
   const handoffBackground = handoff?.background === true;
   const handoffHandedOver = handoffBackground && handoff?.stage === 'handed_over';
@@ -434,6 +445,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             onPreviewDeliverable={onPreviewDeliverable}
             onOpenMiniApp={onOpenMiniApp}
             onBuddyAvatar={activeSession?.buddyId ? onOpenSessionInfo : undefined}
+            onMenu={openMessageMenu}
           />
 
           {snapshot?.dataBrief && snapshot.threadId ? (
@@ -459,7 +471,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
                 }}
                 style={styles.userBubble}
               >
-                <Text style={styles.userText}>{message.text}</Text>
+                <Text raw style={styles.userText}>{message.text}</Text>
               </Pressable>
               <Text style={styles.bubbleSaveText}>插话已收到 · 正在加入当前轮</Text>
             </View>
@@ -849,8 +861,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
               unconfigured={!configured}
               avatarValue={activeSession?.buddyId ? activeBuddySession?.avatar : undefined}
               onTap={onOpenSessionInfo}
-              accessibilityLabel={`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName}，查看当前对话信息`}
-              accessibilityHint="轻触查看当前对话信息"
+              accessibilityLabel={tr(`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName}，查看当前对话信息`)}
+              accessibilityHint={tr('轻触查看当前对话信息')}
               imageAccessibilityLabel={`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName} 头像`}
             />
           </View>
@@ -863,6 +875,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
         rightOffset={jumpFabYield.rightOffset}
         onPress={onJumpToBottom}
       />
+      {/* 换对话时换一份，浮条不会留在别的对话上。 */}
+      <MessageMenu key={activeSession?.id} openRef={messageMenuRef} />
     </View>
   );
 

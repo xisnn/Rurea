@@ -69,7 +69,7 @@ test('composer expands tools, invokes a selected tool once and preserves draft t
   let invoked = 0;
   const h = componentHarness('components/ChatComposer.tsx','ChatComposer', {
     value: '明天的安排', attachments: [], maxLength: 4000, attachmentsEnabled: false,
-    tools: [{ title: '工作台', label: '打开手机工作台', run: () => { invoked++; } }],
+    tools: [{ title: '工作台', label: '打开手机工作台', icon: 'toolbox', run: () => { invoked++; } }],
   }, { '../core/picker': { formatBytes: String } });
   assert.equal(h.button('打开手机工作台'), undefined);
   h.button('展开工具').props.onPress(); h.render();
@@ -82,7 +82,7 @@ test('composer expands tools, invokes a selected tool once and preserves draft t
 test('tool drawer keeps conditional and overflow actions reachable and resets after a choice', () => {
   for (const count of [6, 7, 8]) {
     const used = [];
-    const tools = Array.from({ length: count }, (_, i) => ({ title: String(i), label: 'tool ' + i, run: () => used.push(i) }));
+    const tools = Array.from({ length: count }, (_, i) => ({ title: String(i), label: 'tool ' + i, icon: 'apps', run: () => used.push(i) }));
     const h = componentHarness('components/ChatComposer.tsx', 'ChatComposer', {
       value: 'draft', attachments: [], maxLength: 4000, attachmentsEnabled: false, tools,
     }, { '../core/picker': { formatBytes: String } });

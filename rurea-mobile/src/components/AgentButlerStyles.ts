@@ -256,7 +256,6 @@ export function makeAgentButlerStyles(tv: Theme) {
       shadowRadius: 6,
       shadowOffset: { width: 0, height: 2 },
     },
-    iconBtnMenu: { color: C.text, fontSize: 17, fontWeight: '500', includeFontPadding: false },
     iconBtnPlus: { color: C.text, fontSize: 18, fontWeight: '500', includeFontPadding: false },
     iconBtnMore: { color: C.text, fontSize: 16, fontWeight: '700' },
     bgHeaderDot: {
@@ -277,9 +276,7 @@ export function makeAgentButlerStyles(tv: Theme) {
     systemCardWrap: { paddingHorizontal: tv.layout.screenPadding, marginTop: tv.space.md },
     bubbleSaveBtn: { minHeight: tv.layout.controlHeight, justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4, borderRadius: tv.radius.xs },
     bubbleSaveText: { color: C.textTertiary, fontSize: tv.type.xs, fontWeight: '500' },
-    bubbleDeleteText: { color: C.textTertiary, fontSize: tv.type.micro + 0.5, fontWeight: '500' },
     userActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-    bubbleCopiedText: { color: C.brand },
     memoryToastRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     draftKindRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: tv.space.sm },
     draftChip: {
@@ -321,7 +318,11 @@ export function makeAgentButlerStyles(tv: Theme) {
       ...typography.meta,
       fontWeight: '500',
     },
-    assistantActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: tv.space.xs, marginTop: tv.space.xs, marginLeft: -tv.space.sm },
+    messageActions: { flexDirection: 'row', alignItems: 'center', gap: tv.space.xs, marginTop: tv.space.xs, marginLeft: -tv.space.sm },
+    messageActionsEnd: { justifyContent: 'flex-end', marginLeft: 0, marginRight: -tv.space.sm },
+    messageAction: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: tv.space.sm, borderRadius: tv.radius.sm },
+    messageActionText: { color: C.textTertiary, fontSize: tv.type.sm, fontWeight: '500' },
+    messageActionDone: { color: C.brand },
     systemCard: {
       marginHorizontal: tv.layout.screenPadding,
       marginTop: tv.space.md,

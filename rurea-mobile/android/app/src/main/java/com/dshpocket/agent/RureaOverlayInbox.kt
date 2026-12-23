@@ -109,7 +109,7 @@ internal object RureaOverlayInbox {
             if (!nm.areNotificationsEnabled()) return false
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "Rurea 悬浮球快捷直达", NotificationManager.IMPORTANCE_HIGH),
+                    NotificationChannel(CHANNEL_ID, uiText("Rurea 悬浮球快捷直达"), NotificationManager.IMPORTANCE_HIGH),
                 )
                 if (nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
             }
@@ -126,7 +126,7 @@ internal object RureaOverlayInbox {
                 item.route == "voice_settings" -> "点此打开 Rurea 语音设置"
                 else -> "点此打开 Rurea"
             }
-            val body = "系统限制了后台拉起，点此直接进入；可在应用权限开启「后台弹出界面」"
+            val body = uiText("系统限制了后台拉起，点此直接进入；可在应用权限开启「后台弹出界面」")
             val builder = if (Build.VERSION.SDK_INT >= 26) {
                 Notification.Builder(context, CHANNEL_ID)
             } else {
@@ -135,7 +135,7 @@ internal object RureaOverlayInbox {
             }
             val notif = builder
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
+                .setContentTitle(uiText(title))
                 .setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body))
                 .setCategory(Notification.CATEGORY_MESSAGE)
@@ -180,7 +180,7 @@ internal object RureaOverlayInbox {
                 item.onLaunchBlocked?.invoke()
             } else {
                 finish(false)
-                android.widget.Toast.makeText(context, "无法打开 Rurea，请从桌面打开", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, uiText("无法打开 Rurea，请从桌面打开"), android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

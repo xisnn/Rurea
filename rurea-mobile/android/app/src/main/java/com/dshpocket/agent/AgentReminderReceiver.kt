@@ -49,7 +49,7 @@ class AgentReminderReceiver : BroadcastReceiver() {
                 if (!nm.areNotificationsEnabled()) return false
                 if (Build.VERSION.SDK_INT >= 26) {
                     nm.createNotificationChannel(
-                        NotificationChannel(CHANNEL_ID, "Rurea 定时提醒", NotificationManager.IMPORTANCE_HIGH),
+                        NotificationChannel(CHANNEL_ID, uiText("Rurea 定时提醒"), NotificationManager.IMPORTANCE_HIGH),
                     )
                 }
                 if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_ID).importance == NotificationManager.IMPORTANCE_NONE) return false
@@ -77,7 +77,7 @@ class AgentReminderReceiver : BroadcastReceiver() {
                 val notification = builder
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle(title)
-                    .setContentText(body.ifBlank { "提醒时间到了，打开 Rurea 查看" })
+                    .setContentText(body.ifBlank { uiText("提醒时间到了，打开 Rurea 查看") })
                     .setAutoCancel(true)
                     .setContentIntent(contentIntent)
                     .build()

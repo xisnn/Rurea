@@ -51,7 +51,7 @@ internal object ShareInbox {
   }
   fun attach(context: ReactApplicationContext) { react = WeakReference(context) }
   private fun notify(context: Context, text: String) {
-    Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+    Handler(Looper.getMainLooper()).post { Toast.makeText(context, com.dshpocket.agent.uiText(text), Toast.LENGTH_LONG).show() }
   }
   private fun enqueue(onBusy: () -> Unit, task: () -> Unit) {
     try { worker.execute { task() } } catch (_: RejectedExecutionException) { onBusy() }

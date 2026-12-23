@@ -751,7 +751,7 @@ class AgentThreadStore internal constructor(
     private fun shareableOutputs(rows: List<AgentThreadMessage>): List<String> =
         rows.filter { it.role == "assistant" && !it.excludeFromMemory && it.childId == null }.flatMap { row -> row.deliverables.map { it.relativePath } }
 
-    private fun privateReceipt(item: AgentThreadMessage) = item.copy(text = "后台任务已结束，请在该任务中查看详情。",
+    private fun privateReceipt(item: AgentThreadMessage) = item.copy(text = uiText("后台任务已结束，请在该任务中查看详情。"),
         attachments = emptyList(), deliverables = emptyList(), miniApps = emptyList(), excludeFromMemory = true, modelContext = null)
 
     private fun messageJson(item: AgentThreadMessage) = JSONObject().put("role", item.role).put("text", item.text)

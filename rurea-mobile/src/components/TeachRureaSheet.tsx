@@ -1,7 +1,8 @@
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
-import { animateListEdit, useMotionPreference } from '../design/motion';
+import { RemovableRows } from './RemovableRows';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { MotionModal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable } from './MotionPressable';
 import { useTheme } from '../design/theme';
@@ -10,7 +11,6 @@ import { rureaR21, type TeachConditions, type TeachState } from '../core/rureaR2
 export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
   visible: boolean; running: boolean; onClose: () => void; onSaved: () => void;
 }) {
-  const reduced = useMotionPreference();
   const tv = useTheme();
   const [goal, setGoal] = useState('');
   const [state, setState] = useState<TeachState>({ phase: 'idle' });
@@ -75,8 +75,8 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
   );
   const inputStyle = [styles.input, { color: tv.colors.text, backgroundColor: tv.colors.bgCard, borderColor: tv.colors.borderStrong }];
 
-  return <MotionModal visible={visible} animationType="slide" sheet transparent onRequestClose={onClose}>
-    <KeyboardAvoidingView behavior="height" style={styles.backdrop}>
+  return <MotionModal visible={visible} animationType="slide" sheet transparent statusBarTranslucent onRequestClose={onClose}>
+    <View style={styles.backdrop}>
       <SheetScrim color={tv.colors.scrim} />
       <SheetPanel style={[styles.sheet, { backgroundColor: tv.colors.bgRaised }]}>
         <View style={styles.heading}>
@@ -97,9 +97,9 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
             {button('放弃示范', discard)}
           </>}
           {state.phase === 'review' && <>
-            <Text style={[styles.body, { color: tv.colors.textSecondary }]}>{state.goal} · 来自你的示范</Text>
+            <Text raw style={[styles.body, { color: tv.colors.textSecondary }]}>{state.goal} · {tr('来自你的示范')}</Text>
             {state.steps.length === 0 && <Text style={{ color: tv.colors.textSecondary }}>这次没有可保留的步骤。</Text>}
-            {edits.map((value, index) => value === null ? null : (
+            <RemovableRows gap={12}>{edits.map((value, index) => value === null ? null : (
               <View key={index} style={[styles.step, { backgroundColor: tv.colors.bgCard }]}>
                 <View style={[styles.badge, { backgroundColor: tv.colors.brandWash }]}>
                   <Text style={{ color: tv.colors.brand, fontWeight: '700' }}>{index + 1}</Text>
@@ -118,20 +118,20 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
                 </View>
                 <MotionPressable accessibilityRole="button" accessibilityLabel={'删除步骤 '+(index + 1)} disabled={busy}
                   accessibilityState={{ disabled: busy }} haptic="tap" style={styles.remove}
-                  onPress={() => { animateListEdit(reduced); setEdits(current => current.map((step, i) => i === index ? null : step)); }}>
+                  onPress={() => setEdits(current => current.map((step, i) => i === index ? null : step))}>
                   <View style={[styles.deleteIcon, { backgroundColor: tv.colors.dangerWash }]}>
                     <Text style={{ color: tv.colors.danger, fontSize: 20, includeFontPadding: false }}>×</Text>
                   </View>
                 </MotionPressable>
               </View>
-            ))}
+            ))}</RemovableRows>
             {button('确认收下', save, true, !edits.some(value => value?.trim()))}
             {button('放弃草稿', discard)}
           </>}
           {!!error && <Text accessibilityRole="alert" style={{ color: tv.colors.warning }}>{error}</Text>}
         </SheetContentScrollView>
       </SheetPanel>
-    </KeyboardAvoidingView>
+    </View>
   </MotionModal>;
 }
 

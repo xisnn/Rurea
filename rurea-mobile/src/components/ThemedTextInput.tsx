@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
-import { TextInput, type TextInputProps } from 'react-native';
+import { type TextInputProps } from 'react-native';
+import { TextInput } from '../i18n/native';
 import { useTheme } from '../design/theme';
 
 export type ThemedTextInput = TextInput;

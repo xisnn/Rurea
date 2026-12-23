@@ -15,6 +15,7 @@ import { DocumentShelf } from './DocumentShelf';
 import { useDocumentViewer } from '../core/useDocumentViewer';
 import {
   getShelfSnapshot,
+  isShelfHydrated,
   subscribeShelf,
   rememberShelfPlacement,
 } from '../core/documentShelfStore';
@@ -23,7 +24,7 @@ import { shelfKeyOf, type ShelfRect, type ShelfViewport } from '../core/document
 export function ChatDocumentShelf({ viewport, avoidRect }: { viewport: ShelfViewport; avoidRect: ShelfRect | null }) {
   const viewer = useDocumentViewer();
   const placement = React.useSyncExternalStore(subscribeShelf, getShelfSnapshot, getShelfSnapshot);
-  return <DocumentShelf entries={viewer.entries} viewport={viewport} avoidRect={avoidRect}
+  return <DocumentShelf entries={viewer.entries} ready={isShelfHydrated()} viewport={viewport} avoidRect={avoidRect}
     activeKey={viewer.open ? shelfKeyOf(viewer.open.uri, viewer.open.name) : null}
     side={placement.side} offsetY={placement.offsetY} onOpen={viewer.openFromShelf}
     onPlacementChange={rememberShelfPlacement} />;

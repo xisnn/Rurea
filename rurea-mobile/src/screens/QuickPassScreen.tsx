@@ -3,7 +3,8 @@ import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { switchColors } from '../design/switchColors';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -215,7 +216,7 @@ export function QuickPassScreen({ active = true }: { active?: boolean }) {
           </View> : null}
           {jsonMode ? <View style={styles.item}>
             <Text style={styles.label}>{jsonMode === 'export' ? '自定义规则 JSON' : '粘贴版本化规则包'}</Text>
-            {jsonMode === 'export' ? <Text selectable style={styles.json}>{json}</Text> :
+            {jsonMode === 'export' ? <Text raw selectable style={styles.json}>{json}</Text> :
               <TextInput accessibilityLabel="规则 JSON" value={json} onChangeText={(value) => { setJson(value); setJsonFeedback(null); }}
                 multiline autoCapitalize="none" autoCorrect={false} maxLength={128000} style={[styles.input, styles.jsonInput]} />}
             {jsonFeedback ? <Text accessibilityRole="alert" style={jsonFeedback.failed ? styles.danger : styles.count}>{jsonFeedback.text}</Text> : null}
@@ -240,8 +241,8 @@ export function QuickPassScreen({ active = true }: { active?: boolean }) {
           {state.customRules.map((rule) => <View key={rule.id} style={styles.item}>
             <View style={styles.row}>
               <View style={styles.flex}>
-                <Text style={styles.label}>{rule.name}</Text>
-                <Text style={styles.body}>{[rule.text ?? rule.resourceId, rule.context, rule.packageName].filter(Boolean).join(' · ')}</Text>
+                <Text raw style={styles.label}>{rule.name}</Text>
+                <Text raw style={styles.body}>{[rule.text ?? rule.resourceId, rule.context, rule.packageName].filter(Boolean).join(' · ')}</Text>
               </View>
               {toggle('启用规则 ' + rule.name, rule.enabled, (enabled) => void perform(() => quickPassClient.toggleRule(rule.id, enabled)))}
             </View>
@@ -268,7 +269,7 @@ export function QuickPassScreen({ active = true }: { active?: boolean }) {
             const rule = state.templates.concat(state.customRules).find((entry) => entry.id === item.ruleId);
             const excluded = state.excludedPackages.includes(item.packageName);
             return <View key={item.timeMs + '-' + index} style={styles.item}>
-              <Text style={styles.label}>{item.appName} · {item.ruleName}</Text>
+              <Text raw style={styles.label}>{item.appName} · {item.ruleName}</Text>
               <Text style={styles.body}>{item.text} · {new Date(item.timeMs).toLocaleString()}</Text>
               <Text style={styles.body}>{item.packageName}</Text>
               <View style={styles.actions}>

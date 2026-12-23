@@ -1,5 +1,6 @@
 import React from 'react';
-import {Image, Text, View} from 'react-native';
+import { Image, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {useTheme} from '../design/theme';
 import {brandArt} from '../core/brandArt';
 

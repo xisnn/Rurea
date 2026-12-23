@@ -1,7 +1,8 @@
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { AppPlaybookIcon } from '../components/AppPlaybookIcon';
@@ -313,14 +314,14 @@ export function AgentPlaybooksScreen({ active = true }: { active?: boolean }) {
       {action('重试', refresh)}
     </View>
   ) : loading ? (
-    <ActivityIndicator accessibilityLabel="正在加载" color={tv.colors.accent} />
+    <ActivityIndicator accessibilityLabel={tr('正在加载')} color={tv.colors.accent} />
   ) : null;
 
   const appHeader = (packageName: string, name: string, badge?: string) => (
     <View style={styles.appHeader}>
       <AppPlaybookIcon packageName={packageName} label={name} />
       <View style={styles.appIdentity}>
-        <Text style={styles.title}>{name}</Text>
+        <Text raw style={styles.title}>{name}</Text>
         <Text selectable style={styles.meta}>{packageName}</Text>
       </View>
       {badge ? <Text style={styles.badge}>{badge}</Text> : null}
@@ -333,8 +334,8 @@ export function AgentPlaybooksScreen({ active = true }: { active?: boolean }) {
     const learningBlocked = book?.pinned || book?.source === 'user';
     const summary = <View style={{ flexGrow: 1, flexShrink: 1, gap: tv.space.sm }}>
       {appHeader(app.packageName, app.label, app.paymentRestricted ? '支付禁用' : statusLabel(book))}
-      {app.summary !== '未建档' ? <Text style={styles.body}>{app.summary}</Text> : null}
-      {app.keywords.length > 0 ? <Text style={styles.meta}>{app.keywords.join(' · ')}</Text> : null}
+      {app.summary !== '未建档' ? <Text raw style={styles.body}>{app.summary}</Text> : null}
+      {app.keywords.length > 0 ? <Text raw style={styles.meta}>{app.keywords.join(' · ')}</Text> : null}
     </View>;
     if (app.paymentRestricted) return (
       <Pressable disabled accessibilityRole="button" accessibilityLabel={'选择 ' + app.label}
@@ -442,9 +443,9 @@ export function AgentPlaybooksScreen({ active = true }: { active?: boolean }) {
               {book.source !== 'builtin' ? <Text style={styles.meta}>{playbookSourceLabels[book.source]}</Text> : null}
               {book.appVersion ? <Text style={styles.meta}>手册记录版本 {book.appVersion}</Text> : null}
               {book.stale && book.pinned ? <Text style={styles.warning}>已过期</Text> : null}
-              {book.summary ? <Text style={styles.body}>{book.summary}</Text> : null}
+              {book.summary ? <Text raw style={styles.body}>{book.summary}</Text> : null}
               {(book.steps ?? []).map(step => <View key={step.name} style={styles.field}>
-                <Text style={styles.label}>{step.name}</Text>
+                <Text raw style={styles.label}>{step.name}</Text>
                 {ruleFields.slice(1).filter(([key]) => step[key]).map(([key, label]) =>
                   <Text key={key} style={styles.body}>{label} · {step[key]}</Text>)}
               </View>)}

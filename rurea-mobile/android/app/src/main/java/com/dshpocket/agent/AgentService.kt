@@ -103,13 +103,13 @@ class AgentService : Service() {
             val handoff = state.optJSONObject("pendingHandoff")
             val text = when {
                 handoff != null -> "需要你接管手机"
-                approval != null -> "等待确认 · " + approval.optString("toolName")
+                approval != null -> "等待确认 · " + com.dshpocket.agent.core.ToolTitles.of(approval.optString("toolName"))
                 state.optBoolean("paused") -> "任务已暂停"
                 state.optString("phase") == "stopping" -> "任务停止中"
                 state.optBoolean("active") -> "第 " + state.optInt("step").coerceAtLeast(1) + " 步 · " + state.optString("actionLabel")
                 else -> "正在准备任务"
             }
-            val progress = if (powerRuns.size > 1) "${powerRuns.size} 个任务 · $text" else text
+            val progress = uiText(if (powerRuns.size > 1) "${powerRuns.size} 个任务 · $text" else text)
             val current = Triple(run, progress, displayName(this@AgentService))
             val nameChanged = lastNotification?.third != current.third
             if (lastNotification != current) {
@@ -119,7 +119,7 @@ class AgentService : Service() {
             val notices = runtime.pendingNotices()
             for (id in attentionNotices.keys - notices.keys) manager.cancel(id, ATTENTION_ID)
             for ((id, notice) in notices) if (nameChanged || attentionNotices[id] != notice) {
-                runCatching { manager.notify(id, ATTENTION_ID, notification(notice.second, id, true)) }
+                runCatching { manager.notify(id, ATTENTION_ID, notification(uiText(notice.second), id, true)) }
             }
             attentionNotices = notices
             handler.postDelayed(this, 500)
@@ -129,10 +129,10 @@ class AgentService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Rurea 任务进度", NotificationManager.IMPORTANCE_LOW))
-            manager.createNotificationChannel(NotificationChannel(ATTENTION, "Rurea 审批与接管", NotificationManager.IMPORTANCE_HIGH))
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, uiText("Rurea 任务进度"), NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(ATTENTION, uiText("Rurea 审批与接管"), NotificationManager.IMPORTANCE_HIGH))
         }
-        try { startForeground(NOTIFICATION_ID, notification("正在准备任务", null)) }
+        try { startForeground(NOTIFICATION_ID, notification(uiText("正在准备任务"), null)) }
         catch (_: IllegalStateException) { stopSelf(); return }
         catch (_: SecurityException) { stopSelf(); return }
         observing = true
@@ -188,7 +188,7 @@ class AgentService : Service() {
         if (run != null) {
             val stop = Intent(this, AgentService::class.java).setAction(ACTION_STOP).putExtra("runId", run)
                 .setData(Uri.fromParts("rurea-stop", run, null))
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", PendingIntent.getService(this, 0, stop, flags))
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, uiText("停止"), PendingIntent.getService(this, 0, stop, flags))
         }
         return builder.setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(displayName(this)).setContentText(text)
             .setContentIntent(content).setVisibility(Notification.VISIBILITY_PRIVATE)

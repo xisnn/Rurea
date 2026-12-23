@@ -2,14 +2,15 @@ import React, { useMemo, useState } from 'react';
 import type { PhoneCapabilities } from '../core/agent';
 import { buildHealthChecklist, type HealthItemAction } from '../core/agentR4';
 import type { FocusKey } from '../core/settingsFocus';
+import type { LineIconName } from '../design/lineIcons';
 import { SettingsCard, SettingsRow } from './SettingsRows';
 
-const ITEM_ICONS: Record<string, string> = {
-  model: '✧',
-  accessibility: '☷',
-  overlay: '◎',
-  notifications: '◷',
-  battery: '▢',
+const ITEM_ICONS: Record<string, LineIconName> = {
+  model: 'chip',
+  accessibility: 'accessibility',
+  overlay: 'capsule',
+  notifications: 'bell',
+  battery: 'battery',
 };
 
 /** 手机页底部的按需自检：摘要常显，详细诊断只在用户展开后占用空间。 */
@@ -39,7 +40,7 @@ export function PhoneHealthChecklist({
     <SettingsCard>
       <SettingsRow
         first
-        icon="✓"
+        icon="check"
         title="本机自检"
         trailing="value"
         value={`${readyCount} / ${items.length} 项`}
@@ -62,7 +63,7 @@ export function PhoneHealthChecklist({
           />
         ))}
         {onRefresh ? <SettingsRow
-          icon="↻"
+          icon="refresh"
           title="刷新自检结果"
           trailing="arrow"
           accessibilityLabel="刷新本机自检状态"

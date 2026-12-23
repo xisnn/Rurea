@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import * as agentPip from '../src/core/agentPip.ts';
 import * as pipPhysics from '../src/core/pipPhysics.ts';
-import { componentHarness } from './support/component-harness.mjs';
+import { componentHarness, loadSource } from './support/component-harness.mjs';
 import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -114,6 +114,56 @@ test('6. BrandSettingsPanel replaces custom fake switches with themed <Switch {.
   assert.doesNotMatch(panelSrc, /switchTrack|switchThumb/);
   assert.match(panelSrc, /<Switch[\s\S]*?testID="chat-floating-avatar"[\s\S]*?accessibilityLabel="聊天页悬浮人物头像"[\s\S]*?\{\.\.\.switchColors\(C,\s*floatingAvatar\)\}/);
   assert.match(panelSrc, /<Switch[\s\S]*?testID="chat-compact-mode"[\s\S]*?accessibilityLabel="精简模式"[\s\S]*?\{\.\.\.switchColors\(C,\s*compactMode\)\}/);
+});
+
+/** WCAG contrast of two #rrggbb colours, the first with an optional alpha over the second. */
+const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+const over = (color, base) => {
+  const m = /^rgba\((\d+), ?(\d+), ?(\d+), ?([\d.]+)\)$/.exec(color);
+  return m ? rgb(base).map((v, i) => Number(m[i + 1]) * Number(m[4]) + v * (1 - Number(m[4]))) : rgb(color);
+};
+const contrast = (a, b) => {
+  const light = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const PALETTES = Object.entries(loadSource('design/tokens.ts')).filter(([, v]) => v?.surfaceElevated && v?.brand);
+
+test('6b. a switch that is on can be told from one that is off in every theme', () => {
+  const { switchColors } = loadSource('design/switchColors.ts');
+  assert.ok(PALETTES.length >= 3);
+  for (const [name, C] of PALETTES) {
+    const on = switchColors(C, true), off = switchColors(C, false);
+    const card = rgb(C.surfaceElevated);
+    const onTrack = over(on.trackColor.true, C.surfaceElevated), offTrack = over(off.trackColor.false, C.surfaceElevated);
+    assert.ok(contrast(onTrack, card) >= 1.6, `${name}: on track fades into the card (${contrast(onTrack, card).toFixed(2)})`);
+    assert.ok(contrast(onTrack, card) > contrast(offTrack, card) + 0.3, `${name}: on must stand out more than off`);
+    assert.ok(contrast(rgb(on.thumbColor), rgb(off.thumbColor)) >= 1.5, `${name}: thumbs look alike (${contrast(rgb(on.thumbColor), rgb(off.thumbColor)).toFixed(2)})`);
+    assert.ok(contrast(rgb(on.thumbColor), card) >= 3, `${name}: thumb`);
+  }
+});
+
+test('6c. the chosen safety mode has its own outline and a tick, not only a coloured title', () => {
+  const styles = read('src/screens/AgentSettingsStyles.tsx');
+  assert.match(styles, /approvalCardActive: \{ backgroundColor: C\.brandWash, borderColor: C\.brand \}/);
+  for (const [name, C] of PALETTES) {
+    assert.ok(contrast(rgb(C.brand), rgb(C.surfaceElevated)) >= 3, `${name}: outline`);
+    assert.ok(contrast(rgb(C.onBrand), rgb(C.brand)) >= 3, `${name}: tick`);
+  }
+  const page = read('src/screens/AgentSettingsSubpages.tsx');
+  assert.match(page, /accessibilityRole="radio"[\s\S]{0,160}checked: selected[\s\S]{0,120}selected \? styles\.approvalCardActive : null/);
+  assert.match(page, /<RadioGlyph\s+selected=\{selected\}/);
+
+  const glyph = (selected) => componentHarness('components/VectorGlyphs.tsx', 'RadioGlyph', {
+    selected, color: '#756497', idleColor: '#999999', markColor: '#ffffff',
+  }).nodes().map((n) => n.props.style);
+  const [ring, ...none] = glyph(false);
+  assert.equal(none.length, 0);
+  assert.equal(ring.backgroundColor, 'transparent');
+  const [disc, tick] = glyph(true);
+  assert.equal(disc.backgroundColor, '#756497');
+  assert.equal(tick.borderColor, '#ffffff');
 });
 
 // 7. 副屏小窗缩小后的「显示画面」胶囊支持自由拖动 + 双向原位锚定

@@ -148,7 +148,6 @@ export function makeWorkspaceStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    itemIcon: { fontSize: 16 },
     itemMain: { flex: 1, minWidth: 0, gap: 2 },
     itemTitle: { color: C.text, fontSize: tv.type.sm, fontWeight: '600' },
     itemMeta: { color: C.textTertiary, fontSize: tv.type.micro + 0.5 },
@@ -179,14 +178,6 @@ export function makeWorkspaceStyles(tv: ReturnType<typeof useTheme>) {
     skillRowIconActive: {
       backgroundColor: C.brandWash,
     },
-    skillRowGlyph: {
-      color: C.brand,
-      fontSize: 14,
-      fontWeight: '600',
-      includeFontPadding: false,
-      textAlignVertical: 'center',
-    },
-    skillRowGlyphMuted: { color: C.textTertiary },
     skillRowMain: { flex: 1, minWidth: 0, gap: 2 },
     skillRowTitle: { color: C.text, fontSize: HIG_ROW_TITLE_SIZE, fontWeight: '600' },
     skillRowTitleMuted: { color: C.textSecondary },
@@ -366,8 +357,10 @@ export function makeWorkspaceStyles(tv: ReturnType<typeof useTheme>) {
     presetChip: {
       ...capsuleContainerStyle({ height: 34, kind: 'text-only', fontSize: tv.type.xs }),
       backgroundColor: C.fillControl,
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
-    presetChipActive: { backgroundColor: C.brandWash },
+    presetChipActive: { backgroundColor: C.brandWash, borderColor: C.brand },
     presetText: { ...capsuleTextStyle(tv.type.xs), color: C.textSecondary, fontWeight: '500' },
     presetTextActive: { color: C.brand, fontWeight: '600' },
     primaryBtn: {
@@ -435,6 +428,7 @@ export function makeWorkspaceStyles(tv: ReturnType<typeof useTheme>) {
     modeRow: { flexDirection: 'row', gap: 8 },
     modalBody: { maxHeight: 380 },
     modalFields: { gap: 10 },
+    routineBody: { flexShrink: 1 },
     editorInput: {
       minHeight: 160,
       backgroundColor: C.bg,

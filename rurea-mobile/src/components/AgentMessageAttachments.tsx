@@ -5,7 +5,8 @@
  */
 import { useDialog } from './RureaDialog';
 import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Image, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { FileTypeBadge } from './FileTypeBadge';
 import { ImageViewer, type ViewerImage } from './ImageViewer';
@@ -165,7 +166,7 @@ export function AgentMessageAttachments({
             <FileTypeBadge name={file.name} compact />
             <View style={styles.fileBody}>
               <View style={styles.fileTitleRow}>
-                <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
+                <Text raw style={styles.fileName} numberOfLines={1} ellipsizeMode="middle">
                   {file.name}
                 </Text>
                 {video ? (

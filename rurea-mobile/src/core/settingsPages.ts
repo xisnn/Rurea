@@ -8,6 +8,7 @@
  * - **兜底**：能力消失时不允许停在隐藏页，直接降级到上一层。
  */
 
+import type { LineIconName } from '../design/lineIcons';
 import { settingsText } from './settingsStrings';
 
 /** 只在某种能力在时才出现的入口；和设置里对应那一行的显示条件一一对应。 */
@@ -38,7 +39,7 @@ export interface SettingsPageDef {
   /** 标题的字符串 key（不存字面量） */
   titleKey: string;
   /** 行首图标 */
-  icon: string;
+  icon: LineIconName;
   /** 上一层；首页的上一层是自己 */
   parent: SettingsPageId;
   /** 进入这一页需要的能力；没有就是任何时候都在 */
@@ -49,18 +50,18 @@ export interface SettingsPageDef {
  * 全部设置页。顺序即同分时的先后，按设置首页从上到下、再到各级子页排。
  */
 export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
-  { id: 'home', titleKey: 'page.home', icon: '⚙', parent: 'home' },
-  { id: 'model', titleKey: 'page.model', icon: '✧', parent: 'home' },
-  { id: 'phone', titleKey: 'page.phone', icon: '▣', parent: 'home' },
-  { id: 'phoneData', titleKey: 'page.phoneData', icon: '☷', parent: 'home', requires: 'phoneData' },
-  { id: 'packs', titleKey: 'page.packs', icon: '▦', parent: 'advanced' },
-  { id: 'access', titleKey: 'page.access', icon: '☷', parent: 'safety' },
-  { id: 'persona', titleKey: 'page.persona', icon: '✎', parent: 'home' },
-  { id: 'safety', titleKey: 'page.safety', icon: '◇', parent: 'home' },
-  { id: 'appearance', titleKey: 'page.appearance', icon: '✿', parent: 'home' },
-  { id: 'data', titleKey: 'page.data', icon: '▤', parent: 'home' },
-  { id: 'advanced', titleKey: 'page.advanced', icon: '⚙', parent: 'home' },
-  { id: 'about', titleKey: 'page.about', icon: 'ⓘ', parent: 'home' },
+  { id: 'home', titleKey: 'page.home', icon: 'sliders', parent: 'home' },
+  { id: 'model', titleKey: 'page.model', icon: 'chip', parent: 'home' },
+  { id: 'phone', titleKey: 'page.phone', icon: 'phone', parent: 'home' },
+  { id: 'phoneData', titleKey: 'page.phoneData', icon: 'cards', parent: 'home', requires: 'phoneData' },
+  { id: 'packs', titleKey: 'page.packs', icon: 'toolbox', parent: 'advanced' },
+  { id: 'access', titleKey: 'page.access', icon: 'key', parent: 'safety' },
+  { id: 'persona', titleKey: 'page.persona', icon: 'person', parent: 'home' },
+  { id: 'safety', titleKey: 'page.safety', icon: 'shield', parent: 'home' },
+  { id: 'appearance', titleKey: 'page.appearance', icon: 'palette', parent: 'home' },
+  { id: 'data', titleKey: 'page.data', icon: 'archive', parent: 'home' },
+  { id: 'advanced', titleKey: 'page.advanced', icon: 'sliders', parent: 'home' },
+  { id: 'about', titleKey: 'page.about', icon: 'info', parent: 'home' },
 ];
 
 const PAGE_INDEX: ReadonlyMap<SettingsPageId, SettingsPageDef> = new Map(

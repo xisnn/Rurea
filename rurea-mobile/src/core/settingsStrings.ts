@@ -63,6 +63,8 @@ export const SETTINGS_STRINGS = {
   'row.about': '关于 Rurea',
 
   // 页内条目（搜索定位用）
+  'item.textSize': '字号',
+  'item.language': '语言',
   'item.theme': '外观主题',
   'item.brand': '品牌与标识',
   'item.haptics': '交互触感反馈',
@@ -116,6 +118,9 @@ export const SETTINGS_STRINGS = {
   'lowrisk.mute.title': '副屏运行时自动静音目标应用',
   'lowrisk.capsule.title': '全局悬浮胶囊',
   'search.alias.floatingCapsule': '悬浮球',
+  'search.alias.textSize': '字体大小',
+  // 看不懂现在的界面语言时，也能搜到。
+  'search.alias.language': 'Language 言語 语言 English 日本語 中文',
   'lowrisk.group.footnote': '这两项随时可以改回，不影响任务能否执行。',
   'danger.confirm.title': '确认开启？',
   'danger.confirm.body': '这一项会让 Rurea 做出平时不会做的操作，请确认当前任务可信。',

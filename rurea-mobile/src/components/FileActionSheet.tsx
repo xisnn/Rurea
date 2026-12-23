@@ -14,13 +14,16 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionModal as Modal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../design/theme';
 import { radius, space, type, weight } from '../design/tokens';
+import { LineIcon } from './LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 
 export interface MoreAction {
   /** 唯一标识，回调里用来区分 */
@@ -29,8 +32,8 @@ export interface MoreAction {
   label: string;
   /** 一行说明，告诉用户这个动作到底做什么 */
   hint?: string;
-  /** 左侧图标（emoji 或字符，避免引图标库） */
-  icon?: string;
+  /** 左侧线条图标 */
+  icon?: LineIconName;
   /** 危险动作（红色） */
   destructive?: boolean;
   /** 不可用（灰色，点了不响应） */
@@ -72,7 +75,7 @@ export function FileActionSheet({
           onStartShouldSetResponder={() => true}
         >
           <View style={styles.grabber} />
-          <Text style={styles.title} numberOfLines={2}>
+          <Text raw style={styles.title} numberOfLines={2}>
             {title}
           </Text>
 
@@ -94,7 +97,7 @@ export function FileActionSheet({
                   a.disabled ? { opacity: 0.4 } : null,
                 ]}
               >
-                <Text style={styles.icon}>{a.icon ?? '•'}</Text>
+                <LineIcon name={a.icon ?? 'dot'} size={20} color={a.destructive ? tv.colors.danger : tv.colors.textSecondary} style={styles.icon} />
                 <View style={styles.rowText}>
                   <Text
                     style={[
@@ -162,12 +165,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingHorizontal: space.md,
       borderRadius: radius.sm,
     },
-    icon: {
-      width: 28,
-      fontSize: 17,
-      textAlign: 'center',
-      color: C.textSecondary,
-    },
+    icon: { marginHorizontal: 4 },
     rowText: { flex: 1, marginLeft: space.sm },
     label: { color: C.text, fontSize: type.sm, fontWeight: weight.medium },
     hint: {

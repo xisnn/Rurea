@@ -1,9 +1,10 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '../i18n/native';
 import { HIG_ROW_MIN_HEIGHT, HIG_ROW_PADDING_H, HIG_ROW_TITLE_SIZE } from '../design/higLayout';
-import { useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { MotionPressable } from './MotionPressable';
+import { useReveal } from './useReveal';
 
 export function CollapsibleDrawer({ title, subtitle, header, headerStyle, accessibilityLabel, accessibilityHint, testID, open, onToggle, disabled = false, overlay, style, children }: {
   title?: string;
@@ -21,44 +22,15 @@ export function CollapsibleDrawer({ title, subtitle, header, headerStyle, access
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
-  const reduced = useMotionPreference();
-  const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const reveal = useReveal(open);
+  const { visible, natural, View: RevealView } = reveal;
   const [pressed, setPressed] = useState(false);
-  const [height, setHeight] = useState(0);
-  const measured = height > 0;
-  const visible = open || (!reduced && measured);
   // 关闭时上层可能已经清空预览，保留内容到退出结束。
   const lastBody = useRef<React.ReactNode>(null);
   useLayoutEffect(() => {
     if (open || !visible) lastBody.current = open ? children : null;
   }, [children, open, visible]);
 
-  useLayoutEffect(() => {
-    const toValue = open ? 1 : 0;
-    if (reduced || !measured) {
-      if (reduced || !open) progress.setValue(toValue);
-      if (!open) setHeight(0);
-      return;
-    }
-    const animation = Animated.timing(progress, {
-      toValue, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false,
-    });
-    animation.start(({ finished }) => { if (finished && !open) setHeight(0); });
-    return () => animation.stop();
-  }, [open, measured, reduced, progress]);
-
-  const rotate = useMemo(
-    () => progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
-    [progress],
-  );
-  const translateY = useMemo(
-    () => progress.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }),
-    [progress],
-  );
-  const animatedHeight = useMemo(
-    () => Animated.multiply(progress, height),
-    [progress, height],
-  );
   return (
     <View style={[styles.clip, style, (visible || pressed) && { backgroundColor: pressed ? colors.fillControl : colors.brandWash }]}>
       {overlay}
@@ -71,25 +43,20 @@ export function CollapsibleDrawer({ title, subtitle, header, headerStyle, access
           <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
           {!!subtitle && <Text style={[styles.subtitle, { color: colors.textTertiary }]}>{subtitle}</Text>}
         </View>}
-        <Animated.View accessible={false} style={{ transform: [{ rotate }] }}>
+        <RevealView accessible={false} style={reveal.chevronStyle}>
           <View style={[styles.chevron, { borderColor: colors.textSecondary }]} />
-        </Animated.View>
+        </RevealView>
       </MotionPressable>
       {visible && (
-        <Animated.View pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
+        <RevealView key={natural ? 'natural' : 'clipped'} pointerEvents={open ? 'auto' : 'none'} accessibilityElementsHidden={!open}
           importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-          style={[styles.clip, !reduced && { height: animatedHeight, opacity: progress }]}>
-          <View collapsable={false} style={!reduced && styles.measure}
-            onLayout={event => {
-              if (!open) return;
-              const next = event.nativeEvent.layout.height;
-              if (next > 0) setHeight(prev => (Math.abs(prev - next) >= 0.5 ? next : prev));
-            }}>
-            <Animated.View style={!reduced && { transform: [{ translateY }] }}>
+          style={[styles.clip, reveal.clipStyle]}>
+          <View collapsable={false} style={!natural && styles.measure} onLayout={reveal.onLayout}>
+            <RevealView style={reveal.shiftStyle}>
               {open ? children : lastBody.current}
-            </Animated.View>
+            </RevealView>
           </View>
-        </Animated.View>
+        </RevealView>
       )}
     </View>
   );

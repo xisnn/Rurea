@@ -3,7 +3,8 @@
  * 遵循苹果 HIG 规范：单行顶栏、Inset Grouped 分组卡、左缩进分割线、主钮右对齐、主题化 Switch、0 闪烁。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -30,16 +31,12 @@ import {
   HIG_ROW_TITLE_SIZE,
   higConcentricRadius,
 } from '../design/higLayout';
-import { animateListEdit, useMotionPreference } from '../design/motion';
+import { RemovableRows } from '../components/RemovableRows';
 import { switchColors } from '../design/switchColors';
 import { useTheme } from '../design/theme';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
 
 export function PeopleContextScreen({ active = true }: { active?: boolean }) {
-  const reduced = useMotionPreference();
-  const mayAnimate = useRef(false);
-  mayAnimate.current = active && !reduced;
-  useEffect(() => () => { mayAnimate.current = false; }, []);
 
   const tv = useTheme();
   const showDialog = useDialog();
@@ -158,7 +155,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
         toneNote: toneNote.trim(),
         aliases: parseAliasesInput(aliasesText),
       });
-      animateListEdit(!mayAnimate.current);
       setState(next);
       resetForm();
       setEditorOpen(false);
@@ -202,7 +198,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 setBusy(true);
                 try {
                   const next = await peopleContextClient.deletePerson(person.id);
-                  animateListEdit(!mayAnimate.current);
                   setState(next);
                   if (editingId === person.id) {
                     resetForm();
@@ -229,7 +224,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
       setError(null);
       try {
         const next = await peopleContextClient.deleteFact(personId, index);
-        animateListEdit(!mayAnimate.current);
         setState(next);
       } catch (failure) {
         setError(String((failure as Error)?.message ?? failure));
@@ -256,7 +250,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 setBusy(true);
                 try {
                   const next = await peopleContextClient.clearFacts(person.id);
-                  animateListEdit(!mayAnimate.current);
                   setState(next);
                 } catch (failure) {
                   setError(String((failure as Error)?.message ?? failure));
@@ -518,17 +511,17 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
             </Text>
           </View>
         ) : (
-          visiblePeople.map((person) => (
+          <RemovableRows>{visiblePeople.map((person) => (
             <View key={person.id} style={styles.personCard}>
               <View style={styles.personHeader}>
                 <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
+                  <Text raw style={styles.avatarText}>
                     {person.displayName.slice(0, 1)}
                   </Text>
                 </View>
                 <View style={styles.personTitleCol}>
                   <View style={styles.personNameRow}>
-                    <Text style={styles.personName} numberOfLines={1}>
+                    <Text raw style={styles.personName} numberOfLines={1}>
                       {person.displayName}
                     </Text>
                     {person.relationship ? (
@@ -566,7 +559,7 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
               {person.toneNote ? (
                 <View style={styles.toneRow}>
                   <Text style={styles.toneLabel}>口吻</Text>
-                  <Text style={styles.toneBody}>{person.toneNote}</Text>
+                  <Text raw style={styles.toneBody}>{person.toneNote}</Text>
                 </View>
               ) : null}
 
@@ -589,12 +582,12 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 {person.recentFacts.length === 0 ? (
                   <Text style={styles.emptyFactsText}>暂无近期前情要点</Text>
                 ) : (
-                  person.recentFacts.map((fact, idx) => (
-                    <React.Fragment key={`${person.id}-fact-${idx}`}>
+                  <RemovableRows gap={tv.space.xs}>{person.recentFacts.map((fact, idx) => (
+                    <View key={fact + '#' + person.recentFacts.slice(0, idx).filter(other => other === fact).length} style={styles.factItem}>
                       {idx > 0 ? <View style={styles.factDivider} /> : null}
                       <View style={styles.factRow}>
                         <Text style={styles.factBullet} accessible={false}>•</Text>
-                        <Text style={styles.factText}>{fact}</Text>
+                        <Text raw style={styles.factText}>{fact}</Text>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`删除前情：${fact}`}
@@ -605,12 +598,12 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                           <Text style={styles.factRemoveText}>×</Text>
                         </Pressable>
                       </View>
-                    </React.Fragment>
-                  ))
+                    </View>
+                  ))}</RemovableRows>
                 )}
               </View>
             </View>
-          ))
+          ))}</RemovableRows>
         )}
       </ScrollView>
     </View>
@@ -640,6 +633,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     switchRow: {
       minHeight: HIG_ROW_MIN_HEIGHT,
       paddingHorizontal: HIG_ROW_PADDING_H,
+      paddingVertical: 10,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -975,6 +969,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       fontSize: tv.type.xs,
       color: C.textFaint,
     },
+    factItem: { gap: tv.space.xs },
     factDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: C.border,

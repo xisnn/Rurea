@@ -262,5 +262,9 @@ class FloatingCapsuleAppearanceTest {
         assertEquals(CapsuleIdleFadePolicy.FADE_IN_MS, CapsuleIdleFadePolicy.transitionDurationMs(false, true))
         assertEquals(800L, CapsuleIdleFadePolicy.remainingDelayMs(lastActivityMs = 1_000L, nowMs = 4_000L))
         assertEquals(0L, CapsuleIdleFadePolicy.remainingDelayMs(lastActivityMs = 1_000L, nowMs = 9_000L))
+        // A pet stays up for 12 seconds.
+        assertEquals(4_000L, CapsuleIdleFadePolicy.remainingDelayMs(1_000L, 9_000L, CapsuleStyle.PEEK_CAT))
+        assertFalse(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, false, false, 1_000L, 12_999L, CapsuleStyle.PEEK_CAT))
+        assertTrue(CapsuleIdleFadePolicy.shouldDimAt(true, CapsuleSignal.IDLE, false, false, 1_000L, 13_000L, CapsuleStyle.PEEK_CAT))
     }
 }

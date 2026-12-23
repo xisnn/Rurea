@@ -51,6 +51,7 @@ import {
   subscribeSharedMessages,
 } from '../core/shareIntake';
 import { appendVoiceTranscript } from '../core/voiceHold';
+import { tr } from '../i18n/uiSettings';
 
 export const CONSENT_KEY = 'agent_consent_v1';
 const isAppForeground = () => AppState.currentState === 'active';
@@ -464,7 +465,7 @@ export function useAgentButlerIntake(params: {
         bumpComposerFocus();
       } else if (next.route === 'assistant') {
         if (next.text) {
-          handleDraftChange(appendVoiceTranscript(draft, '当前页面摘要\n' + next.text, maxDraft));
+          handleDraftChange(appendVoiceTranscript(draft, tr('当前页面摘要') + '\n' + next.text, maxDraft));
         } else {
           showDialog(
             '页面内容未带入',

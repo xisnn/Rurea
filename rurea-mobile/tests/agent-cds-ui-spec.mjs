@@ -237,6 +237,9 @@ test('AgentApprovalCard folds raw parameters/digest by default, disables allow o
   // Raw JSON details stay folded behind toggle until opened.
   assert.doesNotMatch(h.text(), /校验摘要 abcdef123456/);
   assert.match(h.text(), /点击屏幕元素 · e12/);
+  // 工具图标要画出来，不能把图标名当文字印在卡片上。
+  const { icon } = describeAgentTool('phone_tap');
+  assert.ok(!h.nodes().some(node => node.type === 'Text' && node.children.includes(icon)));
   assert.match(h.text(), /剩余 4:59 后自动拒绝/);
 
   h.button('查看完整参数与校验摘要').props.onPress();
@@ -515,9 +518,9 @@ test('RureaLiveAvatar motion helpers, WebP assets, reduceMotion fallback, and we
     variant: 'hero', visible: false, reduceMotionOverride: false,
   });
   assert.deepEqual(coveredHero.nodes().find(node => node.type === 'Image').props.source, staticImages[0].props.source);
-  assert.notEqual(
-    livePortrait.props.source,
-    staticImages[0].props.source,
+  assert.equal(livePortrait.props.source, staticImages[0].props.source, 'the still portrait stays underneath while resting');
+  assert.ok(
+    liveImages.some((node) => node.props.source !== staticImages[0].props.source && !node.props.accessibilityLabel),
     'live animated hero and static reduceMotion hero should reference distinct image assets',
   );
 

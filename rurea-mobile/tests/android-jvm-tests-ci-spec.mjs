@@ -90,6 +90,7 @@ const EXPECTED = {
   // P4-0.2 新增 4 个 isStaleScreen 安全方向负向测试（10 -> 14）。
   'ScreenGuardTest.kt': 20,
   'ScreenSettleTest.kt': 6,
+  'SpeechLevelsTest.kt': 3,
   'PhoneOpenPolicyTest.kt': 5,
   // P6-next：审批节点身份绑定（9）+ 自定义输入 guarded fallback 契约（12）。
   'ApprovalNodeBindingTest.kt': 9,
@@ -225,6 +226,8 @@ const EXPECTED = {
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。
   'CapsuleDragMotionTest.kt': 9,
+  // 桌宠自己的动作：睡着与醒来、戳一下、甩晕与生闷气、听人说话、没人理时停止重画、贴边不露缝、伸懒腰不变脸也不被窗口裁掉。
+  'CapsulePetMotionTest.kt': 15,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
@@ -232,6 +235,7 @@ const EXPECTED = {
   'MiniAppCapabilitiesTest.kt': 11,
   // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
   'CrashRecordsTest.kt': 16,
+  'UiTextTest.kt': 7,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

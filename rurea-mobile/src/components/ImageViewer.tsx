@@ -1,7 +1,8 @@
 /** Shared full-screen viewer for chat attachments and delivered images. */
 import { useDialog } from './RureaDialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, FlatList, Image, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, Image, PanResponder, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { MotionModal as Modal } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -232,7 +233,7 @@ export function ImageViewer({ visible, images, initialIndex = 0, onClose, onLong
                       {item.onRetry ? <Pressable onPress={() => { if (latest.current.visible && liveScope.current === scope && latest.current.images[pageIndex]?.uri === item.uri) { setBroken(previous => new Set([...previous].filter(uri => uri !== item.uri))); item.onRetry?.(); } }} accessibilityRole="button" accessibilityLabel="重试加载图片" style={styles.control}>
                         <Text style={styles.controlText}>点击重试</Text>
                       </Pressable> : null}
-                    </View> : !item.uri ? <ActivityIndicator color="#fff" accessibilityLabel="正在加载图片" /> : (
+                    </View> : !item.uri ? <ActivityIndicator color="#fff" accessibilityLabel={tr('正在加载图片')} /> : (
                       <Animated.View testID={`image-transform-${pageIndex}`} style={{ width: viewport.width, height: viewport.height,
                         transform: active ? [{ translateX: pan.x }, { translateY: pan.y }, { scale }] : [] }}>
                         <Pressable onPress={onTap} onLongPress={() => handleLongPress(item)} style={styles.imageTouch} accessibilityRole="imagebutton" accessibilityLabel={item.caption || '图片，双击放大'}>
@@ -251,10 +252,10 @@ export function ImageViewer({ visible, images, initialIndex = 0, onClose, onLong
                   </View>
                 );
               }} />
-          ) : <ActivityIndicator color="#fff" accessibilityLabel="正在加载图片" />}
+          ) : <ActivityIndicator color="#fff" accessibilityLabel={tr('正在加载图片')} />}
         </View>
         <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
-          {current.caption ? <Text style={styles.caption} numberOfLines={2}>{current.caption}</Text> : null}
+          {current.caption ? <Text raw style={styles.caption} numberOfLines={2}>{current.caption}</Text> : null}
           {images.length > 1 ? <View style={styles.navigation}>
             <Pressable onPress={() => goTo(index - 1)} disabled={index === 0} accessibilityRole="button" accessibilityLabel="上一张图片" style={[styles.control, index === 0 && styles.disabled]}><Text style={styles.controlText}>上一张</Text></Pressable>
             <Pressable onPress={() => goTo(index + 1)} disabled={index === images.length - 1} accessibilityRole="button" accessibilityLabel="下一张图片" style={[styles.control, index === images.length - 1 && styles.disabled]}><Text style={styles.controlText}>下一张</Text></Pressable>

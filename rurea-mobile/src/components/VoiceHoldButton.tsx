@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  AppState,
+  DeviceEventEmitter,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { voiceHoldDragOffset } from '../core/gesturePhysics';
 import { haptic } from '../design/haptics';
 import { MOTION, useMotionPreference } from '../design/motion';
@@ -217,10 +227,10 @@ export function VoiceHoldButton({ enabled, onResult, onInstallPack }: {
           </View>
         ) : null}
         {zone !== 'idle' && !finishing && <Text style={{ color: tv.colors.textTertiary, fontSize: 11, marginTop: 6 }}>松手写入草稿 · 上滑直发 · 继续上滑取消</Text>}
-        {!!transcript && <Text numberOfLines={3} style={{ color: tv.colors.text, fontSize: 14, lineHeight: 20, marginTop: 6 }}>{transcript}</Text>}
+        {!!transcript && <Text raw numberOfLines={3} style={{ color: tv.colors.text, fontSize: 14, lineHeight: 20, marginTop: 6 }}>{transcript}</Text>}
       </Animated.View>
     ) : null}
-    <Animated.View accessible accessibilityRole="button" accessibilityLabel="按住说话" accessibilityHint="上滑发送，继续上滑取消"
+    <Animated.View accessible accessibilityRole="button" accessibilityLabel={tr('按住说话')} accessibilityHint={tr('上滑发送，继续上滑取消')}
       accessibilityState={{ disabled: !enabled, busy: finishing }}
       onStartShouldSetResponder={() => enabled && !finishing}
       onResponderGrant={event => { void begin(event.nativeEvent.pageY); }}

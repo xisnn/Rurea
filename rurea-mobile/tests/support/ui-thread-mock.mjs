@@ -33,6 +33,7 @@ export function createUiThreadMock(useRef) {
           next.callback?.(true);
         } else if (next?.isAnimation) {
           running = next;
+          next.from = current;
           next.live = true;
           next.finish = () => {
             if (!next.live) throw new Error('animation was already cancelled');
@@ -58,7 +59,7 @@ export function createUiThreadMock(useRef) {
     return gesture;
   };
 
-  const easing = Object.assign(() => 0, { bezier: () => 'bezier', out: (x) => x, in: (x) => x, quad: 'quad', cubic: 'cubic' });
+  const easing = Object.assign(() => 0, { bezier: () => 'bezier', out: (x) => `out:${x}`, in: (x) => x, quad: 'quad', cubic: 'cubic' });
   const modules = {
     'react-native-reanimated': {
       __esModule: true,

@@ -10,6 +10,7 @@ function load(file, modules) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(code, { exports, require: name => {
+    if (name === '../i18n/native') return { ...modules['react-native'], tr: text => text, useAppTextScale: () => 1 };
     assert.ok(name in modules, 'Unexpected import: ' + name);
     return modules[name];
   } });
@@ -45,6 +46,7 @@ function harness(patch = {}) {
     '../design/motion': { useMotionPreference: () => true },
     './ThemedTextInput': { ThemedTextInput: 'TextInput' },
     './MotionCollapse': { MotionCollapse: 'MotionCollapse' },
+    './LineIcon': { LineIcon: 'LineIcon' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './FileTypeBadge': { FileTypeBadge: 'FileTypeBadge' },
     '../core/voiceCall': load('core/voiceCall.ts', {}),

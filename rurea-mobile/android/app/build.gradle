@@ -262,9 +262,17 @@ def stageBuiltinSandboxAssets = tasks.register('stageBuiltinSandboxAssets', Sync
     into(layout.buildDirectory.dir('generated/builtinSandboxAssets'))
 }
 android.sourceSets.main.assets.srcDir(stageBuiltinSandboxAssets)
+
+// 通知和悬浮窗与前端共用同一份翻译词表。
+def stageUiMessages = tasks.register('stageUiMessages', Sync) {
+    from(file('../../src/i18n/messages.json'))
+    into(layout.buildDirectory.dir('generated/uiMessages/i18n'))
+}
+android.sourceSets.main.assets.srcDir(files(layout.buildDirectory.dir('generated/uiMessages')).builtBy(stageUiMessages))
 tasks.named('preBuild').configure {
     dependsOn(buildSpeechDecoder)
     dependsOn(stageBuiltinSandboxAssets)
+    dependsOn(stageUiMessages)
 }
 
 // ── release 签名强制检查（执行阶段）────────────────────────────────

@@ -97,6 +97,7 @@ function fixture({ uiThread = false } = {}) {
       return [slot.value, value => { assert.equal(unmounted,false,'state update after unmount'); slot.value=typeof value==='function'?value(slot.value):value; }];
     },
     useMemo(fn,deps) { const i=cursor++; if(!slots[i] || !equal(slots[i].deps,deps))slots[i]={value:fn(),deps}; return slots[i].value; },
+    useCallback(fn,deps) { return react.useMemo(()=>fn,deps); },
     useEffect(fn,deps) { const i=cursor++; if(!slots[i]||!equal(slots[i].deps,deps))pending.push(()=>{slots[i]?.cleanup?.();slots[i]={deps,cleanup:fn()};}); },
     useLayoutEffect(fn,deps) { const i=cursor++; if(!slots[i]||!equal(slots[i].deps,deps))pending.push(()=>{slots[i]?.cleanup?.();slots[i]={deps,cleanup:fn()};}); },
   };
@@ -127,14 +128,16 @@ function fixture({ uiThread = false } = {}) {
     vm.runInNewContext(code+extra,{exports,require(name){
       if(name==='react')return {...react,default:react};
       if(name==='react-native')return native;
+      if(name==='../i18n/native')return {...native,tr:text=>text,useUiLabels:props=>props};
       if(ui&&name in ui.modules)return ui.modules[name];
       if(name==='../design/haptics')return {haptic() {}};
       if(name==='../nav/NavigationPane')return {useNavigationInput:()=>()=>env.acceptsNavigationInput};
       if(name==='../design/higLayout')return {};
+      if(name==='./useReveal')return load('components/useReveal.ts');
       if(name==='./MotionPressable')return {MotionPressable:'Pressable'};
       if(name==='../design/theme')return {useTheme:()=>({colors:{}}),useThemeOptional:()=>({colors:{brand:'#756497'}})};
       if(name==='../core/gesturePhysics')return load('core/gesturePhysics.ts');
-      if(name==='../design/motion')return {MOTION:{press:100,enter:160,exit:120,sheetEnter:300,sheetExit:220,reducedFade:120},useMotionPreference:()=>env.reduced};
+      if(name==='../design/motion')return {MOTION:{press:100,enter:160,exit:120,sheetEnter:300,sheetExit:220,layout:240,reducedFade:120},useMotionPreference:()=>env.reduced};
       throw new Error('Unexpected import '+name);
     }});
     return exports;
@@ -166,6 +169,31 @@ test('from Android 15 on, pop-ups behind the status bar make room for the keyboa
     assert.equal(popup(35, look), false, 'other pop-ups are resized by React Native itself');
     assert.equal(popup(34, { ...look, statusBarTranslucent: true }), false, 'older systems resize every window');
   }
+});
+
+test('Esc on a real keyboard goes through the page in every pop-up, instead of the system closing it', () => {
+  const popup = (Version, props) => {
+    const f = fixture();
+    Object.assign(f.native, { Platform: { OS: 'android', Version }, requireNativeComponent: name => name });
+    const { MotionModal } = f.load('components/MotionModal.tsx');
+    const names = [];
+    const walk = node => {
+      if (!node || typeof node !== 'object') return;
+      if (typeof node.type === 'function') return walk(node.type(node.props));
+      names.push(node.type);
+      node.children.flat(Infinity).forEach(walk);
+    };
+    walk(f.render(MotionModal, { visible: true, onRequestClose() {}, ...props }));
+    return names.includes('RureaPopupEscape');
+  };
+  for (const look of [{ transparent: true, animationType: 'fade', sheet: true }, { animationType: 'slide' }]) {
+    assert.equal(popup(36, look), true);
+    assert.equal(popup(28, look), true);
+    assert.equal(popup(27, look), false, 'the listener it relies on starts with Android 9');
+  }
+  const native = file => fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/' + file, import.meta.url), 'utf8');
+  assert.match(native('PopupEscape.kt'), /getName\(\) = "RureaPopupEscape"/);
+  assert.match(native('AgentModule.kt'), /PopupEscapeViewManager\(\)/);
 });
 
 test('handle zone claims the sheet at any content offset while content still yields', () => {
@@ -242,6 +270,30 @@ test('disabled, reduced-motion and backdrop targets do not animate',()=>{
   const h=fixture();h.env.reduced=true;const {MotionPressable}=h.load('components/MotionPressable.tsx');h.render(MotionPressable,{onPress(){}}).props.onPressIn({});assert.equal(h.animations.length,0);
 });
 
+test('every see-through pop-up also covers the status bar', () => {
+  const root = new URL('../src/', import.meta.url);
+  const files = fs.readdirSync(root, { recursive: true }).map(String).filter((name) => name.endsWith('.tsx'));
+  let checked = 0;
+  for (const file of files) {
+    const text = fs.readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+    const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node) => {
+      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(Motion)?Modal$/.test(node.tagName.getText(tree))) {
+        const props = node.attributes.properties;
+        const names = props.filter(ts.isJsxAttribute).map((prop) => prop.name.getText(tree));
+        const seeThrough = props.some((prop) => /^transparent(?!=\{false\})/.test(prop.getText(tree)));
+        if (seeThrough && !props.some(ts.isJsxSpreadAttribute)) {
+          checked += 1;
+          assert.ok(names.includes('statusBarTranslucent'), `${file}: a light strip would stay above the scrim`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+  }
+  assert.ok(checked >= 15, `only ${checked} pop-ups found`);
+});
+
 function modalFixture(){const h=fixture();const {Fading}=h.load('components/MotionModal.tsx','\nexports.Fading=FadingModal;');return {...h,Fading};}
 
 test('overlay waits for native presentation and preserves content while exiting',()=>{
@@ -316,6 +368,43 @@ test('sheet retains its native presentation across a mid-exit reversal', () => {
   assert.ok(h.render(h.Fading, props));
 });
 
+test('a sheet that was pulled off the screen gives the page back at once', () => {
+  const pulled = (reduced) => {
+    const h = fixture();
+    const mod = h.load('components/MotionModal.tsx', '\nexports.Fading=FadingModal;exports.dragContext=SheetDragContext;');
+    h.env.reduced = reduced;
+    let closed = 0;
+    const props = {sheet:true, visible:true, children:'panel', onRequestClose(){closed++;}};
+    const tree = h.render(mod.Fading, props);
+    tree.props.onShow({});
+    h.animations.at(-1).finish();
+    const find = (node) => node?.type === mod.dragContext.Provider && node.props.value?.requestClose
+      ? node.props.value : (node?.children ?? []).map(find).find(Boolean);
+    find(tree).requestClose();
+    assert.equal(closed, 1);
+    const before = h.animations.length;
+    h.render(mod.Fading, {...props, visible:false});
+    return { h, mod, props, gone: h.render(mod.Fading, {...props, visible:false}) === null, more: h.animations.length - before };
+  };
+  const swiped = pulled(false);
+  assert.equal(swiped.gone, true, 'no invisible window may stay in front of the page');
+  assert.equal(swiped.more, 0);
+
+  // Opened again and closed with a button, it slides out as usual.
+  const { h, mod, props } = swiped;
+  h.render(mod.Fading, props);
+  h.render(mod.Fading, props).props.onShow({});
+  h.animations.at(-1).finish();
+  h.render(mod.Fading, {...props, visible:false});
+  assert.equal(h.animations.at(-1).config.duration, 220);
+  assert.notEqual(h.render(mod.Fading, {...props, visible:false}), null);
+
+  // With reduced motion the panel did not move, so it still fades.
+  const still = pulled(true);
+  assert.equal(still.gone, false);
+  assert.equal(still.more, 1);
+});
+
 test('sheet under reduced motion uses opacity only and finishes within 150ms', () => {
   const h = modalFixture();
   h.env.reduced = true;
@@ -347,18 +436,14 @@ test('Android animator scale alone suppresses motion and a late read cannot undo
   h.unmount(); assert.equal(removed, true);
 });
 
-test('continuous easing shares Android control points and discrete list edits respect preference', () => {
-  const h = fixture(), edits = [];
+test('continuous easing shares Android control points', () => {
+  const h = fixture();
   h.native.Easing.bezier = (...points) => points;
-  h.native.LayoutAnimation = {configureNext: config => edits.push(config)};
   const source = fs.readFileSync(new URL('../src/design/motion.tsx', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
   const exports = {};
   vm.runInNewContext(code, {exports, require:name => name === 'react-native' ? h.native : {}});
   assert.deepEqual([...exports.continuity], [.32,.72,0,1]);
-  exports.animateListEdit(true); assert.equal(edits.length, 0);
-  exports.animateListEdit(false); assert.equal(edits.length, 1);
-  assert.equal(edits[0].duration, 220); assert.equal(edits[0].update.type, 'easeInEaseOut');
 });
 
 test('dialog panel scales from .95 with an independent scrim; Reduce Motion removes scale', () => {
@@ -416,6 +501,38 @@ test('drawer rotates and reveals via one 240ms progress, ignoring invalid measur
   assert.equal(render(false).children[2].props.pointerEvents, 'none');
   h.animations.at(-1).finish();
   assert.equal(render(false).children[2], false);
+});
+
+test('on the device a drawer opens on the UI thread, follows growing content and unmounts only after closing', () => {
+  const h = fixture({ uiThread: true });
+  const { CollapsibleDrawer } = h.load('components/CollapsibleDrawer.tsx');
+  const draw = open => h.render(CollapsibleDrawer, { open, title: '步骤', children: 'steps' });
+  const body = tree => tree.children[2];
+  const clip = tree => body(tree).props.style[1].current;
+  assert.equal(body(draw(false)), false);
+  const opened = draw(true);
+  assert.equal(body(opened).type, 'ReanimatedView');
+  assert.deepEqual({ ...clip(opened) }, { height: 0, opacity: 0 }, 'nothing shows before the content is measured');
+  const layout = height => body(draw(true)).children[0].props.onLayout({ nativeEvent: { layout: { height } } });
+  layout(120);
+  assert.equal(h.ui.animations.length, 1);
+  assert.equal(h.ui.animations[0].config.duration, 240);
+  h.ui.animations[0].finish(); h.ui.flush();
+  layout(180);
+  assert.equal(clip(draw(true)).height, 180);
+  assert.equal(h.ui.animations.length, 1, 'growing content needs no second animation');
+
+  const closing = draw(false);
+  assert.equal(body(closing).props.pointerEvents, 'none');
+  assert.ok(body(draw(false)), 'still there while it closes');
+  h.ui.animations.at(-1).finish(); h.ui.flush();
+  assert.equal(body(draw(false)), false);
+
+  // 收到一半又展开：旧动画的完成回调不能把内容卸掉。
+  draw(true); layout(100); h.ui.animations.at(-1).finish(); h.ui.flush();
+  draw(false); draw(true); h.ui.flush();
+  assert.ok(body(draw(true)));
+  h.unmount();
 });
 
 test('MotionPressable fast-paths avoid Animated.Value and flatten for none/reduced targets and skip transforms for row targets', () => {
@@ -486,7 +603,7 @@ function uiSheet(exportName, { reduced = false } = {}) {
     for (const animation of f.ui.animations) if (animation.live) animation.finish();
     f.ui.flush();
   };
-  return { drag, settle, finger: () => f.ui.finger(() => pan) };
+  return { drag, settle, animations: () => f.ui.animations, finger: () => f.ui.finger(() => pan) };
 }
 
 for (const panel of ['SheetPanel', 'SheetScrollPanel']) {
@@ -504,6 +621,22 @@ for (const panel of ['SheetPanel', 'SheetScrollPanel']) {
     assert.equal(drag.closed, 0);
     assert.equal(drag.uiDragY.value, 0);
     assert.equal(drag.uiScrimFactor.value, 1);
+  });
+
+  test(`UI thread ${panel}: a released sheet leaves at the speed of the finger and never starts slowly`, () => {
+    const exit = (velocity) => {
+      const { animations, finger } = uiSheet(panel);
+      finger().down(200, 150).move(200, 180).move(200, 340).up({ y: velocity });
+      return animations().at(-1);
+    };
+    const flick = exit(4000), slow = exit(600);
+    const distance = flick.toValue - flick.from;
+    assert.ok(distance > 0);
+    // An ease-out-quad curve starts at 2 x distance / duration: that must match the finger.
+    assert.ok(Math.abs((2 * distance) / flick.config.duration - 4) < 0.01 || flick.config.duration === 120);
+    assert.ok(flick.config.duration < slow.config.duration);
+    assert.ok(slow.config.duration <= 220);
+    assert.equal(flick.config.easing, 'out:quad');
   });
 
   test(`UI thread ${panel}: a stray tap while the sheet slides out does not bring it back`, () => {

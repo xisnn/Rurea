@@ -1,9 +1,12 @@
+import { isDefaultTitle } from '../core/agentPersistence';
 import React, {useEffect, useMemo, useState} from 'react';
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {agentClient, type ChatHit} from '../core/agent';
 import {useTheme} from '../design/theme';
 import {MotionPressable as Pressable} from './MotionPressable';
 import {ThemedTextInput} from './ThemedTextInput';
+import { LineIcon } from './LineIcon';
 
 export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
   const tv = useTheme();
@@ -48,17 +51,13 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
           onPress={() => setOpen(true)}
           style={styles.trigger}
         >
-          <Text style={styles.triggerGlyph} accessible={false}>
-            ⌕
-          </Text>
+          <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
           <Text style={styles.triggerText}>搜索聊天</Text>
         </Pressable>
       ) : (
         <View style={styles.openBox}>
           <View style={styles.inputRow}>
-            <Text style={styles.triggerGlyph} accessible={false}>
-              ⌕
-            </Text>
+            <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
             <ThemedTextInput
               autoFocus
               value={query}
@@ -95,10 +94,10 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
                   onPress={() => onHit(hit)}
                   style={[styles.hitRow, idx > 0 ? styles.hitSep : null]}
                 >
-                  <Text numberOfLines={1} style={styles.hitTitle}>
+                  <Text raw={!isDefaultTitle(hit.title)} numberOfLines={1} style={styles.hitTitle}>
                     {hit.title}
                   </Text>
-                  <Text numberOfLines={2} style={styles.hitSnippet}>
+                  <Text raw numberOfLines={2} style={styles.hitSnippet}>
                     {hit.snippet}
                   </Text>
                 </Pressable>
@@ -126,7 +125,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
     },
-    triggerGlyph: {color: C.textTertiary, fontSize: 15, fontWeight: '600'},
     triggerText: {color: C.textSecondary, fontSize: tv.type.xs + 0.5, fontWeight: '500'},
     openBox: {
       overflow: 'hidden',

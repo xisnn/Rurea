@@ -5,12 +5,14 @@
  * - 原始 JSON 参数与校验摘要默认收起在详情区，支持按需展开审阅。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { DiffPreviewRow } from './ToolCard';
 import { continuity, MOTION, useMotionPreference } from '../design/motion';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
 import { useTheme } from '../design/theme';
 import { APPROVAL_BACKGROUND_LOST_TEXT, type AgentApproval } from '../core/agent';
 import { summarizeApprovalAction } from '../core/agentUi';
@@ -71,7 +73,7 @@ export function AgentApprovalCard({
       <View style={[styles.card, isDangerTone ? styles.cardDanger : styles.cardWarning]}>
         <View style={styles.headerRow}>
           <View style={[styles.iconBox, { backgroundColor: riskBadgeColors.bg }]}>
-            <Text style={[styles.iconChar, { color: riskBadgeColors.text }]}>{summary.toolIcon}</Text>
+            <LineIcon name={summary.toolIcon} size={20} color={riskBadgeColors.text} />
           </View>
 
           <View style={styles.titleCol}>
@@ -105,7 +107,7 @@ export function AgentApprovalCard({
 
         {approval.fileDiff ? <View style={styles.diffBox}>
           <View style={styles.diffHeader}>
-            <Text style={styles.diffPath} numberOfLines={1}>{approval.fileDiff.path}</Text>
+            <Text raw style={styles.diffPath} numberOfLines={1}>{approval.fileDiff.path}</Text>
             {approval.fileDiff.added != null ? (
               <View style={styles.diffStats}>
                 <View style={[styles.diffStatPill, { backgroundColor: tv.colors.successWash }]}>
@@ -126,7 +128,7 @@ export function AgentApprovalCard({
             {summary.previewArgs.map((item, idx) => (
               <View key={`${item.label}-${idx}`} style={[styles.previewRow, idx > 0 ? styles.previewRowSep : null]}>
                 <Text style={styles.previewLabel}>{item.label}</Text>
-                <Text style={styles.previewValue} numberOfLines={2} selectable>
+                <Text raw={item.value !== '未指定'} style={styles.previewValue} numberOfLines={2} selectable>
                   {item.value}
                 </Text>
               </View>
@@ -151,8 +153,9 @@ export function AgentApprovalCard({
         ) : null}
 
         <CollapsibleDrawer open={detailsOpen} onToggle={() => setDetailsOpen((prev) => !prev)}
-          title={detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}
-          style={styles.detailToggle}>
+          accessibilityLabel={detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}
+          header={<Text style={styles.detailToggleText}>{detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}</Text>}
+          headerStyle={styles.detailToggleHead} style={styles.detailToggle}>
           <View style={styles.detailBox}>
             <Text style={styles.digestLine}>
               校验摘要 {approval.digest.slice(0, 12)}… · 工具名 {approval.toolName}
@@ -162,8 +165,8 @@ export function AgentApprovalCard({
             ) : (
               argEntries.map(([key, value]) => (
                 <View key={key} style={styles.argRow}>
-                  <Text style={styles.argKey}>{key}</Text>
-                  <Text style={styles.argValue} selectable>
+                  <Text raw style={styles.argKey}>{key}</Text>
+                  <Text raw style={styles.argValue} selectable>
                     {typeof value === 'string' ? value : JSON.stringify(value)}
                   </Text>
                 </View>
@@ -249,7 +252,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconChar: { fontSize: 15, fontWeight: '700' },
     titleCol: { flex: 1, minWidth: 0 },
     title: { color: C.text, fontSize: tv.type.sm + 0.5, fontWeight: '600' },
     metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 },
@@ -339,6 +341,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     },
     alertText: { color: C.danger, fontSize: tv.type.xs, lineHeight: tv.type.xs * 1.48, fontWeight: '500' },
     detailToggle: { marginHorizontal: -tv.space.lg, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    detailToggleHead: { minHeight: tv.layout.controlHeight, paddingHorizontal: tv.space.lg, paddingVertical: tv.space.sm },
+    detailToggleText: { flex: 1, color: C.textSecondary, fontSize: tv.type.sm, fontWeight: '500' },
     detailBox: {
       marginHorizontal: tv.space.lg,
       padding: tv.space.sm + 2,

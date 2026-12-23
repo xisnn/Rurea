@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { useTheme } from '../design/theme';
 import {
   HIG_ACTION_ROW,

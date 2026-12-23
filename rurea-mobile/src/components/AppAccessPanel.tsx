@@ -2,7 +2,8 @@ import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Switch, Text, tr } from '../i18n/native';
 import { HIG_GROUP_RADIUS, HIG_INSET_MARGIN } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { settingsText } from '../core/settingsStrings';
@@ -115,7 +116,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
     <SettingsCard>
       {capsuleAvailable ? <SettingsRow
         first
-        icon="◎"
+        icon="capsule"
         title={settingsText('lowrisk.capsule.title')}
         subtitle="贴边查看任务，双击收集当前屏幕"
         trailing="switch"
@@ -134,7 +135,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       ) : null}
       <SettingsRow
         first={!capsuleAvailable}
-        icon="♪"
+        icon="volumeOff"
         title={settingsText('lowrisk.mute.title')}
         subtitle="只静音后台画面里打开的应用"
         trailing="switch"
@@ -144,7 +145,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       />
     </SettingsCard>
     <DangerSwitchCard
-      icon="↻"
+      icon="refresh"
       title={settingsText('danger.repair.title')}
       footnote={settingsText('danger.repair.footnote')}
       checked={repair}
@@ -180,7 +181,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
     </CollapsibleDrawer>
     {filtered.map((app, index) => <View key={app.packageName} style={[styles.row, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tv.colors.border }]}>
       <View style={styles.info}>
-        <Text style={{ color: tv.colors.text, fontSize: 14.5, fontWeight: '600' }}>{app.name}{app.recommended ? ' · 建议禁用' : ''}</Text>
+        <Text raw style={{ color: tv.colors.text, fontSize: 14.5, fontWeight: '600' }}>{app.name}{app.recommended ? ` · ${tr('建议禁用')}` : ''}</Text>
         {advancedOpen ? (
           <Text style={[styles.package, { color: tv.colors.textSecondary }]} numberOfLines={1}>{app.packageName}</Text>
         ) : null}

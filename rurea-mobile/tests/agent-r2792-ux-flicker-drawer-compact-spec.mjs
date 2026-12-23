@@ -166,6 +166,7 @@ function createAnimatedHookHarness({ reduced = false, width = 411, height = 890,
   const modules = {
     react: { ...react, default: react },
     'react-native': native,
+    '../i18n/native': { ...native, tr: text => text, useUiLabels: props => props },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) },
     '../design/motion': {
       useMotionPreference: () => env.reduced,
@@ -180,6 +181,8 @@ function createAnimatedHookHarness({ reduced = false, width = 411, height = 890,
     './ChatSearch': { ChatSearch: 'ChatSearch' },
     './BuddyAvatar': { BuddyAvatar: 'BuddyAvatar' },
     './MotionModal': { MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim' },
+    './LineIcon': { LineIcon: 'LineIcon' },
+    './RemovableRows': { RemovableRows: 'RemovableRows' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './OpticalCapsule': { OpticalCapsule: 'OpticalCapsule' },
     './RureaLiveAvatar': { RureaLiveAvatar: 'RureaLiveAvatar' },
@@ -484,6 +487,7 @@ test('AgentSandboxScreen keeps SHA-256 import guard, isolates import from downlo
 
   const screen = componentHarness('screens/AgentSandboxScreen.tsx', 'AgentSandboxScreen', { active: true }, {
     'react-native': native,
+    '../i18n/native': { ...native, tr: text => text, useUiLabels: props => props },
     '../components/MotionPressable': { MotionPressable: 'Button' },
     '../nav/NavHost': { useNav: () => ({ pop: () => {} }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },

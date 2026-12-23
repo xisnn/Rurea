@@ -11,8 +11,10 @@ import com.dshpocket.agent.core.CapsuleOptics
 internal class AccessibilityOverlayUi(private val service: AccessibilityService) {
     private val readingFace by lazy { androidx.core.content.res.ResourcesCompat.getFont(service, com.dshpocket.R.font.rurea_reading) }
 
-    fun readingLabel(value: String, size: Float) = label(value, size).apply {
-        typeface = readingFace ?: android.graphics.Typeface.SERIF
+    /** raw 用于 AI 或用户写的内容，原样显示。 */
+    fun readingLabel(value: String, size: Float, raw: Boolean = false) = label(value, size, raw).apply {
+        // 内置宋体没有假名，日语界面用系统衬线体。
+        typeface = readingFace?.takeIf { com.dshpocket.agent.core.UiText.language != "ja" } ?: android.graphics.Typeface.SERIF
         setLineSpacing(dp(4).toFloat(), 1f)
     }
     val windows = service.getSystemService(WindowManager::class.java)
@@ -62,9 +64,9 @@ internal class AccessibilityOverlayUi(private val service: AccessibilityService)
         setStroke(dp(1), border)
     }
 
-    fun label(value: String, size: Float = 14f) = TextView(service).apply {
-        text = value
-        textSize = size
+    fun label(value: String, size: Float = 14f, raw: Boolean = false) = TextView(service).apply {
+        text = if (raw) value else uiText(value)
+        textSize = size * UiPreferences.textScale
         includeFontPadding = false
         setTextColor(ink)
     }

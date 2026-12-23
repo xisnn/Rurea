@@ -280,7 +280,7 @@ class LocalUtilityTools(
                 putExtra(Intent.EXTRA_TEXT, text)
                 if (subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject.take(120))
             }
-            val chooser = Intent.createChooser(sendIntent, subject.ifEmpty { "分享内容" })
+            val chooser = Intent.createChooser(sendIntent, subject.ifEmpty { uiText("分享内容") })
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             app.startActivity(chooser)
             return ToolOutput(ToolStatus.OK, "已打开系统分享面板（${text.length} 字）")

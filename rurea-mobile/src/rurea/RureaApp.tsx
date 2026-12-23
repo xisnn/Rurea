@@ -10,6 +10,8 @@ import { MotionProvider } from '../design/motion';
 import { themeLabels, type ThemeMode } from '../design/tokens';
 import { localConfiguration } from '../core/localConfiguration';
 import { hydrateBrand } from '../core/brand';
+import { getUiSettings, hydrateUiSettings, subscribeUiSettings, TEXT_SCALE } from '../i18n/uiSettings';
+import { getOutpostAgentNative } from '../core/outpostBridge';
 import { agentClient } from '../core/agent';
 import { resolveSplashStatusBar } from '../core/brandSplash';
 import { NavHost, type Screen } from '../nav/NavHost';
@@ -22,18 +24,27 @@ import { settingsPage } from '../core/settingsHealth';
 
 const THEME_KEY = 'rurea_theme_v1';
 
+/** 通知、悬浮胶囊由原生层绘制，用同一份语言和字号。 */
+function tellNativeUiSettings() {
+  const { language, textSize } = getUiSettings();
+  getOutpostAgentNative<{ setUiPreferences?: (language: string, textScale: number) => void }>()
+    ?.setUiPreferences?.(language, TEXT_SCALE[textSize]);
+}
+
 function readThemeMode(raw: string | null): ThemeMode {
   return raw && raw in themeLabels ? (raw as ThemeMode) : 'warm';
 }
 
 function ThemeHydrator({ onReady }: { onReady: () => void }) {
   const { setMode } = useTheme();
+  useEffect(() => subscribeUiSettings(tellNativeUiSettings), []);
   useEffect(() => {
     let cancelled = false;
     // Brand identity and the appearance mode are independent; both must land
     // before the splash dismisses so the first frame is already on-brand.
     Promise.all([
       hydrateBrand().catch(() => {}),
+      hydrateUiSettings().then(tellNativeUiSettings),
       AsyncStorage.getItem(THEME_KEY)
         .then((v) => {
           if (!cancelled && v && v in themeLabels) {

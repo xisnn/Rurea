@@ -21,6 +21,8 @@ export const SIDEBAR_CLOSE_KEEP_THRESHOLD = 0.62;
 export const SHEET_DRAG_START_DY = 6;
 export const SHEET_DISMISS_VELOCITY = 0.55;
 export const SHEET_DISMISS_RATIO = 0.28;
+export const SHEET_EXIT_MIN_MS = 120;
+export const SHEET_EXIT_MAX_MS = 220;
 
 export const VOICE_CALL_COLLAPSE_DY_MIN = 14;
 export const VOICE_CALL_COLLAPSE_VELOCITY = 0.65;
@@ -137,6 +139,16 @@ export function canStartSheetDrag(dx: number, dy: number, scrollOffsetY: number)
   if (scrollOffsetY > 1) return false;
   if (dy < SHEET_DRAG_START_DY) return false;
   return dy > Math.abs(dx) * 1.25;
+}
+
+/**
+ * 松手后面板滑出屏幕的时长（毫秒），配合先快后慢（out-quad）的曲线使用。
+ * 这条曲线的起始速度是 2 × 距离 / 时长，按松手速度反推，面板就从手指的速度接着走，不会先顿一下。
+ */
+export function sheetExitDuration(distance: number, vy: number): number {
+  'worklet';
+  if (!(vy > 0)) return SHEET_EXIT_MAX_MS;
+  return Math.max(SHEET_EXIT_MIN_MS, Math.min(SHEET_EXIT_MAX_MS, (2 * distance) / vy));
 }
 
 /** 松手后判断底部弹窗是否满足关闭条件（距离阈值或向下甩动速度）。 */

@@ -37,6 +37,7 @@ import com.dshpocket.agent.core.CapsuleMetrics
 import com.dshpocket.agent.core.CapsuleMorphMode
 import com.dshpocket.agent.core.CapsuleOptics
 import com.dshpocket.agent.core.CapsulePeekPose
+import com.dshpocket.agent.core.CapsulePetMotion
 import com.dshpocket.agent.core.CapsuleSignal
 import com.dshpocket.agent.core.CapsuleStyle
 import com.dshpocket.agent.core.CapsuleTransition
@@ -149,6 +150,10 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
     private var currentSignal = CapsuleSignal.IDLE
     private var lastActivityAtMs = SystemClock.uptimeMillis()
     private var idleDimmed = false
+    /** Shared by the docked pill and the drag stage, so a dizzy pet is still dizzy after landing. */
+    private val pet = CapsulePetMotion()
+    private var petStyle: CapsuleStyle? = null
+    private var petWokenByTouch = false
     private var idleAlpha = CapsuleIdleFadePolicy.ACTIVE_ALPHA
     private var lastTrayCount = 0
     private val avatarCache = FloatingCapsuleAvatarCache(service, worker)
@@ -169,6 +174,8 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         if (!closed && !expanded && pillWindow != null && gesture.hold(SystemClock.uptimeMillis())) {
             clearTap()
             startVoice(requireNotNull(pillView), startY)
+            // A listening pet leans in instead of staying pressed flat under the finger.
+            if (petStyle != null) playPokeReleaseBounce()
         }
     }
     private val screenWidth get() = service.resources.displayMetrics.widthPixels
@@ -321,7 +328,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         val morphMode = CapsuleMorphMode.resolve(signal, tray.items.size, usingVoice)
         // The pill window always keeps its docked pose; the lifted sprite lives on the drag stage.
         val peekPose = CapsulePeekPose.resolve(signal, idleDimmed, isInteracting(), expanded, dragging = false)
-        val geometry = CapsuleMetrics.compute(appearance.style, appearance.size, morphMode, peekPose)
+        val geometry = dockedGeometry(appearance, morphMode, peekPose)
         currentMorphMode = morphMode
         currentPeekPose = peekPose
         currentGeometry = geometry
@@ -372,6 +379,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             if (peekPose != CapsulePeekPose.DRAG) {
                 // Warm the lifted full-body sprite in advance so first drag swap has zero flicker.
                 peekSpriteCache.getOrLoad(appearance.style, CapsulePeekPose.DRAG) {}
+                peekSpriteCache.getOrLoad(appearance.style, CapsulePeekPose.IDLE) {}
             }
             peekSpriteCache.getOrLoad(appearance.style, peekPose) {
                 main.post {
@@ -416,6 +424,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             val createdPill = createPillView()
             host.addView(createdPill, FrameLayout.LayoutParams(winW, winH, Gravity.TOP or Gravity.LEFT))
             pillView = createdPill
+            syncPet(appearance, peekPose, motion, fresh = true)
             updatePillAppearance(signal, appearance, geometry, morphMode, peekPose, avatarBitmap, peekBitmap, avatarSpec?.fallbackMonogram ?: "R", motion)
             applyPillFrame()
             val params = ui.params(winW, Gravity.TOP or side).apply {
@@ -443,6 +452,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             pillView?.layoutParams = FrameLayout.LayoutParams(winW, winH, Gravity.TOP or Gravity.LEFT)
             updateGestureExclusion(pillView, winW, winH)
         }
+        syncPet(appearance, peekPose, motion, fresh = false)
         if (pillVisualSignature != nextVisual) {
             updatePillAppearance(signal, appearance, geometry, morphMode, peekPose, avatarBitmap, peekBitmap, avatarSpec?.fallbackMonogram ?: "R", motion)
             pillVisualSignature = nextVisual
@@ -526,10 +536,12 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             interacting = isInteracting(),
             lastActivityMs = lastActivityAtMs,
             nowMs = now,
+            style = appearance.style,
         )
         if (shouldDim) {
             if (!idleDimmed) {
                 idleDimmed = true
+                petWokenByTouch = false
                 animateIdleAlpha(CapsuleIdleFadePolicy.idleAlphaFor(appearance.style), toDimmed = true)
                 if (appearance.style.isPeekCharacter && pillWindow != null) {
                     syncLivePillMode()
@@ -555,13 +567,48 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             expanded,
             dragging = false,
         )
-        val geometry = CapsuleMetrics.compute(currentAppearance.style, currentAppearance.size, morphMode, peekPose)
+        val geometry = dockedGeometry(currentAppearance, morphMode, peekPose)
         currentMorphMode = morphMode
         currentPeekPose = peekPose
         currentGeometry = geometry
         val side = if (dock == CapsuleEdge.LEFT) Gravity.LEFT else Gravity.RIGHT
         val pillTop = geometry.clampY(offsetY, screenHeight, windowHeightPx, ui.dp(100))
         syncPillWindow(side, pillTop, currentSignal, currentAppearance, geometry, morphMode, peekPose)
+    }
+
+    /**
+     * A moving pet keeps its waking window while it sleeps. Resizing the window when it is touched
+     * would show the old picture away from the edge for a moment.
+     */
+    private fun dockedGeometry(
+        appearance: FloatingCapsuleAppearance,
+        morphMode: CapsuleMorphMode,
+        peekPose: CapsulePeekPose,
+    ): CapsuleGeometry {
+        val sleepsInPlace = peekPose == CapsulePeekPose.IDLE && animationsEnabled(service)
+        return CapsuleMetrics.compute(appearance.style, appearance.size, morphMode, if (sleepsInPlace) CapsulePeekPose.ACTIVE else peekPose)
+    }
+
+    private fun syncPet(appearance: FloatingCapsuleAppearance, peekPose: CapsulePeekPose, motion: Boolean, fresh: Boolean) {
+        val alive = motion && appearance.style.isPeekCharacter
+        val now = SystemClock.uptimeMillis()
+        if (alive && (fresh || petStyle != appearance.style)) pet.reset(appearance.style, peekPose, now)
+        petStyle = if (alive) appearance.style else null
+        if (alive) {
+            pet.setPose(peekPose, now)
+            if (pet.setListening(usingVoice, now)) pillRenderView?.refreshPet()
+        }
+        pillRenderView?.pet = if (alive) pet else null
+        syncPetArt()
+    }
+
+    private fun syncPetArt() {
+        pillRenderView?.petArt = petArt { syncPetArt() }
+    }
+
+    private fun petArt(onReady: () -> Unit): FloatingCapsulePetRenderer.PetArt? {
+        val style = petStyle?.takeIf { !closed } ?: return null
+        return peekSpriteCache.getOrLoadPetArt(style) { main.post(onReady) }
     }
 
     private fun preloadDragSpriteIfNeeded() {
@@ -769,6 +816,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
 
     private fun beginDrag(lp: WindowManager.LayoutParams, now: Long) {
         dragging = true
+        petWokenByTouch = false
         resetPillBounceImmediate()
         dragFacingLeft = dock == CapsuleEdge.RIGHT
         pendulumState = CapsuleDragPhysics.PendulumState()
@@ -792,6 +840,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         )
         drag = session
         if (!openDragStage(session)) useWindowBackend(session, lp)
+        if (session.backend == DragBackend.STAGE && petStyle != null) pet.lift(SystemClock.uptimeMillis())
         postDragFrame()
     }
 
@@ -832,12 +881,17 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             peekBitmap = peekBitmap,
             trayCount = tray.items.size,
         )
+        sprite.pet = if (petStyle != null) pet else null
+        sprite.petArt = petArt {}
         sprite.setDragMotion(pendulumState.angleDeg, dragFacingLeft)
     }
+
+    private fun wakingPose() = CapsulePeekPose.resolve(currentSignal, false, false, false, dragging = false)
 
     private fun useWindowBackend(session: DragSession, lp: WindowManager.LayoutParams) {
         dragStage.remove()
         stageShowing = false
+        pet.land(wakingPose(), bounce = false, nowMs = SystemClock.uptimeMillis())
         applyPillFrame()
         session.backend = DragBackend.WINDOW
         session.boxWidth = lp.width.takeIf { it > 0 } ?: windowWidthPx
@@ -854,6 +908,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         if (!vxDp.isFinite()) return
         targetTiltDeg = CapsuleDragPhysics.targetTiltDeg(vxDp, session.motion)
         dragFacingLeft = CapsuleDragPhysics.resolveFacingLeft(dragFacingLeft, vxDp)
+        pet.swing(vxDp, SystemClock.uptimeMillis())
     }
 
     private fun followFinger(session: DragSession, now: Long) {
@@ -958,7 +1013,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
             screenWidth,
         )
         val dockedMorph = CapsuleMorphMode.resolve(currentSignal, tray.items.size, usingVoice)
-        val dockedPose = CapsulePeekPose.resolve(currentSignal, false, false, false, dragging = false)
+        val dockedPose = wakingPose()
         val dockedGeo = CapsuleMetrics.compute(currentAppearance.style, currentAppearance.size, dockedMorph, dockedPose)
         val dockedWinH = ui.dp(dockedGeo.windowHeightDp)
         val projectedTop = CapsuleDragMotion.projected(session.top - frameTop, vy, CapsuleDragMotion.RELEASE_PROJECTION_Y_SEC)
@@ -995,6 +1050,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         pillRenderView?.setDragMotion(0f, dragFacingLeft)
         dock = session.targetDock
         offsetY = session.targetOffsetY
+        pet.land(wakingPose(), bounce = playLandingBounce, nowMs = lastDragLandingAtMs)
         pillPositionSignature = emptyList()
         pillVisualSignature = emptyList()
         // Swap in the same UI pass: hide the stage sprite, move the pill once, reveal it.
@@ -1035,7 +1091,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                 interacting = isInteracting(),
             )
         ) return
-        val delay = CapsuleIdleFadePolicy.remainingDelayMs(lastActivityAtMs, SystemClock.uptimeMillis())
+        val delay = CapsuleIdleFadePolicy.remainingDelayMs(lastActivityAtMs, SystemClock.uptimeMillis(), currentAppearance.style)
         main.postDelayed(idleFadeCheck, delay)
     }
 
@@ -1172,6 +1228,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
 
     private fun applyPillFrame() {
         val remaining = 1f - progress
+        pillRenderView?.petPaused = stageShowing || (expanded && remaining <= 0f)
         pillView?.apply {
             // While the drag stage shows the lifted sprite the pill stays as an invisible touch target.
             alpha = if (stageShowing) 0f else idleAlpha * remaining
@@ -1195,6 +1252,10 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         animator?.cancel()
         animator = null
         expanded = open
+        if (!open && petWokenByTouch && petStyle != null) {
+            petWokenByTouch = false
+            pet.stretch(SystemClock.uptimeMillis())
+        }
         val target = if (open) 1f else 0f
         val durationMs = CapsuleTransition.duration(progress, open, animationsEnabled(service))
         if (durationMs == 0L) {
@@ -1250,7 +1311,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         )
         val badgeRadius = (pillOptics.leadingInnerRadiusDp ?: (geometry.badgeSizeDp / 2f)).toInt().coerceAtLeast(1)
         val count = tray.items.size
-        pill.contentDescription = if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项"
+        pill.contentDescription = uiText(if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项")
         val showExternalBadge = count > 0 && !(appearance.style == CapsuleStyle.DOT_MATRIX && morphMode == CapsuleMorphMode.TRAY)
         pillBadgeView?.apply {
             val badgePx = ui.dp(geometry.badgeSizeDp)
@@ -1316,6 +1377,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         } else if (SystemClock.uptimeMillis() - lastDragLandingAtMs > FRAME_ORIGIN_SETTLE_MS) {
                             measurePillFrameOrigin()
                         }
+                        if (idleDimmed) petWokenByTouch = true
                         wakeIdleFade()
                         preloadDragSpriteIfNeeded()
                         if (usingVoice) return true
@@ -1367,6 +1429,10 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                             CapsuleGesture.Phase.PRESSED -> {
                                 playPokeReleaseBounce()
                                 wakeIdleFade()
+                                if (!cancel && petStyle != null) {
+                                    pet.poke(SystemClock.uptimeMillis())
+                                    pillRenderView?.refreshPet()
+                                }
                                 if (cancel) clearTap() else tap(event.eventTime)
                             }
                             else -> {
@@ -1423,7 +1489,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         }
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(ui.button("收起") { setExpanded(!expanded) }.apply {
-            contentDescription = "Rurea  ·  收起"
+            contentDescription = "Rurea  ·  " + uiText("收起")
             setTextColor(ui.accent)
         })
         content.addView(header)
@@ -1457,13 +1523,13 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         if (preview.isAttachedToWindow) preview.setImageBitmap(thumbnail)
                     }
                 }
-                row.addView(ui.label(item.label+" · "+title, 12f).apply {
+                row.addView(ui.label(uiText(item.label)+" · "+title, 12f, raw = true).apply {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(ui.button("×") { if (!dispatching) { tray.remove(item); update() } }.apply {
                     setTextColor(ui.danger)
-                    contentDescription = "移除 "+item.label+" · "+title
+                    contentDescription = uiText("移除") + " " + item.label + " · " + title
                 })
                 content.addView(row)
             }
@@ -1476,7 +1542,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         "总结要点" -> openQuickCard(com.dshpocket.agent.core.FloatingQuickCardKind.SUMMARY)
                         "提炼待办" -> openQuickCard(com.dshpocket.agent.core.FloatingQuickCardKind.TODO)
                     }
-                }.apply { setTextColor(ui.accent); textSize = 13f }, LinearLayout.LayoutParams(0, -2, 1f))
+                }.apply { setTextColor(ui.accent); textSize = 13f * UiPreferences.textScale }, LinearLayout.LayoutParams(0, -2, 1f))
                 content.addView(row)
             }
         }
@@ -1538,7 +1604,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                     explain(reason, 3500, ui.amber)
                 }
             }
-        }, { message -> explain(message, 1800, ui.accent) })
+        }, { message -> explain(message, 1800, ui.accent) }, pet::voiceLevel)
     }
 
     private fun voiceHint() {

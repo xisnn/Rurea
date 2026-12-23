@@ -6,7 +6,8 @@
  * - 「知道了（dismiss）」在忙碌态下仍可随时点按，避免卡死状态提示。
  */
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { CollapsibleDrawer } from './CollapsibleDrawer';

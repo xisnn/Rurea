@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {FlatList, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle} from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '../i18n/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {agentClient, type AgentDeliverable, type AgentSessionSummary, type AgentWorkspaceFile} from '../core/agent';
 import {useTheme} from '../design/theme';

@@ -192,8 +192,8 @@ check('无法解析 Diff 时回退到原始参数', () =>
   /\{diff \? \([\s\S]*?: <Text[^>]+selectable>\{inputPreview\.text/.test(cardSrc) ? true : '没有回退分支',
 );
 check('全屏查看器正文可选中', () =>
-  /<Text style=\{styles\.code\} selectable>/.test(viewerSrc) &&
-  /<Text style=\{styles\.diffText\} selectable>/.test(viewerSrc)
+  /<Text raw style=\{styles\.code\} selectable>/.test(viewerSrc) &&
+  /<Text raw style=\{styles\.diffText\} selectable>/.test(viewerSrc)
     ? true
     : '查看器正文不可选择',
 );

@@ -4,7 +4,8 @@
  * 出错的可能正是主题、安全区或弹窗，所以这一页只用 react-native 基础组件和静态色板。
  */
 import React from 'react';
-import { Appearance, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Appearance, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../i18n/native';
 import { recordJsError } from '../core/crashLog';
 import { darkPalette, radius, space, type, warmPalette, weight } from '../design/tokens';
 

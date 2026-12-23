@@ -17,6 +17,8 @@ export function loadSource(file, modules = {}) {
     URL: globalThis.URL, URLSearchParams: globalThis.URLSearchParams,
     require(name) {
     if (name in modules) return modules[name];
+    // 界面文字组件在测试里就是原生组件：断言看到的是源码里的中文。
+    if (name.endsWith('/i18n/native')) return { ...modules['react-native'], useUiLabels: props => props, tr: text => text, useAppTextScale: () => 1, useUiSettings: () => ({ language: 'zh', textSize: 'standard' }) };
     if (name.endsWith('/ThemedTextInput')) return { ThemedTextInput: modules['react-native'].TextInput };
     if (name.endsWith('/RureaDialog')) return { useDialog: () => modules['react-native'].Alert?.alert ?? assert.fail };
     // Brand identity persists through AsyncStorage; tests get an in-memory store by default.
@@ -147,9 +149,11 @@ export function componentHarness(file, exported, initialProps, extraModules = {}
     setInterval: () => 0,
   };
   const modules = { react: wrappedReact, '../design/theme': { useTheme: () => theme },
-    '../design/motion': { useMotionPreference: () => true, animateListEdit: () => undefined, MOTION: { toggle: 200 } },
+    '../design/motion': { useMotionPreference: () => true, MOTION: { toggle: 200 } },
     '../design/useReduceMotion': { useReduceMotion: () => false },
     './MotionCollapse': { MotionCollapse: 'Collapse' },
+    './RemovableRows': { RemovableRows: 'RemovableRows' },
+    '../components/RemovableRows': { RemovableRows: 'RemovableRows', RemovableCells: 'RemovableCells' },
     './MotionModal': { MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim', SheetContentScrollView: 'SheetContentScrollView', DialogPanel: 'DialogPanel' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './ui': { Collapse: 'Collapse' }, './ToolOutputViewer': { ToolOutputViewer: 'ToolOutputViewer' },

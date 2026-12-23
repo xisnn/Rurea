@@ -6,6 +6,8 @@ export const RUREA_AVATAR_TIMING = {
   tapRippleMs: 620,
   tapBlinkMs: 210,
   activePulseCycleMs: 1150,
+  /** 没有任务、也没人碰屏幕多久后停下来休息，省电。 */
+  idleRestMs: 20000,
   whisperVisibleMs: 2600,
 } as const;
 

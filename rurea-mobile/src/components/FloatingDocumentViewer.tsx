@@ -18,16 +18,15 @@ import {
   Easing,
   Image,
   Modal,
-  Pressable as RNPressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   type ImageLoadEventData,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { Pressable as RNPressable, Text, tr } from '../i18n/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MotionPressable as Pressable } from './MotionPressable';
@@ -377,11 +376,11 @@ export function FloatingDocumentViewer({
       label: item.label,
       hint: item.hint,
       icon:
-        item.key === 'fullscreen' ? '⤢'
-          : item.key === 'exitFullscreen' ? '⤡'
-            : item.key === 'shelve' ? '▤'
-              : item.key === 'share' ? '↗'
-                : '⤓',
+        item.key === 'fullscreen' ? 'expand' as const
+          : item.key === 'exitFullscreen' ? 'collapse' as const
+            : item.key === 'shelve' ? 'bookmark' as const
+              : item.key === 'share' ? 'share' as const
+                : 'download' as const,
     }));
   }, [fullscreen, onSave, onShare, shelved]);
 
@@ -459,7 +458,7 @@ export function FloatingDocumentViewer({
 
           {/* 标题行：文件名 + 「⋯ + ✕」 */}
           <View style={[styles.topBar, { paddingTop: fullscreen ? insets.top + 6 : 10 }]}>
-            <Text style={styles.title} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={title}>
+            <Text raw style={styles.title} numberOfLines={1} ellipsizeMode="middle" accessibilityLabel={title}>
               {title}
             </Text>
             <Pressable
@@ -538,7 +537,7 @@ export function FloatingDocumentViewer({
               showsVerticalScrollIndicator
               contentContainerStyle={{ padding: tv.layout.screenPadding, paddingBottom: bottomPadding }}
             >
-              <Text accessible accessibilityLabel={state.text || '文件为空'} selectable style={styles.mono}>
+              <Text raw={!!state.text} accessible accessibilityLabel={state.text || '文件为空'} selectable style={styles.mono}>
                 {state.text || '文件为空'}
               </Text>
             </ScrollView>
@@ -730,7 +729,7 @@ const LayoutPageCard = React.memo(function LayoutPageCard({
         {slot.status === 'ready' && slot.image ? (
           <Image
             resizeMode="contain"
-            accessibilityLabel={`第${slot.page}页排版预览`}
+            accessibilityLabel={tr(`第${slot.page}页排版预览`)}
             source={{ uri: slot.image }}
             onLoad={onImageLoad}
             style={[styles.pageImage, { aspectRatio }]}

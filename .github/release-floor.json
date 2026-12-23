@@ -12,10 +12,14 @@
     "维护方式：每次正式发布后，把 minVersionCode 抬到刚发布的那个值。",
     "只增不减。"
   ],
-  "minVersionCode": 190500,
-  "publishedVersion": "0.19.5",
+  "minVersionCode": 190600,
+  "publishedVersion": "0.19.6",
   "note": [
-    "当前水位线来自 GitHub 正式版 v0.19.5 的 APK（rurea-v0.19.5.apk），versionCode=190500。",
+    "当前水位线来自 GitHub 正式版 v0.19.6 的 APK（rurea-v0.19.6.apk），versionCode=190600。",
+    "  APK SHA-256 : 868dcee87c6d1444574c22eeb89cb43cf3775e84e65e82978031c637bb4dd004",
+    "  签名证书    : 191b16cebd6f39f64f8cbbe3fcbdd90e2d845a9d7b1fbe19ccdcd819293a736a",
+    "",
+    "上一水位线来自 GitHub 正式版 v0.19.5 的 APK（rurea-v0.19.5.apk），versionCode=190500。",
     "  APK SHA-256 : cce47a4619273c8f66959c34fd08819d9222eeafb570f71a582c38372e90073f",
     "  签名证书    : 191b16cebd6f39f64f8cbbe3fcbdd90e2d845a9d7b1fbe19ccdcd819293a736a",
     "",

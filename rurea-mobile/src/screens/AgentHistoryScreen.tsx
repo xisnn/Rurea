@@ -5,7 +5,8 @@
  * - 可折叠查看持久化的中文工具执行时间线。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { AgentDeliverableList } from '../components/AgentDeliverableCard';
 import { Header } from '../components/Header';
@@ -31,6 +32,7 @@ import {
   formatStorageNotice,
   type HistoryFilter,
 } from '../core/agentPersistence';
+import { LineIcon } from '../components/LineIcon';
 
 export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
   const tv = useTheme();
@@ -181,7 +183,7 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
               ]}
             >
               <View style={styles.topRow}>
-                <Text style={styles.goalText} numberOfLines={3}>
+                <Text raw={!!item.goal} style={styles.goalText} numberOfLines={3}>
                   {item.goal || '无任务目标'}
                 </Text>
                 <View
@@ -223,7 +225,7 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
               {reasonCopy ? <Text style={styles.reasonText}>{reasonCopy}</Text> : null}
 
               {item.resultText ? (
-                <Text style={styles.resultText} numberOfLines={4}>
+                <Text raw style={styles.resultText} numberOfLines={4}>
                   {item.resultText}
                 </Text>
               ) : null}
@@ -311,12 +313,10 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
                         const meta = describeAgentTool(evt.toolName);
                         const formatted = formatTimelineEvent(evt, meta.title);
                         return (
-                          <Text
-                            key={`${item.runId}-${evt.seq}-${evt.type}`}
-                            style={styles.eventLine}
-                          >
-                            {meta.icon} {formatted.label}
-                          </Text>
+                          <View key={`${item.runId}-${evt.seq}-${evt.type}`} style={styles.eventRow}>
+                            <LineIcon name={meta.icon} size={14} color={tv.colors.textTertiary} style={styles.eventIcon} />
+                            <Text style={styles.eventLine}>{formatted.label}</Text>
+                          </View>
                         );
                       })}
                     </View>
@@ -435,7 +435,10 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     eventsWrap: { marginHorizontal: -tv.space.lg, marginBottom: -tv.space.lg, marginTop: tv.space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingTop: 6 },
     eventsToggle: { paddingVertical: 6 },
     eventsList: { paddingHorizontal: tv.space.lg, paddingBottom: tv.space.lg, gap: 4 },
-    eventLine: { color: C.textSecondary, fontSize: tv.type.micro + 0.5, lineHeight: (tv.type.micro + 0.5) * 1.45 },
+    eventRow: { flexDirection: 'row', gap: 6 },
+    eventIcon: { marginTop: 2 },
+    eventLine: {
+      flex: 1, color: C.textSecondary, fontSize: tv.type.micro + 0.5, lineHeight: (tv.type.micro + 0.5) * 1.45 },
     checkpointBox: {
       marginTop: tv.space.sm,
       padding: tv.space.sm + 2,

@@ -5,7 +5,8 @@
  * 不写参数说明 —— 那是 SKILL.md 的事。
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { getOutpostAgentNative } from '../core/outpostBridge';

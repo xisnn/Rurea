@@ -121,7 +121,7 @@ internal class FloatingQuickCardOverlay(
         val content = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
         card.addView(content)
         content.addView(ui.readingLabel(kind.label, 20f).apply { setTextColor(ui.ink) })
-        content.addView(ui.label("来源 · $sourceLabel · 成功后静默存入随手收集箱", 11.5f).apply {
+        content.addView(ui.label("来源 · ${uiText(sourceLabel)} · 成功后静默存入随手收集箱", 11.5f).apply {
             setTextColor(ui.secondaryInk); setPadding(0, ui.dp(5), 0, ui.dp(10))
         })
         when (phase) {
@@ -139,8 +139,8 @@ internal class FloatingQuickCardOverlay(
             } else {
                 val cardResult = result ?: return
                 if (kind == FloatingQuickCardKind.SUMMARY) {
-                    content.addView(ui.readingLabel(cardResult.title, 17f).apply { setTextColor(ui.ink) })
-                    cardResult.points.forEach { content.addView(ui.readingLabel("• $it", 15f).apply { setTextColor(ui.ink); setPadding(0, ui.dp(8), 0, 0) }) }
+                    content.addView(ui.readingLabel(cardResult.title, 17f, raw = true).apply { setTextColor(ui.ink) })
+                    cardResult.points.forEach { content.addView(ui.readingLabel("• $it", 15f, raw = true).apply { setTextColor(ui.ink); setPadding(0, ui.dp(8), 0, 0) }) }
                 } else cardResult.todos.forEachIndexed { index, todo -> todoRow(content, index, todo) }
                 actions(content, (if (kind == FloatingQuickCardKind.SUMMARY) "复制" else "复制清单") to { copy(cardResult.copyText()) }, "收起" to { dismiss() })
             }
@@ -156,7 +156,7 @@ internal class FloatingQuickCardOverlay(
 
     private fun todoRow(content: LinearLayout, index: Int, todo: QuickCardTodo) {
         val row = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(6)) }
-        row.addView(ui.label("• " + todo.title + todo.dueText?.let { "\n" + it }.orEmpty(), 14.5f).apply { setTextColor(ui.ink) })
+        row.addView(ui.label("• " + todo.title + todo.dueText?.let { "\n" + it }.orEmpty(), 14.5f, raw = true).apply { setTextColor(ui.ink) })
         val reminderSeconds = todo.remindAfterSeconds?.takeIf { it in MIN_REMINDER_SECONDS..MAX_REMINDER_SECONDS }
         if (reminderSeconds != null) row.addView(ui.button("设提醒") {
             request.useSource {
@@ -164,13 +164,13 @@ internal class FloatingQuickCardOverlay(
                     .onSuccess { toast("已设本机提醒") }
                     .onFailure { toast("提醒保存失败，请重试") }
             }
-        }.apply { contentDescription = "为第 " + (index + 1) + " 条待办设提醒"; setTextColor(ui.accent) })
+        }.apply { contentDescription = uiText("为第 ${index + 1} 条待办设提醒"); setTextColor(ui.accent) })
         content.addView(row)
     }
 
     private fun actions(content: LinearLayout, vararg actions: Pair<String, () -> Unit>) {
         val row = LinearLayout(service).apply { gravity = Gravity.END; setPadding(0, ui.dp(12), 0, 0) }
-        actions.forEach { (label, action) -> row.addView(ui.button(label) { action() }.apply { setTextColor(ui.accent); contentDescription = label }) }
+        actions.forEach { (label, action) -> row.addView(ui.button(label) { action() }.apply { setTextColor(ui.accent); contentDescription = uiText(label) }) }
         content.addView(row)
     }
 
@@ -180,7 +180,7 @@ internal class FloatingQuickCardOverlay(
             toast("已复制")
         }
     }
-    private fun toast(text: String) { Toast.makeText(service, text, Toast.LENGTH_SHORT).show() }
+    private fun toast(text: String) { Toast.makeText(service, uiText(text), Toast.LENGTH_SHORT).show() }
 
     private companion object {
         // 与 ReminderSchedulePolicy 的边界保持一致：UI 侧先拦一次，越界时间不渲染按钮。

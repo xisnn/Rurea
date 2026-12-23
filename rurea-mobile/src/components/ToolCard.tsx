@@ -13,14 +13,8 @@
  *   · 卡片内正文、输出都是 selectable，可直接选一部分。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { type ToolBlock, toolStatus, TOOL_STATUS_LABEL } from '../core/toolStatus';
 import { buildOutputPreview, parseToolDiff, toolPath, type DiffLine, type ToolDiff } from '../core/toolDiff';
 import { useTheme } from '../design/theme';
@@ -28,6 +22,7 @@ import { useReduceMotion } from '../design/useReduceMotion';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { radius, space, type, weight, toolMeta } from '../design/tokens';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
 import { ToolOutputViewer } from './ToolOutputViewer';
 
 type Styles = ReturnType<typeof makeStyles>;
@@ -105,7 +100,7 @@ export function DiffPreviewRow({ line, styles }: { line: DiffLine; styles: Pick<
       <Text style={styles.diffPrefix} selectable={false}>
         {prefix}
       </Text>
-      <Text style={styles.diffText} numberOfLines={2} selectable>
+      <Text raw style={styles.diffText} numberOfLines={2} selectable>
         {line.text || ' '}
       </Text>
     </View>
@@ -167,7 +162,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
               <PulseDot color={tv.colors.textTertiary} styles={styles} />
             ) : (
               <View style={[styles.iconBadge, { borderColor: statusColor + '44' }]}>
-                <Text style={[styles.iconChar, { color: statusColor }]}>{meta.icon}</Text>
+                <LineIcon name={meta.icon} size={15} color={statusColor} />
               </View>
             )}
           </View>
@@ -180,7 +175,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
               <Text style={[styles.status, { color: statusColor }]}>{statusText}</Text>
             </View>
             {summary ? (
-              <Text style={styles.summary} numberOfLines={1}>
+              <Text raw style={styles.summary} numberOfLines={1}>
                 {summary}
               </Text>
             ) : null}
@@ -196,7 +191,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
             </Text> : <Text style={styles.sectionHint}>{inputPreview.totalLines} 行</Text>}>
             {diff ? (
               <>
-                {diff.path ? <Text style={styles.diffPath} numberOfLines={1} ellipsizeMode="middle" selectable>{diff.path}</Text> : null}
+                {diff.path ? <Text raw style={styles.diffPath} numberOfLines={1} ellipsizeMode="middle" selectable>{diff.path}</Text> : null}
                 <View style={styles.diffBox}>
                   {diff.preview.map((line, i) => <DiffPreviewRow key={`${line.kind}-${i}`} line={line} styles={styles} />)}
                 </View>
@@ -205,7 +200,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
                   <Text style={styles.linkText}>查看完整差异（共 {diff.lines.length} 行）</Text>
                 </Pressable> : null}
               </>
-            ) : <Text style={styles.code} selectable>{inputPreview.text || '(无参数)'}</Text>}
+            ) : <Text raw={!!inputPreview.text} style={styles.code} selectable>{inputPreview.text || '(无参数)'}</Text>}
             {diff || inputPreview.truncated ? <Pressable onPress={() => setViewer('input')} style={styles.linkBtn}
               accessibilityRole="button" accessibilityLabel="查看完整参数">
               <Text style={styles.linkText}>查看完整参数</Text>
@@ -214,7 +209,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
 
           <DetailSection title="输出" open={outputOpen} onToggle={() => setOutputOpen(value => !value)} styles={styles}
             detail={<Text style={styles.sectionHint}>{block.output === undefined && status === 'unconfirmed' ? '未收到结果' : block.output === undefined && status === 'running' ? '等待返回' : `${outputPreview.totalLines} 行`}</Text>}>
-            {outputPreview.text ? <Text style={[styles.code, status === 'failed' && { color: tv.colors.danger }]} selectable>
+            {outputPreview.text ? <Text raw style={[styles.code, status === 'failed' && { color: tv.colors.danger }]} selectable>
               {outputPreview.text}
             </Text> : <Text style={styles.emptyText}>{status === 'unconfirmed' ? '本轮已结束，但没有收到这个工具的结果' : status === 'running' ? '等待工具返回输出…' : '(无输出)'}</Text>}
             {outputPreview.truncated ? (
@@ -268,7 +263,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconChar: { fontSize: 12, fontWeight: weight.semibold },
     dotWrap: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
     dotHalo: { position: 'absolute', width: 9, height: 9, borderRadius: 4.5 },
     dotCore: { width: 5, height: 5, borderRadius: 2.5 },

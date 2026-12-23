@@ -22,6 +22,7 @@ import {
   SHEET_DISMISS_VELOCITY,
   SHEET_DRAG_START_DY,
   sheetDragOffset,
+  sheetExitDuration,
   sheetScrimOpacity,
   shouldDismissSheet,
 } from '../core/gesturePhysics';
@@ -249,19 +250,14 @@ function useSheetDragGesture(scrollOffsetRef: NestedScrollOffsetRef, captureTopZ
             currentDrag.requestClose();
             return;
           }
+          const exit = {
+            duration: sheetExitDuration(height + 48 - lastDyRef.current, g.vy),
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          };
           const anim = Animated.parallel([
-            Animated.timing(currentDrag.dragY, {
-              toValue: height + 48,
-              duration: MOTION.sheetExit,
-              easing: continuity,
-              useNativeDriver: true,
-            }),
-            Animated.timing(currentDrag.scrimFactor, {
-              toValue: 0,
-              duration: MOTION.sheetExit,
-              easing: continuity,
-              useNativeDriver: true,
-            }),
+            Animated.timing(currentDrag.dragY, { toValue: height + 48, ...exit }),
+            Animated.timing(currentDrag.scrimFactor, { toValue: 0, ...exit }),
           ]);
           runningRef.current = anim;
           anim.start(({ finished }) => {
@@ -384,7 +380,8 @@ function UiThreadSheetPanel({
     const startDy = SHEET_DRAG_START_DY;
     const dismissVel = SHEET_DISMISS_VELOCITY;
     const dismissRatio = SHEET_DISMISS_RATIO;
-    const sheetExitMs = MOTION.sheetExit;
+    const exitDuration = sheetExitDuration;
+    const exitEasing = REANIMATED!.Easing.out(REANIMATED!.Easing.quad);
     const activeState = RNGH!.State.ACTIVE;
 
     return RNGH!.Gesture.Pan()
@@ -479,10 +476,12 @@ function UiThreadSheetPanel({
             else if (runOnJS) runOnJS(triggerRequestClose)();
             return;
           }
-          uiScrimFactor.value = withTiming(0, { duration: sheetExitMs }) as unknown as number;
+          const target = h + 48;
+          const exit = { duration: exitDuration(target - dy, vy), easing: exitEasing };
+          uiScrimFactor.value = withTiming(0, exit) as unknown as number;
           uiDragY.value = withTiming(
-            h + 48,
-            { duration: sheetExitMs },
+            target,
+            exit,
             (finished?: boolean) => {
               'worklet';
               if (finished) {
@@ -580,7 +579,7 @@ export function SheetPanel({ style, onLayout, children, ...props }: ViewProps) {
   );
 }
 
-export function SheetContentScrollView({ onScroll, scrollEventThrottle = 16, ...props }: ScrollViewProps) {
+export function SheetContentScrollView({ onScroll, scrollEventThrottle = 16, ...props }: ScrollViewProps & { ref?: React.Ref<ScrollView> }) {
   const offset = React.useContext(NestedScrollOffset);
   React.useLayoutEffect(() => {
     if (!offset) return;
@@ -662,7 +661,8 @@ function UiThreadSheetScrollPanel({
     const startDy = SHEET_DRAG_START_DY;
     const dismissVel = SHEET_DISMISS_VELOCITY;
     const dismissRatio = SHEET_DISMISS_RATIO;
-    const sheetExitMs = MOTION.sheetExit;
+    const exitDuration = sheetExitDuration;
+    const exitEasing = REANIMATED!.Easing.out(REANIMATED!.Easing.quad);
     const activeState = RNGH!.State.ACTIVE;
 
     const nativeScroll = RNGH!.Gesture.Native();
@@ -741,10 +741,12 @@ function UiThreadSheetScrollPanel({
             else if (runOnJS) runOnJS(triggerRequestClose)();
             return;
           }
-          uiScrimFactor.value = withTiming(0, { duration: sheetExitMs }) as unknown as number;
+          const target = h + 48;
+          const exit = { duration: exitDuration(target - dy, vy), easing: exitEasing };
+          uiScrimFactor.value = withTiming(0, exit) as unknown as number;
           uiDragY.value = withTiming(
-            h + 48,
-            { duration: sheetExitMs },
+            target,
+            exit,
             (finished?: boolean) => {
               'worklet';
               if (finished) {
@@ -905,6 +907,21 @@ function KeyboardRoom({ modal }: { modal: ModalProps }) {
   return <NativeKeyboardRoom pointerEvents="none" style={{ position: 'absolute', width: 0, height: 0 }} />;
 }
 
+const NativePopupEscape =
+  Platform?.OS === 'android' && Number(Platform.Version) >= 28 && typeof requireNativeComponent === 'function'
+    ? requireNativeComponent<ViewProps>('RureaPopupEscape')
+    : null;
+
+/** What every pop-up needs inside its own window. */
+function PopupWindowHelpers({ modal }: { modal: ModalProps }) {
+  return (
+    <>
+      <KeyboardRoom modal={modal} />
+      {NativePopupEscape ? <NativePopupEscape pointerEvents="none" style={{ position: 'absolute', width: 0, height: 0 }} /> : null}
+    </>
+  );
+}
+
 /** Full-screen viewers retain native presentation; overlays share a reversible fade. */
 export function MotionModal({ sheet, onAfterClose, ...props }: MotionModalProps) {
   const reduced = useMotionPreference();
@@ -912,7 +929,7 @@ export function MotionModal({ sheet, onAfterClose, ...props }: MotionModalProps)
   return (
     <Modal {...props} animationType={reduced ? 'none' : props.animationType}>
       {props.children}
-      <KeyboardRoom modal={props} />
+      <PopupWindowHelpers modal={props} />
     </Modal>
   );
 }
@@ -930,6 +947,8 @@ function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, 
   const presentedOnce = useRef(false);
   const closeNotified = useRef(false);
   const requested = useRef(visible);
+  // The panel was pulled off the screen: there is nothing left to animate when it closes.
+  const swipedAway = useRef(false);
   const generation = useRef(0);
   const running = useRef<Animated.CompositeAnimation | null>(null);
   const retained = useRef(children);
@@ -949,13 +968,17 @@ function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, 
       uiDragY,
       uiScrimFactor,
       requestClose: () => {
-        if (requested.current) closeRef.current?.({} as never);
+        if (!requested.current) return;
+        // With reduced motion the panel stays where it is, so it still gets its short fade.
+        swipedAway.current = !reducedRef.current;
+        closeRef.current?.({} as never);
       },
     }),
     [dragY, scrimFactor, uiDragY, uiProgress, uiScrimFactor],
   );
 
   const enter = () => {
+    swipedAway.current = false;
     running.current?.stop();
     dragY.setValue(0);
     scrimFactor.setValue(1);
@@ -1014,7 +1037,7 @@ function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, 
         if (uiDragY) uiDragY.value = 0;
         if (uiScrimFactor) uiScrimFactor.value = 1;
       };
-      if ((reduced && !sheet) || !shown.current) finish();
+      if ((reduced && !sheet) || !shown.current || swipedAway.current) finish();
       else if (UI_THREAD_MODAL && sheet && uiProgress) {
         const duration = reduced ? MOTION.reducedFade : MOTION.sheetExit;
         const easing = REANIMATED!.Easing.bezier(0.32, 0.72, 0, 1);
@@ -1087,7 +1110,7 @@ function FadingModal({ sheet, visible = true, children, onShow, onRequestClose, 
       ) : (
         inner
       )}
-      <KeyboardRoom modal={props} />
+      <PopupWindowHelpers modal={props} />
     </Modal>
   );
 }

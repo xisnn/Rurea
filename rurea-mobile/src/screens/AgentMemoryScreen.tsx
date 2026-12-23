@@ -1,12 +1,13 @@
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
-import { animateListEdit, useMotionPreference } from '../design/motion';
+import { RemovableRows } from '../components/RemovableRows';
 /**
  * 本机显式用户记忆：支持偏好/项目/事实分类、置顶优先级、启停开关、
  * 闲时/一键整理与 2400 字额度视图。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -37,12 +38,9 @@ import {
   MEMORY_KIND_LABELS,
   MEMORY_KINDS,
 } from '../core/agentPersistence';
+import { LineIcon } from '../components/LineIcon';
 
 export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
-  const reduced = useMotionPreference();
-  const mayAnimate = useRef(false);
-  mayAnimate.current = active && !reduced;
-  useEffect(() => () => { mayAnimate.current = false; }, []);
   const showDialog = useDialog();
   const tv = useTheme();
   const nav = useNav();
@@ -191,7 +189,6 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
             setBusy(true);
             try {
               await agentClient.deleteMemory(entry.id, budget.sessionId);
-              animateListEdit(!mayAnimate.current);
               setEntries(current => current.filter(item => item.id !== entry.id));
               if (editing?.id === entry.id) reset();
               await load();
@@ -219,7 +216,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
             style={styles.groupedNavRow}
           >
             <View style={styles.groupedNavIcon}>
-              <Text style={styles.groupedNavIconText} accessible={false}>◎</Text>
+              <LineIcon name="people" size={19} color={tv.colors.brand} />
             </View>
             <Text style={styles.groupedNavTitle} numberOfLines={1}>常聊对象</Text>
             <Text style={styles.groupedNavValue}>
@@ -274,7 +271,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
         {review ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>记忆整理</Text>
-            <Text style={styles.hint}>
+            <Text raw={review.pending.length > 0} style={styles.hint}>
               {review.pending.length ? review.pending.join('\n') : '当前没有待整理条目'}
             </Text>
             {review.last.length > 0 ? (
@@ -409,7 +406,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
               );
             })}
           </View>
-          {!!scopeProject && <Text style={styles.hint}>范围 · {scopeProject}</Text>}
+          {!!scopeProject && <Text raw style={styles.hint}>{tr('范围')} · {scopeProject}</Text>}
           <TextInput
             style={styles.input}
             value={key}
@@ -486,7 +483,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
             <Text style={styles.hint}>
               {entries.length === 0 ? '还没有记忆。' : '没有匹配的记忆。'}
             </Text>
-          ) : visibleEntries.map((entry, idx) => {
+          ) : <RemovableRows>{visibleEntries.map((entry, idx) => {
             const status = budgetView.statusOf(entry.id);
             const entryKind = entry.kind ?? 'fact';
             const statusLabel =
@@ -551,8 +548,8 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.entryKey}>{entry.key}</Text>
-                  <Text style={styles.entryValue} numberOfLines={4}>{entry.value}</Text>
+                  <Text raw style={styles.entryKey}>{entry.key}</Text>
+                  <Text raw style={styles.entryValue} numberOfLines={4}>{entry.value}</Text>
                 </Pressable>
                 <View style={styles.rowActions}>
                   <Pressable
@@ -587,7 +584,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
                 </View>
               </View>
             );
-          })}
+          })}</RemovableRows>}
         </View>
       </ScrollView>
     </View>
@@ -624,11 +621,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       backgroundColor: C.brandWash,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    groupedNavIconText: {
-      color: C.brand,
-      fontSize: 14,
-      fontWeight: '600',
     },
     groupedNavTitle: {
       flex: 1,

@@ -1,3 +1,4 @@
+import { OFF_LABEL } from '../i18n/labels';
 import type {
   AgentApprovalMode,
   BackgroundDisplayStatus,
@@ -14,7 +15,7 @@ export interface ThinkingEffortOption {
 
 export const THINKING_EFFORT_OPTIONS: readonly ThinkingEffortOption[] = [
   { value: 'auto', label: '自动', hint: '跟随服务商与模型默认推理策略' },
-  { value: 'off', label: '关闭', hint: '优先快速直出，不附加额外推理预算' },
+  { value: 'off', label: OFF_LABEL, hint: '优先快速直出，不附加额外推理预算' },
   { value: 'low', label: '轻度', hint: '简短思考后快速给出答复' },
   { value: 'medium', label: '均衡', hint: '兼顾推理深度与手机端响应速度' },
   { value: 'high', label: '深度', hint: '分配充分推理预算，适合复杂多步任务' },

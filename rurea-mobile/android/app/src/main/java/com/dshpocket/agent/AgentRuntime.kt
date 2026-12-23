@@ -163,13 +163,13 @@ class AgentRuntime private constructor(internal val process: Process, val thread
                 }.onFailure { Log.w("Rurea", "Checkpoint reconciliation deferred") }
                 val note = BackgroundKeepAlivePolicy.interruption(run) ?: continue
                 runCatching {
-                    thread.appendToSession(requireNotNull(run.sessionId), "assistant", note, runId = run.id)
+                    thread.appendToSession(requireNotNull(run.sessionId), "assistant", uiText(note), runId = run.id)
                     runs.markInterruptionReported(run.id)
                 }.onFailure { Log.w("Rurea", "Interruption notice pending", it) }
             }
             for ((sessionId, messages) in unsent.all()) {
                 runCatching {
-                    com.dshpocket.agent.core.UnsentMessages.note(messages)?.let { thread.appendToSession(sessionId, "assistant", it) }
+                    com.dshpocket.agent.core.UnsentMessages.note(messages)?.let { thread.appendToSession(sessionId, "assistant", uiFirstLine(it)) }
                     unsent.save(sessionId, emptyList())
                 }.onFailure { Log.w("Rurea", "Unsent messages pending", it) }
             }

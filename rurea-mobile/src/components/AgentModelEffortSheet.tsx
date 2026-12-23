@@ -5,7 +5,8 @@
  * - 保留上下文占用条、一键压缩上下文、联网搜索模式与备用模型续跑入口。
  */
 import React, { useMemo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionModal as Modal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
@@ -116,7 +117,7 @@ export function AgentModelEffortSheet({
   };
 
   return (
-    <Modal visible={visible} sheet transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} sheet transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: 'transparent' }]}>
         <SheetScrim color={styles.backdrop?.backgroundColor} />
         <Pressable
@@ -198,7 +199,7 @@ export function AgentModelEffortSheet({
           ) : visibleEffortOptions.length > 0 ? (
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>推理深度（{thinkingSpec.label || 'Thinking Effort'}）</Text>
+                <Text style={styles.sectionTitle}>{thinkingSpec.label || '思考强度'}</Text>
                 {activeProfile?.model ? (
                   <Text style={styles.sectionTag} numberOfLines={1}>
                     {compactModelLabel(activeProfile.model, 20)}

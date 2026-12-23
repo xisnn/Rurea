@@ -22,7 +22,7 @@ export const SETTINGS_ROW_TEXT_PADDING_V = 11;
 /** 图标块边长 */
 export const SETTINGS_ICON_TILE = 30;
 /** 图标块里的图形边长 */
-export const SETTINGS_ICON_GLYPH = 18;
+export const SETTINGS_ICON_GLYPH = 19;
 /** 图标块到文字的间距 */
 export const SETTINGS_ICON_GAP = 14;
 /** 行尾元素之间的间距 */

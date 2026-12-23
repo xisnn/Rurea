@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View, type ScrollView } from 'react-native';
+import { Text } from '../i18n/native';
 import { pick, types, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
@@ -9,7 +10,9 @@ import {
   SheetPanel,
   SheetScrim,
 } from '../components/MotionModal';
+import { DateTimeFields } from '../components/DateTimeFields';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
+import { RemovableRows } from '../components/RemovableRows';
 import { OpticalCapsule } from '../components/OpticalCapsule';
 import { SlideSegmented, type SegmentOption } from '../components/SlideSegmented';
 import { useTheme } from '../design/theme';
@@ -30,6 +33,7 @@ import {
   SKILL_CATEGORY_LABELS,
 } from '../core/agentSkills';
 import type { WorkspaceStyles } from './AgentWorkspaceStyles';
+import { LineIcon } from '../components/LineIcon';
 
 const SKILL_IMPORT_MODE_OPTIONS: Array<SegmentOption<'markdown' | 'zip' | 'github'>> = [
   { value: 'markdown', label: 'SKILL.md' },
@@ -70,6 +74,7 @@ export function AgentWorkspaceSkillsTab({
   const tv = useTheme();
   const nav = useNav();
 
+
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const skillListRevision = useRef(0);
   const [currentBuddyId, setCurrentBuddyId] = useState<string | null>(null);
@@ -98,6 +103,7 @@ export function AgentWorkspaceSkillsTab({
   const [routineSkill, setRoutineSkill] = useState<AgentSkill | null>(null);
   const [routineDaily, setRoutineDaily] = useState(true);
   const [routineTimeText, setRoutineTimeText] = useState('08:30');
+  const routineScroll = useRef<ScrollView>(null);
   const [routineBusy, setRoutineBusy] = useState(false);
 
   const loadSkills = useCallback(async () => {
@@ -208,6 +214,7 @@ export function AgentWorkspaceSkillsTab({
                 onToast('已删除技能');
                 setSkillPreviewOpen(false);
                 setSkillPreview(null);
+                setSkills((current) => current.filter((item) => item.id !== skill.id));
                 await loadSkills();
               } catch (failure) {
                 onError(String((failure as Error)?.message ?? failure));
@@ -453,7 +460,7 @@ export function AgentWorkspaceSkillsTab({
       {visible ? (
         <View style={styles.skillsWrap}>
           {skillSections.length ? (
-            skillSections.map((group, groupIndex) => {
+            <RemovableRows>{skillSections.map((group, groupIndex) => {
               const enabledCount = group.items.filter((item) => item.enabled).length;
               return (
                 <View key={group.key} style={groupIndex > 0 ? styles.skillSectionSpaced : undefined}>
@@ -464,7 +471,7 @@ export function AgentWorkspaceSkillsTab({
                     </Text>
                   </View>
                   <View style={styles.skillListGroup}>
-                    {group.items.map((skill, index) => {
+                    <RemovableRows>{group.items.map((skill, index) => {
                       const scopeBuddyLabel =
                         skill.scope === 'buddy' && skill.buddyId
                           ? buddyTitleMap.get(skill.buddyId) ?? '伙伴专属'
@@ -486,15 +493,7 @@ export function AgentWorkspaceSkillsTab({
                                 skill.enabled ? styles.skillRowIconActive : null,
                               ]}
                             >
-                              <Text
-                                style={[
-                                  styles.skillRowGlyph,
-                                  !skill.enabled ? styles.skillRowGlyphMuted : null,
-                                ]}
-                                accessible={false}
-                              >
-                                ✦
-                              </Text>
+                              <LineIcon name="wand" size={18} color={skill.enabled ? tv.colors.brand : tv.colors.textTertiary} />
                             </View>
                             <View style={styles.skillRowMain}>
                               <Text
@@ -519,11 +518,11 @@ export function AgentWorkspaceSkillsTab({
                           {index < group.items.length - 1 ? <View style={styles.skillRowDivider} /> : null}
                         </React.Fragment>
                       );
-                    })}
+                    })}</RemovableRows>
                   </View>
                 </View>
               );
-            })
+            })}</RemovableRows>
           ) : (
             <View style={styles.skillEmptyCard}>
               <Text style={styles.skillEmptyTitle}>
@@ -706,9 +705,9 @@ export function AgentWorkspaceSkillsTab({
             {skillImportPreview ? (
               <View style={styles.importPreview}>
                 <View style={styles.importPreviewHeader}>
-                  <Text style={styles.importPreviewTitle} numberOfLines={1}>{skillImportPreview.name}</Text>
+                  <Text raw style={styles.importPreviewTitle} numberOfLines={1}>{skillImportPreview.name}</Text>
                   {skillImportPreview.description ? (
-                    <Text style={styles.importHint} numberOfLines={2}>{skillImportPreview.description}</Text>
+                    <Text raw style={styles.importHint} numberOfLines={2}>{skillImportPreview.description}</Text>
                   ) : null}
                 </View>
                 {skillImportPreview.files.length ? (
@@ -729,7 +728,7 @@ export function AgentWorkspaceSkillsTab({
                 ) : null}
                 <SheetContentScrollView style={styles.previewBody}>
                   <View style={styles.markdownBox}>
-                    <Text selectable style={styles.skillMarkdownText}>{skillImportPreview.markdown}</Text>
+                    <Text raw selectable style={styles.skillMarkdownText}>{skillImportPreview.markdown}</Text>
                   </View>
                 </SheetContentScrollView>
               </View>
@@ -790,7 +789,7 @@ export function AgentWorkspaceSkillsTab({
                                 accessibilityState={{ selected }}
                                 style={[styles.scopeRow, selected ? styles.scopeRowSelected : null]}
                               >
-                                <Text style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
+                                <Text raw style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
                                 {selected ? <Text style={styles.scopeCheck} accessible={false}>✓</Text> : null}
                               </Pressable>
                             </React.Fragment>
@@ -910,7 +909,7 @@ export function AgentWorkspaceSkillsTab({
                         accessibilityState={{ selected }}
                         style={[styles.scopeRow, selected ? styles.scopeRowSelected : null]}
                       >
-                        <Text style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
+                        <Text raw style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
                         {selected ? <Text style={styles.scopeCheck} accessible={false}>✓</Text> : null}
                       </Pressable>
                     </React.Fragment>
@@ -1004,7 +1003,7 @@ export function AgentWorkspaceSkillsTab({
             <SheetContentScrollView style={styles.previewBody} keyboardShouldPersistTaps="handled">
               <View style={styles.markdownBox}>
                 {skillPreview?.markdown ? (
-                  <Text selectable style={styles.skillMarkdownText}>{skillPreview.markdown}</Text>
+                  <Text raw selectable style={styles.skillMarkdownText}>{skillPreview.markdown}</Text>
                 ) : (
                   <Text style={styles.importHint}>暂无技能正文</Text>
                 )}
@@ -1153,7 +1152,7 @@ export function AgentWorkspaceSkillsTab({
               </Pressable>
             </View>
 
-            <View style={styles.modalFields}>
+            <SheetContentScrollView ref={routineScroll} style={styles.routineBody} contentContainerStyle={styles.modalFields}>
               <Text style={styles.importHint}>到点推送本机通知，点开即可执行。</Text>
               <View style={styles.presetRow}>
                 <Pressable
@@ -1181,18 +1180,9 @@ export function AgentWorkspaceSkillsTab({
               </View>
 
               {routineDaily ? (
-                <TextInput
-                  value={routineTimeText}
-                  onChangeText={setRoutineTimeText}
-                  placeholder="24 小时制时间，如 08:30"
-                  placeholderTextColor={tv.colors.textTertiary}
-                  style={styles.sheetInput}
-                  keyboardType="numbers-and-punctuation"
-                  maxLength={8}
-                  accessibilityLabel="每日触发时间 HH:mm"
-                />
+                <DateTimeFields scrollRef={routineScroll} fields={[{ key: 'time', kind: 'time', label: '每天几点', value: routineTimeText, onChange: setRoutineTimeText }]} />
               ) : null}
-            </View>
+            </SheetContentScrollView>
 
             <View style={[styles.modalFooter, HIG_ACTION_ROW]}>
               {__DEV__ && (

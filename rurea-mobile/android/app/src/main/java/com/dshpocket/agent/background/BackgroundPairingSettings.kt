@@ -1,5 +1,6 @@
 package com.dshpocket.agent.background
 
+import com.dshpocket.agent.uiText
 import android.app.Activity
 import android.app.AlertDialog
 import android.provider.Settings
@@ -49,10 +50,10 @@ internal object BackgroundPairingSettings {
             }
         }
         AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(title)
-            .setMessage(instructions)
-            .setNegativeButton("取消", null)
-            .setPositiveButton(button) { _, _ ->
+            .setTitle(uiText(title))
+            .setMessage(uiText(instructions))
+            .setNegativeButton(uiText("取消"), null)
+            .setPositiveButton(uiText(button)) { _, _ ->
                 openManualSettings(activity, manualTarget)
             }
             .show()
@@ -66,7 +67,7 @@ internal object BackgroundPairingSettings {
         }
         if (result.getOrNull() != true) {
             val message = result.exceptionOrNull()?.message ?: "请手动打开系统设置，按刚才的步骤继续。"
-            Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, uiText(message), Toast.LENGTH_LONG).show()
         }
     }
 }

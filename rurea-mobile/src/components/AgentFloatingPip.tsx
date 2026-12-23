@@ -11,15 +11,8 @@
  * - 全面适配 Rurea / Hotaru 双品牌 × 浅/暖/暗主题 × Reduce Motion。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  PanResponder,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { AgentTouchFeedbackOverlay } from './AgentTouchFeedbackOverlay';
@@ -57,6 +50,7 @@ import { useAgentTouchFeedback } from '../core/agentTouchFeedback';
 import { haptic } from '../design/haptics';
 import { MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
+import { LineIcon } from './LineIcon';
 
 export interface AgentFloatingPipProps {
   model: AgentPipViewModel;
@@ -197,24 +191,6 @@ function ScreenMiniGlyph({ size, color }: { size: number; color: string }) {
           backgroundColor: color,
         }}
       />
-    </View>
-  );
-}
-
-function AudioGlyph({ muted, size, color }: { muted: boolean; size: number; color: string }) {
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Text
-        style={{
-          color,
-          fontSize: size,
-          lineHeight: size + 2,
-          fontWeight: '600',
-          includeFontPadding: false,
-        }}
-      >
-        {muted ? '🔇' : '🔊'}
-      </Text>
     </View>
   );
 }
@@ -865,20 +841,18 @@ export function AgentFloatingPip({
               {...panResponder.panHandlers}
               style={styles.viewportFill}
               accessibilityRole="button"
-              accessibilityLabel={
-                attention
+              accessibilityLabel={tr(attention
                   ? '后台屏等你处理，轻点查看待处理卡片'
                   : isExpanded
                     ? '副屏放大画面，双指捏合缩放或拖动吸附'
-                    : '副屏小窗，轻点展开或拖动吸附到四角'
-              }
+                    : '副屏小窗，轻点展开或拖动吸附到四角')}
             >
               {frame ? (
                 <StableFrameImage
                   frame={frame}
                   style={[styles.viewportImage, { borderRadius: innerRadius }]}
                   resizeMode="contain"
-                  accessibilityLabel="后台副屏实时预览"
+                  accessibilityLabel={tr('后台副屏实时预览')}
                   onLoad={(event) => {
                     const src = event?.nativeEvent?.source;
                     if (src && src.width > 0 && src.height > 0) {
@@ -934,7 +908,7 @@ export function AgentFloatingPip({
                       hitSlop={8}
                       style={styles.expandedIconBtn}
                     >
-                      <AudioGlyph muted={audioMuted} size={11} color={glyphColor} />
+                      <LineIcon name={audioMuted ? 'volumeOff' : 'volume'} size={11} color={glyphColor} />
                     </Pressable>
                   ) : null}
                   <Pressable

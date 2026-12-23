@@ -1,5 +1,7 @@
 package com.dshpocket.agent.background
 
+import com.dshpocket.agent.UiPreferences
+import com.dshpocket.agent.uiText
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Color
@@ -82,7 +84,7 @@ class BackgroundDisplayHomeActivity : Activity() {
 
         val root = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, bgColors)
-            contentDescription = "后台副屏桌面"
+            contentDescription = uiText("后台副屏桌面")
         }
 
         val centerColumn = LinearLayout(this).apply {
@@ -102,8 +104,10 @@ class BackgroundDisplayHomeActivity : Activity() {
         centerColumn.addView(clock)
 
         val dateClock = TextClock(this).apply {
-            format24Hour = "M月d日 EEEE"
-            format12Hour = "M月d日 EEEE"
+            textLocale = UiPreferences.locale
+            val pattern = android.text.format.DateFormat.getBestDateTimePattern(UiPreferences.locale, "MMMMdEEEE")
+            format24Hour = pattern
+            format12Hour = pattern
             setTextColor(secondaryText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             gravity = Gravity.CENTER
@@ -118,7 +122,7 @@ class BackgroundDisplayHomeActivity : Activity() {
         centerColumn.addView(dateClock)
 
         val badge = TextView(this).apply {
-            text = "后台副屏 · 桌面"
+            text = uiText("后台副屏 · 桌面")
             setTextColor(primaryText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -140,7 +144,7 @@ class BackgroundDisplayHomeActivity : Activity() {
         centerColumn.addView(badge)
 
         val caption = TextView(this).apply {
-            text = "已就绪，执行任务时将自动打开目标应用"
+            text = uiText("已就绪，执行任务时将自动打开目标应用")
             setTextColor(secondaryText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER

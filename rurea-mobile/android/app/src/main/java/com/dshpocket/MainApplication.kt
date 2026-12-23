@@ -40,6 +40,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    com.dshpocket.agent.UiPreferences.load(this)
     // The second screen's standby desktop only draws a clock; it needs none of the app.
     if (android.os.Build.VERSION.SDK_INT >= 28 && getProcessName().endsWith(":background_home")) return
     val mainProcess = android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName

@@ -126,7 +126,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
         val dp = resources.displayMetrics.density
         val status = TextView(react).apply {
             visibility = View.GONE
-            textSize = 12f
+            textSize = 12f * UiPreferences.textScale
             setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
         }
         addView(status, LayoutParams(-1, -2))
@@ -137,12 +137,12 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             setPadding((16 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
         }
         val aiBarLabel = TextView(react).apply {
-            text = "流云正在思考…"
-            textSize = 13f
+            text = uiText("流云正在思考…")
+            textSize = 13f * UiPreferences.textScale
         }
         val aiBarCancel = TextView(react).apply {
-            text = "取消"
-            textSize = 13f
+            text = uiText("取消")
+            textSize = 13f * UiPreferences.textScale
             gravity = Gravity.CENTER
             minHeight = (36 * dp).toInt()
             setPadding((12 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt())
@@ -188,7 +188,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             val lastUserTouchMs = AtomicLong(0L)
             val receipt = java.util.concurrent.atomic.AtomicReference("")
             fun showStatusBanner(message: String) {
-                status.text = message
+                status.text = uiText(message)
                 status.visibility = View.VISIBLE
                 relayoutIfMeasured()
             }
@@ -584,7 +584,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             document = (bootstrap + definition.getValue("html").jsonPrimitive.content).toByteArray()
             view.loadUrl(pageUrl)
         } catch (failure: Exception) {
-            status.text = failure.message ?: "无法打开小工具"
+            status.text = uiText(failure.message ?: "无法打开小工具")
             status.visibility = View.VISIBLE
         }
     }

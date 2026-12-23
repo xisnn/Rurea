@@ -10,14 +10,8 @@ import { switchColors } from '../design/switchColors';
  *   且用户为该节点开启「只读免审批」后才允许自动查询。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readTextFromClipboard } from '../components/clipboard';
@@ -693,11 +687,11 @@ export function AgentNodesScreen({ active = true }: { active?: boolean }) {
                   <View style={styles.nodeIdentity}>
                     <View style={styles.nodeTitleRow}>
                       <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-                      <Text style={styles.nodeName} numberOfLines={1}>
+                      <Text raw style={styles.nodeName} numberOfLines={1}>
                         {node.name}
                       </Text>
                     </View>
-                    <Text style={styles.nodeUrl} numberOfLines={1}>
+                    <Text raw style={styles.nodeUrl} numberOfLines={1}>
                       {node.url}
                     </Text>
                   </View>
@@ -805,7 +799,7 @@ export function AgentNodesScreen({ active = true }: { active?: boolean }) {
                         return (
                           <View key={tool.qualifiedName} style={styles.toolItem}>
                             <View style={styles.toolTop}>
-                              <Text style={styles.toolName} numberOfLines={1}>
+                              <Text raw style={styles.toolName} numberOfLines={1}>
                                 {tool.name}
                               </Text>
                               <View style={[styles.riskBadge, { backgroundColor: badgeBg }]}>
@@ -815,7 +809,7 @@ export function AgentNodesScreen({ active = true }: { active?: boolean }) {
                               </View>
                             </View>
                             {tool.description ? (
-                              <Text style={styles.toolDesc} numberOfLines={2}>
+                              <Text raw style={styles.toolDesc} numberOfLines={2}>
                                 {tool.description}
                               </Text>
                             ) : null}
@@ -932,8 +926,10 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingVertical: 7,
       borderRadius: tv.radius.pill,
       backgroundColor: C.fillControl,
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
-    presetChipActive: { backgroundColor: C.brandWash },
+    presetChipActive: { backgroundColor: C.brandWash, borderColor: C.brand },
     presetName: { color: C.textSecondary, fontSize: tv.type.xs, fontWeight: '500' },
     presetNameActive: { color: C.brand, fontWeight: '600' },
     input: {

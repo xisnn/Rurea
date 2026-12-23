@@ -231,7 +231,7 @@ internal class AndroidAssistedSetupHost(
                 OverlayHint.NONE -> ""
             }
             if (existing != null) {
-                existing.text = text
+                existing.text = uiText(text)
                 return@post
             }
             val view = overlayUi.label(text).apply {

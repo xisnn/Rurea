@@ -53,7 +53,7 @@ internal fun AgentRuntime.pendingNotices(): Map<String, Pair<String, String>> = 
             if (!lane.active) continue
             val approval = lane.pending
             if (lane.pendingHandoff != null) put(id, "handoff" to if (lane.browserHandoffTab != null) "需要你接管浏览器" else "需要你接管手机")
-            else if (approval != null) put(id, (approval.call.id + "/" + approval.digest) to ("等待确认 · " + approval.call.name))
+            else if (approval != null) put(id, (approval.call.id + "/" + approval.digest) to ("等待确认 · " + com.dshpocket.agent.core.ToolTitles.of(approval.call.name)))
         }
     }
 }

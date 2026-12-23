@@ -11,6 +11,7 @@
  *
  * 注意：非颜色类令牌（圆角/间距/字号/动效）与主题无关，直接导出常量。
  */
+import type { LineIconName } from './lineIcons';
 
 // ── 圆角（与主题无关） ───────────────────────────────────────────────
 export const radius = {
@@ -35,7 +36,7 @@ export const space = {
   xl: 20,
   xxl: 28,
   xxxl: 40,
-  turnGap: 28,
+  turnGap: 22,
   itemGap: 10,
 } as const;
 
@@ -522,34 +523,34 @@ export function paletteOf(
 }
 
 // ── 工具标签 ────────────────────────────────────────────────────────
-export const toolLabels: Record<string, { label: string; icon: string }> = {
-  read: { label: '读取文件', icon: '◷' },
-  write: { label: '写入文件', icon: '✎' },
-  edit: { label: '编辑文件', icon: '✎' },
-  glob: { label: '查找文件', icon: '⌕' },
-  grep: { label: '搜索内容', icon: '⌕' },
-  pwsh: { label: '执行命令', icon: '❯' },
-  bash: { label: '执行命令', icon: '❯' },
-  web_search: { label: '网络搜索', icon: '◎' },
-  web_fetch: { label: '抓取网页', icon: '◎' },
-  todo_write: { label: '更新待办', icon: '☑' },
-  spawn_teammate: { label: '创建队友', icon: '⊕' },
-  send_message: { label: '发送消息', icon: '→' },
-  team_task_create: { label: '创建任务', icon: '⊕' },
-  team_task_update: { label: '更新任务', icon: '☑' },
-  team_task_list: { label: '查看任务', icon: '☰' },
-  list_agents: { label: '查看成员', icon: '☰' },
-  ask_user_question: { label: '提问', icon: '?' },
-  present: { label: '展示产物', icon: '◫' },
-  working_directory: { label: '切换目录', icon: '▸' },
-  read_image: { label: '读取图片', icon: '◷' },
-  skill: { label: '加载技能', icon: '◇' },
-  wait_agent: { label: '等待成员', icon: '◌' },
-  interrupt_agent: { label: '中断成员', icon: '⊘' },
+export const toolLabels: Record<string, { label: string; icon: LineIconName }> = {
+  read: { label: '读取文件', icon: 'file' },
+  write: { label: '写入文件', icon: 'pen' },
+  edit: { label: '编辑文件', icon: 'pen' },
+  glob: { label: '查找文件', icon: 'search' },
+  grep: { label: '搜索内容', icon: 'search' },
+  pwsh: { label: '执行命令', icon: 'terminal' },
+  bash: { label: '执行命令', icon: 'terminal' },
+  web_search: { label: '网络搜索', icon: 'globe' },
+  web_fetch: { label: '抓取网页', icon: 'browser' },
+  todo_write: { label: '更新待办', icon: 'check' },
+  spawn_teammate: { label: '创建队友', icon: 'person' },
+  send_message: { label: '发送消息', icon: 'chat' },
+  team_task_create: { label: '创建任务', icon: 'plusCircle' },
+  team_task_update: { label: '更新任务', icon: 'check' },
+  team_task_list: { label: '查看任务', icon: 'list' },
+  list_agents: { label: '查看成员', icon: 'people' },
+  ask_user_question: { label: '提问', icon: 'chat' },
+  present: { label: '展示产物', icon: 'file' },
+  working_directory: { label: '切换目录', icon: 'folder' },
+  read_image: { label: '读取图片', icon: 'image' },
+  skill: { label: '加载技能', icon: 'wand' },
+  wait_agent: { label: '等待成员', icon: 'clock' },
+  interrupt_agent: { label: '中断成员', icon: 'pause' },
 };
 
-export function toolMeta(name: string): { label: string; icon: string } {
-  return toolLabels[name] ?? { label: name, icon: '•' };
+export function toolMeta(name: string): { label: string; icon: LineIconName } {
+  return toolLabels[name] ?? { label: name, icon: 'dot' };
 }
 
 /** 按名字生成稳定的色调（同一个人始终同色） */

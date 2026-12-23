@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import type { AgentTouchFeedbackEvent } from '../core/touchFeedback';
 import { useReduceMotion } from '../design/useReduceMotion';
 import { useTheme } from '../design/theme';
@@ -36,7 +37,7 @@ function Firefly({ event, width, height, reduced }: { event: AgentTouchFeedbackE
 
 export function AgentTouchFeedbackOverlay({ events, width, height }: { events: AgentTouchFeedbackEvent[]; width: number; height: number }) {
   const reduced = useReduceMotion();
-  return <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityLabel="AI 副屏触点萤火光效">
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityLabel={tr('AI 副屏触点萤火光效')}>
     {events.map(event => <Firefly key={event.id} event={event} width={width} height={height} reduced={reduced} />)}
   </View>;
 }

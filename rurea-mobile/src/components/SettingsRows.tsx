@@ -6,21 +6,16 @@
  * 组件只负责画。
  */
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import {
-  Animated,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import { useReduceMotion } from '../design/useReduceMotion';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
-import { PauseGlyph } from './VectorGlyphs';
+import { LineIcon } from './LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
 import type { FocusKey, FocusTarget, FocusTargetHost } from '../core/settingsFocus';
 import {
@@ -267,7 +262,7 @@ export interface SettingsRowProps {
   title: string;
   /** 会随状态变化的那句话才给；首页各行不给静态副标题 */
   subtitle?: string;
-  icon?: string;
+  icon?: LineIconName;
   trailing: RowTrailingForm;
   /** value 形态的值 */
   value?: string;
@@ -337,20 +332,7 @@ export const SettingsRow = React.memo(function SettingsRow({
       ) : null}
       {icon ? (
         <View style={[styles.iconTile, { backgroundColor: tv.colors.fillControl }]}>
-          {icon === 'pause' ? (
-            <PauseGlyph size={SETTINGS_ICON_GLYPH} color={tv.colors.textSecondary} />
-          ) : (
-            <Text
-              style={{
-                color: tv.colors.textSecondary,
-                fontSize: SETTINGS_ICON_GLYPH,
-                lineHeight: SETTINGS_ICON_GLYPH,
-                textAlign: 'center',
-              }}
-            >
-              {icon}
-            </Text>
-          )}
+          <LineIcon name={icon} size={SETTINGS_ICON_GLYPH} color={tv.colors.textSecondary} />
         </View>
       ) : null}
       <View style={styles.textColumn}>
@@ -649,7 +631,7 @@ export function DangerSwitchCard({
   accessibilityHint?: string;
   testID?: string;
   focusKey?: FocusKey;
-  icon?: string;
+  icon?: LineIconName;
 }) {
   const tv = useTheme();
   return (

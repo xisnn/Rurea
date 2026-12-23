@@ -4,7 +4,8 @@
  * - 四个独立子模块：文件浏览、`/` 快捷技能库、离线定时提醒、本机工具直测（__DEV__）。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, ScrollView, Text, View } from 'react-native';
+import { AppState, ScrollView, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';

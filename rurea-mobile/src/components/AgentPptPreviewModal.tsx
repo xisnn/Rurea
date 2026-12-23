@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { agentClient, type AgentPptOutline } from '../core/agent';
 import { useTheme } from '../design/theme';
@@ -41,12 +42,12 @@ export function AgentPptPreviewModal({ name, relativePath, onClose, actions }: {
   }, [relativePath, attempt]);
 
   return (
-    <Modal visible transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
+    <Modal visible transparent statusBarTranslucent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.panel} accessibilityViewIsModal>
           <View style={styles.header}>
             <View style={styles.identity}>
-              <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="middle" accessibilityRole="header">
+              <Text raw style={styles.fileName} numberOfLines={1} ellipsizeMode="middle" accessibilityRole="header">
                 {name}
               </Text>
               <Text style={styles.detail} accessibilityLiveRegion="polite">
@@ -92,16 +93,16 @@ export function AgentPptPreviewModal({ name, relativePath, onClose, actions }: {
                         <Text style={styles.detail} numberOfLines={1}>
                           第 {slide.index} 页{slide.imageCount > 0 ? ` · ${slide.imageCount} 张图片` : ''}
                         </Text>
-                        <Text style={styles.slideTitle} accessibilityRole="header" numberOfLines={2}>
+                        <Text raw={!!slide.title} style={styles.slideTitle} accessibilityRole="header" numberOfLines={2}>
                           {slide.title || '未命名幻灯片'}
                         </Text>
-                        {excerpt ? <Text style={styles.excerpt} numberOfLines={4}>{excerpt}</Text> : null}
+                        {excerpt ? <Text raw style={styles.excerpt} numberOfLines={4}>{excerpt}</Text> : null}
                       </View>
                       {slide.notes ? (
                         <CollapsibleDrawer title="演讲者备注" open={expanded}
                           onToggle={() => setExpandedNotes((entries) => ({ ...entries, [slide.index]: !entries[slide.index] }))}
                           accessibilityLabel={`第 ${slide.index} 页演讲者备注`} style={{ borderRadius: tv.radius.md }}>
-                          <Text style={styles.notes} selectable>{slide.notes}</Text>
+                          <Text raw style={styles.notes} selectable>{slide.notes}</Text>
                         </CollapsibleDrawer>
                       ) : null}
                     </View>

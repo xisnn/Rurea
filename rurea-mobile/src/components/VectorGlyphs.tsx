@@ -12,6 +12,7 @@ import React from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 
 import type { DocKind } from '../core/docx';
+import { mixColor } from '../design/mixColor';
 
 type IconProps = { size?: number; color: string; style?: ViewStyle };
 
@@ -20,22 +21,36 @@ function unit(size: number, value: number) {
   return (size / 24) * value;
 }
 
-/** 设置总开关：24 栅格上的两条等线宽圆头竖线，不使用平台 emoji。 */
-export function PauseGlyph({ size = 18, color, style }: IconProps) {
-  const stroke = Math.max(1.4, unit(size, 1.8));
-  const bar = (left: number) => ({
-    position: 'absolute' as const,
-    left: unit(size, left),
-    top: unit(size, 4),
-    width: stroke,
-    height: unit(size, 16),
-    borderRadius: stroke / 2,
-    backgroundColor: color,
-  });
+/** 单选标记：没选中是空心圆，选中是实心圆加白勾。 */
+export function RadioGlyph({ size = 20, selected, color, idleColor, markColor }: {
+  size?: number; selected: boolean; color: string; idleColor: string; markColor: string;
+}) {
   return (
-    <View style={[{ width: size, height: size }, style]}>
-      <View style={bar(6.5)} />
-      <View style={bar(15.5)} />
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderWidth: 1.5,
+        borderColor: selected ? color : idleColor,
+        backgroundColor: selected ? color : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {selected ? (
+        <View
+          style={{
+            width: size * 0.26,
+            height: size * 0.46,
+            marginTop: -size * 0.1,
+            borderRightWidth: 1.8,
+            borderBottomWidth: 1.8,
+            borderColor: markColor,
+            transform: [{ rotate: '45deg' }],
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -236,15 +251,6 @@ export function RemindersGlyph({ size = 22, color, style }: IconProps) {
       />
     </View>
   );
-}
-
-/** 把 [color] 按比例调进 [base]，得到不透明的浅色；深色主题下 base 是深色表面，结果自然变暗。 */
-export function mixColor(color: string, base: string, amount: number): string {
-  const parse = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) : null);
-  const a = parse(color);
-  const b = parse(base);
-  if (!a || !b) return color;
-  return `#${a.map((v, i) => Math.round(v * amount + b[i] * (1 - amount)).toString(16).padStart(2, '0')).join('')}`;
 }
 
 const PAGE_WIDTH = 28;

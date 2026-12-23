@@ -1,14 +1,13 @@
 {
-  "bundleDir": "E:\\work\\dsBot\\.cindy-worktrees\\inspiring-archimedes\\tools\\rurea-live2d-webgl2\\dist-mobile",
   "layerCount": 74,
   "sourceDistTotalBytes": 6067106,
   "sourceModelTotalBytes": 5992090,
   "sourceActiveLayersBytes": 3012704,
-  "mobileDistTotalBytes": 953957,
+  "mobileDistTotalBytes": 954736,
   "mobileActiveLayersBytes": 639636,
   "backgroundsSourceBytes": 453651,
   "backgroundsMobileBytes": 181874,
-  "codeAssetsBytes": 75016,
+  "codeAssetsBytes": 75795,
   "rigJsonBytes": 57431,
   "overallReductionPct": 84.28,
   "activeLayersReductionPct": 78.77,
@@ -17,8 +16,8 @@
       "count": 35,
       "srcBytes": 407948,
       "dstBytes": 250324,
-      "maxRgbMae": 0.0,
-      "maxAlphaMae": 0.0
+      "maxRgbMae": 0,
+      "maxAlphaMae": 0
     },
     "tier2_hair_details": {
       "count": 27,

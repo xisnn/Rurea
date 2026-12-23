@@ -4,8 +4,11 @@
  * - 支持行内快捷改名、切换模型推理、展开侧边栏或清空当前对话；
  * - 基于 MotionModal(sheet) 自动具备 1:1 物理跟手下拉关闭。
  */
+import { isDefaultTitle } from '../core/agentPersistence';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { titleForEditing } from '../i18n/chatTitle';
+import { Text, tr } from '../i18n/native';
 
 import { MotionModal as Modal, SheetPanel, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
@@ -57,14 +60,14 @@ export function AgentSessionInfoSheet({
   const displayName = useDisplayName();
   const styles = useMemo(() => makeStyles(tv), [tv]);
   const [editing, setEditing] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(session?.title ?? '默认对话');
+  const [titleDraft, setTitleDraft] = useState(titleForEditing(session?.title ?? '默认对话'));
 
   useEffect(() => {
     if (!visible) {
       setEditing(false);
       return;
     }
-    setTitleDraft(session?.title ?? '默认对话');
+    setTitleDraft(titleForEditing(session?.title ?? '默认对话'));
   }, [visible, session?.id, session?.title]);
 
   const title = session?.title ?? '默认对话';
@@ -88,7 +91,7 @@ export function AgentSessionInfoSheet({
   const commit = async () => {
     const clean = titleDraft.trim();
     if (!clean) return;
-    await onRename(clean);
+    if (clean !== titleForEditing(title)) await onRename(clean);
     setEditing(false);
   };
 
@@ -123,8 +126,8 @@ export function AgentSessionInfoSheet({
               }
             />
             <View style={styles.headerMeta}>
-              <Text style={styles.brandBadge}>{identityName} · 当前对话</Text>
-              <Text style={styles.title} numberOfLines={1}>
+              <Text raw style={styles.brandBadge}>{identityName} · {tr('当前对话')}</Text>
+              <Text raw={!isDefaultTitle(title)} style={styles.title} numberOfLines={1}>
                 {title}
               </Text>
               <Text style={styles.sub} numberOfLines={1}>

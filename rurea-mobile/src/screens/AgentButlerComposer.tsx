@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { AccessibilityReconnectNotice } from '../components/AccessibilityReconnectNotice';
 import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundRecoveryNotice';
@@ -55,6 +56,7 @@ export interface AgentButlerComposerProps {
   voiceCalls: boolean;
   composerFocus?: number;
   onComposerHeightChange: (height: number) => void;
+  onToolsOpenChange?: (open: boolean) => void;
   onBackgroundIssue: () => void;
   onDisableAutoStart: () => Promise<void>;
   onDismissBgNotice: () => void;
@@ -106,6 +108,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   voiceCalls,
   composerFocus,
   onComposerHeightChange,
+  onToolsOpenChange,
   onBackgroundIssue,
   onDisableAutoStart,
   onDismissBgNotice,
@@ -140,15 +143,15 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   );
   const composerTools = useMemo(
     () => [
-      { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
+      { title: '附件', icon: 'plusCircle' as const, label: '添加附件', run: onOpenAttachSheet },
       {
         title: '技能',
-        icon: '✦',
+        icon: 'wand' as const,
         label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
         run: onToggleSlashTray,
       },
       ...(supportsTeachRurea
-        ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
+        ? [{ title: `教 ${displayName}`, icon: 'pen' as const, label: `教 ${displayName}`, run: onOpenTeachSheet }]
         : []),
     ],
     [displayName, onOpenAttachSheet, onOpenTeachSheet, onToggleSlashTray, showSlashTray],
@@ -196,6 +199,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
         running={running}
         maxLength={maxDraft}
         sendScope={sendScope}
+        onToolsOpenChange={onToolsOpenChange}
         attachmentsEnabled={false}
         showStopButton={false}
         brandSend

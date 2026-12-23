@@ -87,8 +87,9 @@ test('active Rurea modules use themed alerts, switches and text inputs', () => {
     const source = fs.readFileSync(file, 'utf8');
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     const switches = new Set();
+    if (file.endsWith('native.tsx')) return; // 两种控件唯一的出处
     for (const declaration of tree.statements.filter(ts.isImportDeclaration)) {
-      if (declaration.moduleSpecifier.text !== 'react-native') continue;
+      if (declaration.moduleSpecifier.text !== 'react-native' && !declaration.moduleSpecifier.text.endsWith('/i18n/native')) continue;
       for (const item of declaration.importClause?.namedBindings?.elements ?? []) {
         const name = (item.propertyName ?? item.name).text;
         if (name === 'Switch') switches.add(item.name.text);

@@ -3,14 +3,8 @@
  * 与 dsh 客户端和连接状态隔离。
  */
 import React, { useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  PermissionsAndroid,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { Camera, CameraType, type CameraApi } from 'react-native-camera-kit';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 

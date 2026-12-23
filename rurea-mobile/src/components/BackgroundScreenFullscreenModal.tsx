@@ -8,17 +8,8 @@
  * - 全主题自适应与 Reduce Motion 对齐，零系统原生弹窗与原生开关。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  Modal,
-  PanResponder,
-  Platform,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Animated, Modal, PanResponder, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { AgentTouchFeedbackOverlay } from './AgentTouchFeedbackOverlay';
@@ -452,7 +443,7 @@ export function BackgroundScreenFullscreenModal({
                 frame={frame}
                 style={styles.frameImage}
                 resizeMode="contain"
-                accessibilityLabel="后台副屏全屏实时画面"
+                accessibilityLabel={tr('后台副屏全屏实时画面')}
                 onLoad={(event) => {
                   const src = event?.nativeEvent?.source;
                   if (src && src.width > 0 && src.height > 0) {

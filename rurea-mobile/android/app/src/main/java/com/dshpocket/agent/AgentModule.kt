@@ -95,6 +95,9 @@ class AgentModule(internal val react: ReactApplicationContext) : ReactContextBas
         try { AgentRuntime.get(react).setSchedulesPaused(value); promise.resolve(value) } catch (e: Exception) { fail(promise, e) }
     }
 
+    /** 设置页改了语言或字号后告诉原生层：通知和悬浮窗跟着变。 */
+    @ReactMethod fun setUiPreferences(language: String, textScale: Double) = UiPreferences.save(react, language, textScale)
+
     @ReactMethod fun getAgentStepSettings(promise: Promise) {
         promise.resolve(AgentSettingsStore(react).stepSettings().toString())
     }
@@ -740,5 +743,5 @@ class AgentPackage : ReactPackage {
         listOf(AgentModule(reactContext), HapticFeedbackModule(reactContext), MotionPreferenceModule(reactContext), VoiceInputModule(reactContext), VoiceCallModule(reactContext), SpeechSettingsModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager(), KeyboardRoomViewManager(), FloatingCapsulePreviewViewManager())
+        listOf(MiniAppViewManager(), RureaCallBackgroundViewManager(), RureaCallLive2DViewManager(), ChatImeInsetsViewManager(), KeyboardRoomViewManager(), EdgeDragAreaViewManager(), PopupEscapeViewManager(), FloatingCapsulePreviewViewManager())
 }

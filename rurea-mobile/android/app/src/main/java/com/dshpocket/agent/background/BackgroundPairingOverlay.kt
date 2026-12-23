@@ -1,5 +1,7 @@
 package com.dshpocket.agent.background
 
+import com.dshpocket.agent.UiPreferences
+import com.dshpocket.agent.uiText
 import android.app.Activity
 import android.content.Context
 import android.database.ContentObserver
@@ -77,11 +79,11 @@ internal class BackgroundPairingOverlay(
         if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(label(14, ink).apply { text = "Rurea · 无线调试" }, LayoutParams(0, -2, 1f))
+        header.addView(label(14, ink).apply { text = uiText("Rurea · 无线调试") }, LayoutParams(0, -2, 1f))
         toggle.setOnClickListener { expand(fields.visibility != VISIBLE) }
         header.addView(toggle)
         header.addView(label(13, accent).apply {
-            text = "取消"
+            text = uiText("取消")
             setOnClickListener { guide.stopPairingGuide() }
         })
         addView(header)
@@ -109,7 +111,7 @@ internal class BackgroundPairingOverlay(
         fields.addView(code, LayoutParams(0, dp(42), 1.25f))
         fields.addView(port, LayoutParams(0, dp(42), 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
         fields.addView(label(14, Color.WHITE).apply {
-            text = "确认配对"
+            text = uiText("确认配对")
             background = rounded(accent, 10)
             minHeight = dp(42)
             setOnClickListener { confirm() }
@@ -125,7 +127,7 @@ internal class BackgroundPairingOverlay(
         if (strokeColor != 0) setStroke(dp(1), strokeColor)
     }
     private fun label(size: Int, color: Int) = TextView(context).apply {
-        textSize = size.toFloat()
+        textSize = size * UiPreferences.textScale
         setTextColor(color)
         if (color != ink) {
             gravity = Gravity.CENTER
@@ -134,8 +136,8 @@ internal class BackgroundPairingOverlay(
         }
     }
     private fun number(title: String, length: Int) = EditText(context).apply {
-        hint = title
-        textSize = 15f
+        hint = uiText(title)
+        textSize = 15f * UiPreferences.textScale
         gravity = Gravity.CENTER
         setPadding(dp(6), 0, dp(6), 0)
         setTextColor(ink)
@@ -232,18 +234,20 @@ internal class BackgroundPairingOverlay(
             if (activity != null) { activity.finish(); return }
         }
         fields.visibility = if (open) VISIBLE else GONE
-        toggle.text = if (open) "收起" else "手填配对码"
+        toggle.text = uiText(if (open) "收起" else "手填配对码")
         showStep()
     }
 
+    private fun say(text: String) { hint.text = uiText(text) }
+
     private fun showStep() {
-        hint.text = when {
+        say(when {
             fields.visibility == VISIBLE && prefilled != null -> "已自动读取配对码，核对后点「确认配对」"
             fields.visibility == VISIBLE -> "③ 保留系统弹窗，输入或核对 6 位配对码"
             discovered > 0 || runCatching { Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1 }.getOrDefault(false) ->
                 "② 点「使用配对码配对设备」（开无障碍可自动读取）"
             else -> "① 打开「无线调试」开关"
-        }
+        })
     }
 
     fun updatePort(next: Int) {
@@ -255,7 +259,7 @@ internal class BackgroundPairingOverlay(
             prefilledPort = null
         }
         discovered = next
-        port.hint = if (next > 0) next.toString() else "端口可选"
+        port.hint = if (next > 0) next.toString() else uiText("端口可选")
         if (next > 0 && fields.visibility != VISIBLE) expand() else if (prefilled == null) showStep()
     }
 
@@ -275,7 +279,7 @@ internal class BackgroundPairingOverlay(
             prefilledPort = nextPort
             port.setText(nextPort)
         }
-        hint.text = "已自动读取配对码 ${pair.code}，点「确认配对」"
+        say("已自动读取配对码 ${pair.code}，点「确认配对」")
         Log.i(TAG, "auto-prefilled pairing code (hasPort=${nextPort != null || discovered > 0})")
     }
 
@@ -283,15 +287,15 @@ internal class BackgroundPairingOverlay(
         releaseInput()
         val digits = code.text.toString().trim()
         val optional = port.text.toString().trim()
-        if (!digits.matches(Regex("[0-9]{6}"))) { hint.text = "请输入完整的 6 位配对码"; return }
+        if (!digits.matches(Regex("[0-9]{6}"))) { say("请输入完整的 6 位配对码"); return }
         if ((if (optional.isEmpty()) discovered else optional.toIntOrNull() ?: -1) !in 1..65535) {
-            hint.text = "请填写系统弹窗地址冒号后的端口"; return
+            say("请填写系统弹窗地址冒号后的端口"); return
         }
-        hint.text = "正在确认配对，请保留系统弹窗…"
+        say("正在确认配对，请保留系统弹窗…")
         guide.submitNotificationPairCode("$digits $optional")
     }
 
-    fun retry() { hint.text = "请核对当前弹窗上的配对码与端口，再点确认" }
+    fun retry() { say("请核对当前弹窗上的配对码与端口，再点确认") }
 
     fun show() {
         val width = minOf(dp(420), resources.displayMetrics.widthPixels - dp(24))

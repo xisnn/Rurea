@@ -1,5 +1,16 @@
 import React, {memo, useEffect, useRef, useState} from 'react';
-import {Animated, AppState, Easing, Image, Linking, PanResponder, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {
+  Animated,
+  AppState,
+  Easing,
+  Image,
+  Linking,
+  PanResponder,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { Text } from '../i18n/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {MotionPressable as Pressable} from '../components/MotionPressable';
 import {useDialog} from '../components/RureaDialog';
@@ -62,7 +73,7 @@ function BackgroundSheet({visible, selection, onClose, onSelect, onImport, onRes
     {id: 'static', title: brandNames.rurea, detail: '经典静图', label: 'Rurea · 经典静图', image: brandArt.rurea.callBackground},
     {id: 'hotaru', title: brandNames.hotaru, detail: '樱粉立绘', label: brandNames.hotaru, image: brandArt.hotaru.callBackground},
   ] as const;
-  return <Modal transparent visible={visible} animationType="fade" sheet onRequestClose={onClose}>
+  return <Modal transparent visible={visible} animationType="fade" sheet statusBarTranslucent onRequestClose={onClose}>
     <View style={styles.sheetRoot}>
       <Pressable accessibilityRole="button" accessibilityLabel="关闭通话背景选择" feedback="none" onPress={onClose} style={StyleSheet.absoluteFill}>
         <SheetScrim color={colors.scrim} />
@@ -420,7 +431,7 @@ export function VoiceCallScreen({focused}: {focused: boolean}) {
         <View style={styles.headerSpacer} />
       </View>
       <View style={styles.titleBlock}>
-        <View style={styles.wordmark}><Text style={[styles.title, {color: ink}]} numberOfLines={1}>{displayName}</Text><Text accessible={false} style={[styles.star, {color: violet}]}>✧</Text></View>
+        <View style={styles.wordmark}><Text raw style={[styles.title, {color: ink}]} numberOfLines={1}>{displayName}</Text><Text accessible={false} style={[styles.star, {color: violet}]}>✧</Text></View>
         <Wave state={call.state} muted={call.muted} animate={animate} energy={energy} ink={violet} />
         <View style={styles.stateRow}><Text accessibilityLiveRegion="polite" style={[styles.state, {color: ink}]}>{label}</Text>
           <Text style={[styles.time, {color: ink}]}>{callTime(call.elapsed)}</Text></View>
@@ -452,7 +463,7 @@ export function VoiceCallScreen({focused}: {focused: boolean}) {
         {!!call.status && <View style={[styles.statusPill, {backgroundColor: colors.brandWash}]}>
           <Text style={[styles.statusPillText, {color: violet}]}>{call.status}</Text>
         </View>}
-        {!!line && <Text numberOfLines={3} ellipsizeMode="tail" style={[styles.subtitle, {color: ink}]}>{line}</Text>}
+        {!!line && <Text raw numberOfLines={3} ellipsizeMode="tail" style={[styles.subtitle, {color: ink}]}>{line}</Text>}
         {call.status?.includes('离线语音包') && call.state === 'Listening' && <Pressable accessibilityRole="button" feedback="button"
           onPress={() => nav.push('SpeechSettings')} style={styles.packLink}><Text style={{color: violet}}>安装离线语音包  ›</Text></Pressable>}
       </View>}

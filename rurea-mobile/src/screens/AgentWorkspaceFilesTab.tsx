@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { BuddyFileLibrary } from '../components/BuddyFileLibrary';
@@ -13,6 +14,7 @@ import { agentClient, type AgentWorkspaceFile } from '../core/agent';
 import { formatShortTime } from '../core/agentPersistence';
 import { formatFileSize } from '../core/agentSkills';
 import type { WorkspaceStyles } from './AgentWorkspaceStyles';
+import { LineIcon } from '../components/LineIcon';
 
 export interface WorkspaceFilesActions {
   openNewFile: () => void;
@@ -257,10 +259,10 @@ export function AgentWorkspaceFilesTab({
                 style={styles.itemCard}
               >
                 <View style={styles.itemIconBox}>
-                  <Text style={styles.itemIcon}>{item.isDirectory ? '📁' : '📄'}</Text>
+                  <LineIcon name={item.isDirectory ? 'folder' : 'file'} size={19} color={tv.colors.textSecondary} />
                 </View>
                 <View style={styles.itemMain}>
-                  <Text style={styles.itemTitle} numberOfLines={1}>
+                  <Text raw style={styles.itemTitle} numberOfLines={1}>
                     {item.name}
                   </Text>
                   <Text style={styles.itemMeta}>

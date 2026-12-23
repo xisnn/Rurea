@@ -1,15 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import type {MiniAppSummary} from '../core/miniApps';
 import { DataBriefCard } from './DataBriefCard';
 import { AgentDeliverableList } from './AgentDeliverableCard';
 import { AgentMessageAttachments } from './AgentMessageAttachments';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
 import { MarkdownView } from './MarkdownView';
+import type { MessageMenuTarget } from './MessageMenu';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { type AgentButlerStyles } from './AgentButlerStyles';
+import { useHold } from './useHold';
 import { copyTextToClipboard } from './clipboard';
+import { useScreenReader } from '../design/useScreenReader';
 import { type AgentDeliverable, type AgentQueuedTask, type AgentThreadMessage } from '../core/agent';
 
 import { useBrandAvatar, useDisplayName } from '../core/useBrand';
@@ -27,6 +32,10 @@ type HistoryRowProps = {
   onOpenMiniApp?: (app: MiniAppSummary) => void;
   onPreviewDeliverable?: (deliverable: AgentDeliverable) => void;
   onBuddyAvatar?: () => void;
+  /** 「复制 / 删除」常驻显示：只给最新一条回复。 */
+  pinned?: boolean;
+  /** 按住正文：在手指旁边弹出「复制全文 / 删除」。 */
+  onMenu?: (target: MessageMenuTarget) => void;
 };
 
 export const HISTORY_WINDOW_INITIAL = 40;
@@ -42,7 +51,8 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
   onPreviewDeliverable,
   onOpenMiniApp,
   onBuddyAvatar,
-}: Omit<HistoryRowProps, 'index' | 'message'> & { thread: AgentThreadMessage[]; highlight?: string; onHighlightLayout?: (y: number) => void }) {
+  onMenu,
+}: Omit<HistoryRowProps, 'index' | 'message' | 'pinned'> & { thread: AgentThreadMessage[]; highlight?: string; onHighlightLayout?: (y: number) => void }) {
   const latest = useRef(thread);
   latest.current = thread;
   const [visibleLimit, setVisibleLimit] = useState(HISTORY_WINDOW_INITIAL);
@@ -58,6 +68,8 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
     const position = message.anchor ? latest.current.findIndex(row => row.anchor === message.anchor) : index;
     if (position >= 0) onDeleteMessage?.(position, message);
   }, [onDeleteMessage]);
+  const screenReader = useScreenReader();
+  const newest = highlight ? undefined : thread.findLast(row => row.role !== 'voice_marker');
   const startIndex = highlight || thread.length <= visibleLimit ? 0 : thread.length - visibleLimit;
   const visibleThread = startIndex > 0 ? thread.slice(startIndex) : thread;
   const handleShowEarlier = useCallback(() => {
@@ -98,6 +110,8 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
             onOpenMiniApp={onOpenMiniApp}
             onPreviewDeliverable={onPreviewDeliverable}
             onBuddyAvatar={onBuddyAvatar}
+            onMenu={onMenu}
+            pinned={screenReader || (message === newest && message.role !== 'user')}
           />
         );
         return selected ? <View key={message.anchor} onLayout={e => onHighlightLayout?.(e.nativeEvent.layout.y)} style={styles.attentionCard}>
@@ -108,37 +122,66 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
   );
 });
 
+function MessageActions({ text, copyLabel, alignEnd, styles, onDelete }: {
+  text: string;
+  copyLabel: string;
+  alignEnd?: boolean;
+  styles: AgentButlerStyles;
+  onDelete?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  const canCopy = text.trim().length > 0;
+  if (!canCopy && !onDelete) return null;
+  const copy = () => {
+    if (!copyTextToClipboard(text)) return;
+    setCopied(true);
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <View style={[styles.messageActions, alignEnd && styles.messageActionsEnd]}>
+      {canCopy ? (
+        <Pressable onPress={copy} accessibilityRole="button" accessibilityLabel={copyLabel} hitSlop={6} feedback="opacity" style={styles.messageAction}>
+          <LineIcon name={copied ? 'check' : 'clipboard'} size={15} color={copied ? styles.messageActionDone.color : styles.messageActionText.color} />
+          <Text style={[styles.messageActionText, copied && styles.messageActionDone]}>{copied ? '已复制' : '复制'}</Text>
+        </Pressable>
+      ) : null}
+      {onDelete ? (
+        <Pressable onPress={onDelete} accessibilityRole="button" accessibilityLabel="删除这条消息" hitSlop={6} feedback="opacity" style={styles.messageAction}>
+          <LineIcon name="trash" size={15} color={styles.messageActionText.color} />
+          <Text style={styles.messageActionText}>删除</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export const AgentUserBubble = React.memo(function AgentUserBubble({
   index,
   message,
   styles,
   onDeleteMessage,
+  pinned = false, onMenu,
 }: HistoryRowProps) {
   const handleDelete = useCallback(() => onDeleteMessage?.(index, message), [index, message, onDeleteMessage]);
+  const hold = useHold(point => onMenu?.({ ...point, text: message.text, onDelete: onDeleteMessage ? handleDelete : undefined }));
+  const hasText = message.text.trim().length > 0;
   return (
     <View nativeID={message.anchor && 'rurea-row-' + message.anchor} style={styles.userRow}>
       {message.attachments?.length ? <AgentMessageAttachments attachments={message.attachments} /> : null}
-      {message.text.trim().length > 0 ? (
-        <View style={styles.userBubble}>
-          <Text style={styles.userText} selectable>{message.text}</Text>
+      {hasText ? (
+        <View {...hold} style={styles.userBubble}>
+          <Text raw style={styles.userText} selectable>{message.text}</Text>
         </View>
       ) : null}
       {message.steerStatus ? <Text style={styles.bubbleSaveText}>
         {message.steerStatus === 'applied' ? '已加入当前任务' : '当前任务已结束，已排到下一件'}
       </Text> : null}
-      {onDeleteMessage ? (
-        <View style={styles.userActions}>
-          <Pressable
-            onPress={handleDelete}
-            accessibilityRole="button"
-            accessibilityLabel="删除这条消息"
-            hitSlop={6}
-            style={styles.bubbleSaveBtn}
-          >
-            <Text style={styles.bubbleDeleteText}>删除</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      {/* 只有附件的消息没有可以按住的正文，按钮直接显示。 */}
+      {pinned || !hasText ? <MessageActions text={message.text} copyLabel="复制这条消息" alignEnd styles={styles}
+        onDelete={onDeleteMessage ? handleDelete : undefined} /> : null}
     </View>
   );
 });
@@ -155,7 +198,7 @@ export const QueuedMessageRow = React.memo(function QueuedMessageRow({task, styl
   };
   return <View style={styles.userRow}>
     {task.attachments?.length ? <AgentMessageAttachments attachments={task.attachments} /> : null}
-    {task.goal ? <View style={styles.userBubble}><Text selectable style={styles.userText}>{task.goal}</Text></View> : null}
+    {task.goal ? <View style={styles.userBubble}><Text raw selectable style={styles.userText}>{task.goal}</Text></View> : null}
     {task.scheduled ? <View style={styles.queuePill}><Text style={styles.queueStatus}>定时任务 · 已排队</Text></View> : (
       <CollapsibleDrawer open={open} onToggle={() => setOpen(previous => !previous)}
         accessibilityLabel="排队消息操作" header={<Text style={[styles.queueStatus, { flex: 1 }]}>已排队 · 下一轮</Text>}
@@ -181,29 +224,14 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
   onPreviewDeliverable,
   onOpenMiniApp,
   onBuddyAvatar,
+  pinned = false, onMenu,
 }: HistoryRowProps) {
   const { text, deliverables } = message;
   const avatar = useBrandAvatar();
   const brandName = useDisplayName();
   const displayName = buddy?.title ?? brandName;
   const handleDelete = useCallback(() => onDeleteMessage?.(index, message), [index, message, onDeleteMessage]);
-  const [copied, setCopied] = useState(false);
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-    },
-    [],
-  );
-
-  const handleCopy = useCallback(() => {
-    if (!copyTextToClipboard(text)) return;
-    setCopied(true);
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopied(false), 1500);
-  }, [text]);
-
+  const hold = useHold(point => onMenu?.({ ...point, text: message.text, onDelete: onDeleteMessage ? handleDelete : undefined }));
   const hasText = text.trim().length > 0;
   return (
     <View nativeID={message.anchor && 'rurea-row-' + message.anchor} style={styles.assistantRow}>
@@ -219,9 +247,9 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
               <BuddyAvatar value={buddy.avatar} size={28}/>
             </Pressable>
           ) : <Image source={avatar.source} style={styles.historyAvatar} resizeMode="cover" fadeDuration={0} />}
-          <Text style={styles.assistantLabel}>{displayName}</Text>
+          <Text raw style={styles.assistantLabel}>{displayName}</Text>
         </View>
-        {hasText ? <MarkdownView text={text} inset={false} reply /> : null}
+        {hasText ? <View {...hold}><MarkdownView text={text} inset={false} reply /></View> : null}
         {message.childId && <Pressable accessibilityRole="button" accessibilityLabel="查看后台任务详情" onPress={() => onChild?.(message.childId!)} style={styles.bubbleSaveBtn}><Text style={styles.smallActionText}>查看任务详情 ›</Text></Pressable>}
         {message.dataBrief && <DataBriefCard card={message.dataBrief} styles={styles} />}
         {message.miniApps?.map(app => <View key={app.id} style={styles.miniAppCard}>
@@ -234,8 +262,8 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
               )}
             </View>
             <View style={styles.miniAppMeta}>
-              <Text style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>
-              {app.description ? <Text style={styles.menuDesc} numberOfLines={2}>{app.description}</Text> : null}
+              <Text raw style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>
+              {app.description ? <Text raw style={styles.menuDesc} numberOfLines={2}>{app.description}</Text> : null}
             </View>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="打开小工具" feedback="button" onPress={() => onOpenMiniApp?.(app)}
@@ -244,34 +272,8 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
         {deliverables?.length ? (
           <AgentDeliverableList deliverables={deliverables} onPreview={onPreviewDeliverable} />
         ) : null}
-        {hasText || onDeleteMessage ? (
-          <View style={styles.assistantActions}>
-            {hasText ? (
-              <Pressable
-                onPress={handleCopy}
-                accessibilityRole="button"
-                accessibilityLabel="复制回复全文"
-                hitSlop={6}
-                style={styles.bubbleSaveBtn}
-              >
-                <Text style={[styles.bubbleSaveText, copied ? styles.bubbleCopiedText : null]}>
-                  {copied ? '✓ 已复制' : '复制'}
-                </Text>
-              </Pressable>
-            ) : null}
-            {onDeleteMessage ? (
-              <Pressable
-                onPress={handleDelete}
-                accessibilityRole="button"
-                accessibilityLabel="删除这条消息"
-                hitSlop={6}
-                style={styles.bubbleSaveBtn}
-              >
-                <Text style={styles.bubbleDeleteText}>删除</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+        {pinned || !hasText ? <MessageActions text={text} copyLabel="复制回复全文" styles={styles}
+          onDelete={onDeleteMessage ? handleDelete : undefined} /> : null}
       </View>
     </View>
   );

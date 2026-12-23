@@ -3,35 +3,46 @@
  *
  * 行为：
  *   - 跨对话共用，只在聊天页显示；未收纳任何文档时零占位（返回 null，不拦截任何触摸）；
- *   - 默认靠屏幕右侧竖排，可上下及跨边拖动、松手吸边并记住位置；
+ *   - 平时只是贴着屏幕边的一条细条，不挡聊天里的按钮；点一下展开成竖排文件，点别处或打开文件后收回；
+ *   - 刚收进一份文件时自动展开一会儿，让人看到它去了哪里；
+ *   - 默认靠屏幕右侧，可上下及跨边拖动、松手滑到边上并记住位置；
  *   - 给输入框 / 键盘（viewport.bottom）、顶栏（viewport.top）、侧栏返回手势（左缘）与副屏小窗让位；
  *   - 每份文件是一张按类型分颜色的小纸页；小屏同时露出 5 本，第六本起在架内滚动找到，绝不淘汰已收纳的文档；
  *   - 长按报文件名；按住上下划过多本时书脊向内微弹 + 轻触感 + 气泡切换当前书名；
  *     抬手落在某本上才打开；滑出架子覆盖区域再松手彻底取消，普通触碰同样容错。
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
   ScrollView,
   StyleSheet,
-  Text,
   View,
+  Platform,
+  requireNativeComponent,
   type GestureResponderEvent,
+  type ViewProps,
 } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { registerShelfLayout } from '../core/useDocumentViewer';
 import { docKindOf, type DocKind } from '../core/docx';
 import { FilePageGlyph } from './VectorGlyphs';
 import { useTheme } from '../design/theme';
 import { haptic } from '../design/haptics';
-import { useMotionPreference } from '../design/motion';
+import { continuity, MOTION, useMotionPreference } from '../design/motion';
+import { subscribeTouchStart } from '../core/tapPoint';
 import {
   SHELF_BOOK_GAP,
   SHELF_BOOK_HEIGHT,
   SHELF_BOOK_WIDTH,
+  SHELF_EDGE_MARGIN,
   SHELF_LONG_PRESS_MS,
   SHELF_PADDING,
+  SHELF_PEEK_MS,
+  SHELF_STRIP_TOUCH_WIDTH,
+  SHELF_STRIP_WIDTH,
+  SHELF_VISIBLE_SLOTS,
   SHELF_WIDTH,
   bookRectInShelf,
   enterShelfLongPress,
@@ -40,6 +51,8 @@ import {
   shelfHitIndex,
   shelfBookTop,
   shelfContentHeight,
+  shelfStripHeight,
+  shelfStripRect,
   shelfVisibleHeight,
   snapShelf,
   type ShelfEntry,
@@ -49,8 +62,16 @@ import {
   type ShelfViewport,
 } from '../core/documentShelf';
 
+/** 垫在细条和架子下面：从屏幕边横着拖它们时，别被系统当成侧滑返回而退出 App。 */
+const EdgeDragArea =
+  Platform?.OS === 'android' && typeof requireNativeComponent === 'function'
+    ? requireNativeComponent<ViewProps>('RureaEdgeDragArea')
+    : null;
+
 export interface DocumentShelfProps {
   entries: readonly ShelfEntry[];
+  /** 上次收纳的文件是否已经读出来；读出来之前数量变多不算「刚收进一份」 */
+  ready?: boolean;
   viewport: ShelfViewport;
   side: ShelfSide;
   /** 记住的纵向偏移（dp，相对可用范围顶部） */
@@ -66,6 +87,7 @@ export interface DocumentShelfProps {
 
 export function DocumentShelf({
   entries,
+  ready = true,
   viewport,
   side,
   offsetY,
@@ -82,7 +104,6 @@ export function DocumentShelf({
   const visibleHeight = Math.min(shelfContentHeight(Math.max(1, count)), shelfVisibleHeight());
   const contentHeight = shelfContentHeight(count);
 
-
   // ── 位置：跟随停靠边 + 记住的偏移；拖拽期间用 Animated 驱动，零每帧 setState ──
   const baseRect = useMemo<ShelfRect>(() => {
     const range = {
@@ -95,8 +116,6 @@ export function DocumentShelf({
     return { x, y, width: SHELF_WIDTH, height };
   }, [offsetY, side, viewport.bottom, viewport.height, viewport.top, viewport.width, visibleHeight]);
 
-  const dragX = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
   const [dragging, setDragging] = useState(false);
 
   // 架子与副屏小窗同侧且纵向重叠时，纵向让位（把小窗下方的空间留给小窗）。
@@ -120,6 +139,84 @@ export function DocumentShelf({
     return baseRect.y;
   }, [avoidRect, baseRect, viewport.bottom, viewport.height, viewport.top]);
 
+  const moving = useRef<'scroll' | 'drag' | null>(null);
+  const baseRectRef = useRef(baseRect);
+  baseRectRef.current = baseRect;
+  const finalYRef = useRef(finalY);
+  finalYRef.current = finalY;
+
+  // 屏幕位置只由这两个值决定：拖动时跟手，松手或让位时从当前位置滑到该去的地方。
+  const posX = useRef(new Animated.Value(baseRect.x)).current;
+  const posY = useRef(new Animated.Value(finalY)).current;
+  const [released, setReleased] = useState(0);
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (moving.current === 'drag') return;
+    if (!placed.current || reduceMotion) {
+      placed.current = true;
+      posX.setValue(baseRect.x);
+      posY.setValue(finalY);
+      return;
+    }
+    const spring = { stiffness: 320, damping: 32, mass: 0.85, overshootClamping: true, useNativeDriver: true };
+    const glide = Animated.parallel([
+      Animated.spring(posX, { toValue: baseRect.x, ...spring }),
+      Animated.spring(posY, { toValue: finalY, ...spring }),
+    ]);
+    glide.start();
+    return () => glide.stop();
+  }, [baseRect.x, finalY, posX, posY, reduceMotion, released]);
+
+  // ── 展开与收起 ──
+  const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const unfold = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      unfold.setValue(open ? 1 : 0);
+      return;
+    }
+    const animation = Animated.timing(unfold, {
+      toValue: open ? 1 : 0,
+      duration: open ? MOTION.page : MOTION.enter,
+      easing: continuity,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [open, reduceMotion, unfold]);
+
+  // 手指落在架子以外就收起；只旁听，不拦截那一下触摸。
+  useEffect(() => {
+    if (!open) return;
+    return subscribeTouchStart(({ x, y }) => {
+      const rect = baseRectRef.current;
+      const inside = x >= rect.x && x < rect.x + rect.width && y >= finalYRef.current && y < finalYRef.current + rect.height;
+      if (!inside) setOpen(false);
+    });
+  }, [open]);
+
+  // 刚收进一份文件：展开一会儿再收回；这期间手指碰到架子就由人来决定。
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endPeek = useCallback(() => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+  }, []);
+  const seenCount = useRef<number | null>(ready ? count : null);
+  useEffect(() => {
+    if (!ready) return;
+    const added = seenCount.current !== null && count > seenCount.current;
+    seenCount.current = count;
+    if (!added || openRef.current) return;
+    setOpen(true);
+    peekTimer.current = setTimeout(() => {
+      peekTimer.current = null;
+      setOpen(false);
+    }, SHELF_PEEK_MS);
+  }, [count, ready]);
+  useEffect(() => endPeek, [endPeek]);
+
   // ── 长按 + 竖向滑选状态 ──
   const gesture = useRef<ShelfGestureState>(initialShelfGesture);
   const [hover, setHover] = useState<{ index: number | null; y: number; outside: boolean; name: string | null } | null>(null);
@@ -128,11 +225,6 @@ export function DocumentShelf({
   const scrollRef = useRef<ScrollView>(null);
   const scrollY = useRef(0);
   const scrollStart = useRef(0);
-  const moving = useRef<'scroll' | 'drag' | null>(null);
-  const baseRectRef = useRef(baseRect);
-  baseRectRef.current = baseRect;
-  const finalYRef = useRef(finalY);
-  finalYRef.current = finalY;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
   const sideRef = useRef(side);
@@ -155,6 +247,7 @@ export function DocumentShelf({
 
   useEffect(() => registerShelfLayout(index => {
     const rect = { ...baseRectRef.current, y: finalYRef.current };
+    if (!openRef.current) return shelfStripRect(rect, sideRef.current, entriesRef.current.length);
     const height = Math.min(shelfVisibleHeight(), shelfContentHeight(Math.max(entriesRef.current.length, index + 1)));
     const top = shelfBookTop(index);
     const next = Math.max(0, Math.min(top - SHELF_PADDING,
@@ -173,26 +266,37 @@ export function DocumentShelf({
       return { index, y: locationY, outside: index === null,
         name: index === null ? null : entriesRef.current[index].name };
     };
-    const open = (index: number) => onOpenRef.current(entriesRef.current[index],
-      bookRectInShelf({ ...baseRectRef.current, y: finalYRef.current }, index, scrollY.current));
+    const openFile = (index: number) => {
+      onOpenRef.current(entriesRef.current[index],
+        bookRectInShelf({ ...baseRectRef.current, y: finalYRef.current }, index, scrollY.current));
+      setOpen(false);
+    };
     const reset = () => {
       clearLongPressTimer();
       gesture.current = initialShelfGesture;
       moving.current = null;
       setHover(null);
       setDragging(false);
-      dragX.setValue(0);
-      dragY.setValue(0);
     };
+    // 拖动结束：位置由上面的 effect 接手，从手指松开的地方滑到边上。
+    const glide = () => setReleased(value => value + 1);
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: event => {
         reset();
+        endPeek();
         gesture.current = { ...initialShelfGesture, phase: 'pressing' };
         scrollStart.current = scrollY.current;
         const hit = point(event);
         longPressTimer.current = setTimeout(() => {
+          if (!openRef.current) {
+            // 按住细条：先展开，手指再滑到要看的那份上。
+            gesture.current = enterShelfLongPress(gesture.current, 0);
+            setOpen(true);
+            haptic('longPress');
+            return;
+          }
           gesture.current = { ...enterShelfLongPress(gesture.current, 0), hoverIndex: hit.index };
           bubbleY.setValue(Math.max(0, Math.min(hit.y - 20, baseRectRef.current.height - 34)));
           setHover(hit);
@@ -211,17 +315,21 @@ export function DocumentShelf({
         if (!moving.current) {
           if (Math.hypot(g.dx, g.dy) <= SHELF_LONG_PRESS_SLOP) return;
           clearLongPressTimer();
-          const overflow = shelfContentHeight(entriesRef.current.length) > baseRectRef.current.height;
+          const overflow = openRef.current && shelfContentHeight(entriesRef.current.length) > baseRectRef.current.height;
           moving.current = overflow && Math.abs(g.dy) > Math.abs(g.dx) ? 'scroll' : 'drag';
-          if (moving.current === 'drag') setDragging(true);
+          if (moving.current === 'drag') {
+            posX.stopAnimation();
+            posY.stopAnimation();
+            setDragging(true);
+          }
         }
         if (moving.current === 'scroll') {
           const max = shelfContentHeight(entriesRef.current.length) - baseRectRef.current.height;
           scrollY.current = Math.min(max, Math.max(0, scrollStart.current - g.dy));
           scrollRef.current?.scrollTo({ y: scrollY.current, animated: false });
         } else {
-          dragX.setValue(g.dx);
-          dragY.setValue(g.dy);
+          posX.setValue(baseRectRef.current.x + g.dx);
+          posY.setValue(finalYRef.current + g.dy);
         }
       },
       onPanResponderRelease: (event, g) => {
@@ -230,33 +338,61 @@ export function DocumentShelf({
             startSide: sideRef.current, viewport: viewportRef.current });
           onPlacementRef.current(snapped.side, Math.max(0, snapped.rect.y - Math.max(10, viewportRef.current.top + 10)));
           haptic('tick');
+          glide();
         } else if (moving.current === null) {
           const { index } = point(event);
-          if (index !== null) open(index);
+          if (!openRef.current) {
+            haptic('tick');
+            setOpen(true);
+          } else if (index !== null) openFile(index);
         }
         reset();
       },
-      onPanResponderTerminate: reset,
+      onPanResponderTerminate: () => {
+        if (moving.current === 'drag') glide();
+        reset();
+      },
     });
-  }, [clearLongPressTimer, dragX, dragY]);
+  }, [clearLongPressTimer, endPeek, posX, posY]);
 
   if (count === 0) return null;
 
+  // 展开时从停靠的那条边滑出来，收起时滑回去。
+  const outward = side === 'end' ? 1 : -1;
+  const stripHeight = shelfStripHeight(count);
+
   return (
     <Animated.View
+      pointerEvents="box-none"
       style={[
-        styles.shelf,
-        {
-          left: baseRect.x,
-          top: finalY,
-          width: baseRect.width,
-          height: baseRect.height,
-          transform: [{ translateX: dragX }, { translateY: dragY }],
-        },
-        dragging ? styles.shelfDragging : null,
+        styles.anchor,
+        { height: baseRect.height, transform: [{ translateX: posX }, { translateY: posY }] },
       ]}
-      accessibilityLabel={`小书架，已收纳 ${count} 份文档`}
     >
+      {EdgeDragArea ? (
+        <EdgeDragArea
+          pointerEvents="none"
+          style={open
+            ? { position: 'absolute', left: SHELF_EDGE_MARGIN, top: 0, width: SHELF_WIDTH, height: baseRect.height }
+            : [
+                styles.strip,
+                side === 'end' ? styles.stripEnd : styles.stripStart,
+                { top: (baseRect.height - stripHeight) / 2, height: stripHeight },
+              ]}
+        />
+      ) : null}
+      <Animated.View
+        pointerEvents={open ? 'auto' : 'none'}
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+        accessibilityLabel={tr(`小书架，已收纳 ${count} 份文档`)}
+        style={[
+          styles.shelf,
+          { width: baseRect.width, height: baseRect.height, opacity: unfold },
+          reduceMotion ? null : { transform: [{ translateX: unfold.interpolate({ inputRange: [0, 1], outputRange: [outward * 32, 0] }) }] },
+          dragging ? styles.shelfDragging : null,
+        ]}
+      >
       <View style={styles.touchArea}>
         <ScrollView
           ref={scrollRef}
@@ -281,9 +417,12 @@ export function DocumentShelf({
                 ]}
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={`书架文档 ${entry.name}`}
-                onAccessibilityTap={() => onOpen(entry, bookRectInShelf({ ...baseRect, y: finalY }, index, scrollY.current))}
-                accessibilityHint="轻点打开，长按后上下滑动可在多本之间选择"
+                accessibilityLabel={tr(`书架文档 ${entry.name}`)}
+                onAccessibilityTap={() => {
+                  onOpen(entry, bookRectInShelf({ ...baseRect, y: finalY }, index, scrollY.current));
+                  setOpen(false);
+                }}
+                accessibilityHint={tr('轻点打开，长按后上下滑动可在多本之间选择')}
               >
                 <FilePageGlyph
                   kind={docKindOf(entry.name)}
@@ -297,6 +436,39 @@ export function DocumentShelf({
         </ScrollView>
         <View {...panResponder.panHandlers} style={StyleSheet.absoluteFill} accessible={false} collapsable={false} />
       </View>
+      </Animated.View>
+
+      <Animated.View
+        {...panResponder.panHandlers}
+        testID="document-shelf-strip"
+        collapsable={false}
+        pointerEvents={open ? 'none' : 'auto'}
+        accessible={!open}
+        importantForAccessibility={open ? 'no-hide-descendants' : 'yes'}
+        accessibilityRole="button"
+        accessibilityLabel={tr(`展开小书架，已收纳 ${count} 份文档`)}
+        accessibilityState={{ expanded: open }}
+        onAccessibilityTap={() => {
+          endPeek();
+          setOpen(true);
+        }}
+        style={[
+          styles.strip,
+          side === 'end' ? styles.stripEnd : styles.stripStart,
+          {
+            top: (baseRect.height - stripHeight) / 2,
+            height: stripHeight,
+            opacity: unfold.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+          },
+          reduceMotion ? null : { transform: [{ translateX: unfold.interpolate({ inputRange: [0, 1], outputRange: [0, outward * 12] }) }] },
+        ]}
+      >
+        <View style={[styles.stripBar, side === 'end' ? styles.stripBarEnd : styles.stripBarStart]}>
+          {entries.slice(0, SHELF_VISIBLE_SLOTS).map(entry => (
+            <View key={entry.key} style={[styles.stripMark, { backgroundColor: pageColor(tv, docKindOf(entry.name)) }]} />
+          ))}
+        </View>
+      </Animated.View>
 
       {/* 长按文件名气泡：跟随手指，不挡手指（放在架子内侧） */}
       {hover && hover.name ? (
@@ -311,7 +483,7 @@ export function DocumentShelf({
           accessibilityLiveRegion="polite"
         >
           <View style={styles.bubble}>
-            <Text style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
+            <Text raw style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
               {hover.name}
             </Text>
           </View>
@@ -330,8 +502,29 @@ function pageColor(tv: ReturnType<typeof useTheme>, kind: DocKind): string {
 function makeStyles(tv: ReturnType<typeof useTheme>) {
   const C = tv.colors;
   return StyleSheet.create({
+    // 两边各多出边距，一直盖到屏幕边：安卓会把超出父容器的拖动分给下面的聊天列表。
+    anchor: { position: 'absolute', left: -SHELF_EDGE_MARGIN, top: 0, width: SHELF_WIDTH + SHELF_EDGE_MARGIN * 2, overflow: 'visible' },
+    // 细条的触控区比看得见的部分宽，一直贴到屏幕边。
+    strip: { position: 'absolute', width: SHELF_STRIP_TOUCH_WIDTH },
+    stripEnd: { right: 0, alignItems: 'flex-end' },
+    stripStart: { left: 0, alignItems: 'flex-start' },
+    stripBar: {
+      width: SHELF_STRIP_WIDTH,
+      height: '100%',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      backgroundColor: C.surfaceElevated,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: C.borderStrong,
+    },
+    stripBarEnd: { borderTopLeftRadius: 7, borderBottomLeftRadius: 7, borderRightWidth: 0 },
+    stripBarStart: { borderTopRightRadius: 7, borderBottomRightRadius: 7, borderLeftWidth: 0 },
+    stripMark: { width: 4, height: 10, borderRadius: 2 },
     shelf: {
       position: 'absolute',
+      left: SHELF_EDGE_MARGIN,
+      top: 0,
       borderRadius: SHELF_WIDTH / 2,
       backgroundColor: C.surfaceElevated,
       borderWidth: StyleSheet.hairlineWidth,

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { AgentHealthChecklistCard } from '../components/AgentHealthChecklistCard';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -248,7 +249,7 @@ export function AgentWorkspaceToolsTab({
               </Pressable>
             </View>
           </View>
-          <Text style={styles.resultCode} selectable>
+          <Text raw style={styles.resultCode} selectable>
             {toolResult.content}
           </Text>
         </View>

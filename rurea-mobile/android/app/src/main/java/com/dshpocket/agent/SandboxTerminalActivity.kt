@@ -56,7 +56,7 @@ class SandboxTerminalActivity : Activity() {
         if (strokeColor != null) setStroke(dp(1), strokeColor)
     }
     private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
-        text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
+        text = uiText(value); textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
     }
     private fun pillButton(
         row: LinearLayout,
@@ -75,7 +75,7 @@ class SandboxTerminalActivity : Activity() {
             background = surface(fillColor, radiusDp = 12, strokeColor = strokeColor)
             isFocusable = true
             setOnClickListener { action() }
-            contentDescription = title
+            contentDescription = uiText(title)
         }, LinearLayout.LayoutParams(0, -2, weight).apply {
             setMargins(dp(4), dp(4), dp(4), dp(4))
         })
@@ -124,7 +124,7 @@ class SandboxTerminalActivity : Activity() {
         input = EditText(this).apply {
             isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEND; setTextColor(ink); setHintTextColor(secondary)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            typeface = Typeface.MONOSPACE; textSize = 14.5f; hint = "输入命令"; background = surface(card, radiusDp = 12, strokeColor = stroke); setPadding(dp(14), 0, dp(14), 0)
+            typeface = Typeface.MONOSPACE; textSize = 14.5f; hint = uiText("输入命令"); background = surface(card, radiusDp = 12, strokeColor = stroke); setPadding(dp(14), 0, dp(14), 0)
             setOnEditorActionListener { _, _, event ->
                 if (event == null || event.action == android.view.KeyEvent.ACTION_DOWN) submit(); true
             }
@@ -143,7 +143,7 @@ class SandboxTerminalActivity : Activity() {
         val line = input.text.toString()
         if (shell == null) return
         if (line.isNotBlank() && SandboxPackPolicy.validateCommand(line, false, false) != null) {
-            display("\n当前沙箱策略阻止了这条命令。\n"); return
+            display("\n" + uiText("当前沙箱策略阻止了这条命令。") + "\n"); return
         }
         send(line + "\n"); input.text.clear()
     }
@@ -157,7 +157,7 @@ class SandboxTerminalActivity : Activity() {
         val file = sizeFile ?: return
         val size = "$cols $rows\n"
         if (!closed.get()) writes.execute { runCatching { if (shell?.isAlive == true) file.writeText(size) } }
-        state.text = "/workspace   ·   $cols × $rows   ·   离线"
+        state.text = "/workspace   ·   $cols × $rows   ·   " + uiText("离线")
     }
     private fun display(chunk: String) {
         synchronized(pending) {
@@ -189,13 +189,13 @@ class SandboxTerminalActivity : Activity() {
             runOnUiThread {
                 if (!closed.get()) {
                     input.isEnabled = false
-                    state.text = when {
+                    state.text = uiText(when {
                         host.isPaused() -> "Rurea 已暂停，终端已关闭"
                         result.getOrNull() == 124 -> "已达到执行时限，终端已关闭"
                         result.isSuccess -> "终端已退出（${result.getOrNull()}）"
                         result.exceptionOrNull()?.message == "SANDBOX_BUSY" -> "沙箱正在执行任务，请稍后重新打开"
                         else -> "终端未就绪，请返回检查扩展包与自检状态"
-                    }
+                    })
                 }
             }
         }, "sandbox-terminal").apply { isDaemon = true; start() }

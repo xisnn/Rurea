@@ -10,15 +10,8 @@
  * 用 onPressIn/onPressOut 拿坐标，onResponderMove 做跟手。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  type GestureResponderEvent,
-  type LayoutChangeEvent,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, type GestureResponderEvent, type LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../i18n/native';
 
 import { clamp, segmentedDragPosition } from '../core/gesturePhysics';
 import { continuity, MOTION, useMotionPreference } from '../design/motion';
@@ -29,6 +22,8 @@ import { capsuleTextStyle, computeConcentricInnerRadius } from '../rurea/capsule
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** 用一个固定大小的字形代替文字；label 仍用于读屏。 */
+  glyph?: { text: string; size: number };
 }
 
 const PADDING = 3;
@@ -244,16 +239,23 @@ export function SlideSegmented<T extends string>({
             pointerEvents="none"
             accessible={false}
           >
-            <Text
-              style={[
-                styles.label,
-                compact ? styles.labelCompact : null,
-                active && styles.labelActive,
-              ]}
-              numberOfLines={1}
-            >
-              {o.label}
-            </Text>
+            {o.glyph ? (
+              <Text raw allowFontScaling={false} style={[styles.label, { fontSize: o.glyph.size, lineHeight: 28 }, active && styles.labelActive]}>
+                {o.glyph.text}
+              </Text>
+            ) : (
+              <Text
+                style={[
+                  styles.label,
+                  compact ? styles.labelCompact : null,
+                  active && styles.labelActive,
+                ]}
+                fit
+                numberOfLines={1}
+              >
+                {o.label}
+              </Text>
+            )}
           </View>
         );
       })}

@@ -4,12 +4,15 @@
  * - 每一步支持独立点击展开查看完整输入参数、结构化输出、执行耗时与一键复制；
  * - 运行中显示陶土色安静脉冲与实时工具动作，正常完成后默认收起（出错时自动展开）。
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Linking, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useDialog } from './RureaDialog';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
+import { WaveDots } from './WaveDots';
 import { copyTextToClipboard } from './clipboard';
 import { useTheme } from '../design/theme';
 import { useMotionPreference } from '../design/motion';
@@ -40,16 +43,6 @@ export function AgentExecutionTimeline({
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const [openStepIds, setOpenStepIds] = useState<Record<string, boolean>>({});
   const [copiedStepId, setCopiedStepId] = useState<string | null>(null);
-  const [activeDot, setActiveDot] = useState(0);
-
-  useEffect(() => {
-    if (!running || reduced) {
-      setActiveDot(0);
-      return;
-    }
-    const timer = setInterval(() => setActiveDot((prev) => (prev + 1) % 3), 400);
-    return () => clearInterval(timer);
-  }, [running, reduced]);
 
   if (events.length === 0) return null;
 
@@ -89,18 +82,7 @@ export function AgentExecutionTimeline({
           headerStyle={styles.head}
           header={<>
             {running ? (
-              <View style={styles.dotsRow}>
-                {[0, 1, 2].map((idx) => (
-                  <View
-                    key={idx}
-                    style={[
-                      styles.waveDot,
-                      { backgroundColor: idx === 1 ? tv.colors.gold : tv.colors.brand },
-                      idx === activeDot ? styles.waveDotActive : null,
-                    ]}
-                  />
-                ))}
-              </View>
+              <WaveDots still={reduced} />
             ) : (
               <View style={[styles.statusDot, { backgroundColor: toneDotColor }]} />
             )}
@@ -131,7 +113,7 @@ export function AgentExecutionTimeline({
               const stepHeader = (
                 <View style={{ flexGrow: 1, flexShrink: 1 }}>
                   <View style={styles.stepTitleLine}>
-                    <Text style={styles.stepIcon}>{meta.icon}</Text>
+                    <LineIcon name={meta.icon} size={15} color={tv.colors.textTertiary} />
                     <Text style={styles.stepTool} numberOfLines={1}>
                       {meta.title}
                     </Text>
@@ -160,7 +142,7 @@ export function AgentExecutionTimeline({
                           {step.argsPreview ? (
                             <View style={styles.disclosureSection}>
                               <Text style={styles.disclosureLabel}>入参</Text>
-                              <Text style={styles.disclosureCode} selectable>
+                              <Text raw style={styles.disclosureCode} selectable>
                                 {step.argsPreview}
                               </Text>
                             </View>
@@ -182,7 +164,7 @@ export function AgentExecutionTimeline({
                                   </Text>
                                 </Pressable>
                               </View>
-                              <Text style={styles.disclosureCode} selectable>
+                              <Text raw style={styles.disclosureCode} selectable>
                                 {step.fullOutput}
                               </Text>
                             </View>
@@ -247,9 +229,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingVertical: 10,
       gap: 8,
     },
-    dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-    waveDot: { width: 4.5, height: 4.5, borderRadius: 2.25, opacity: 0.3 },
-    waveDotActive: { opacity: 0.95 },
     statusDot: { width: 7, height: 7, borderRadius: 3.5 },
     title: { flex: 1, color: C.text, fontSize: tv.type.xs + 0.5, fontWeight: '600' },
     countPill: {
@@ -284,7 +263,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     stepMain: { flex: 1, paddingBottom: 10, paddingLeft: 6 },
     stepRowTrigger: { minHeight: 36, paddingHorizontal: 0, paddingVertical: 4 },
     stepTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    stepIcon: { color: C.textTertiary, fontSize: tv.type.xs },
     stepTool: { flex: 1, color: C.text, fontSize: tv.type.xs, fontWeight: '600' },
     stepDuration: {
       color: C.textTertiary,
