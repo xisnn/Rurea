@@ -16,6 +16,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
@@ -24,6 +25,9 @@ import com.dshpocket.agent.core.CapsuleEdge
 import com.dshpocket.agent.core.CapsuleMetrics
 import com.dshpocket.agent.core.CapsuleMorphMode
 import com.dshpocket.agent.core.CapsulePeekPose
+import com.dshpocket.agent.core.petHeightDp
+import com.dshpocket.agent.core.PET_DESIGN_HEIGHT_DP
+import com.dshpocket.agent.core.CapsulePetMotion
 import com.dshpocket.agent.core.CapsuleSignal
 import com.dshpocket.agent.core.CapsuleSize
 import com.dshpocket.agent.core.CapsuleStyle
@@ -152,6 +156,29 @@ internal class FloatingCapsulePillView(
     private var motionEnabled: Boolean = true
     private var previewFit: Boolean = false
 
+    /** Moves the peek character. Null shows the plain picture (Settings preview, reduced motion). */
+    var pet: CapsulePetMotion? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            refreshPet()
+        }
+
+    /** Extra pictures of the moving pet. It manages without the ones that are still loading. */
+    var petArt: FloatingCapsulePetRenderer.PetArt? = null
+
+    /** Set while another view draws the pet or the panel covers it. */
+    var petPaused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshPet()
+        }
+    private var screenOff = false
+    private val petRenderer = FloatingCapsulePetRenderer()
+    private val petBitmaps = java.util.EnumMap<CapsulePeekPose, Bitmap>(CapsulePeekPose::class.java)
+    private val petFrame = Runnable { invalidate() }
+
     // Elastic morph interpolation (in dp) for dot_matrix transitions
     private var animatedWdp: Float = 36f
     private var animatedHdp: Float = 28f
@@ -201,6 +228,8 @@ internal class FloatingCapsulePillView(
         }
         this.avatarBitmap = avatarBitmap
         this.peekBitmap = peekBitmap
+        if (styleChanged) petBitmaps.clear()
+        if (peekBitmap != null) petBitmaps[if (dragging) CapsulePeekPose.DRAG else peekPose] = peekBitmap
         this.fallbackMonogram = fallbackMonogram.ifBlank { "R" }
         this.motionEnabled = motionEnabled
         this.previewFit = previewFit
@@ -235,7 +264,25 @@ internal class FloatingCapsulePillView(
         syncPhaseAnimator()
     }
 
+    override fun onScreenStateChanged(screenState: Int) {
+        super.onScreenStateChanged(screenState)
+        screenOff = screenState == SCREEN_STATE_OFF
+        refreshPet()
+    }
+
+    /** Draws the pet now, for example because it was just touched. */
+    fun refreshPet() {
+        removeCallbacks(petFrame)
+        invalidate()
+    }
+
+    private fun scheduleNextPetFrame(motion: CapsulePetMotion, nowMs: Long) {
+        removeCallbacks(petFrame)
+        if (!petPaused && !screenOff && isAttachedToWindow) postDelayed(petFrame, motion.frameDelayMs(nowMs))
+    }
+
     override fun onDetachedFromWindow() {
+        removeCallbacks(petFrame)
         stopPhaseAnimator()
         stopMorphAnimator()
         super.onDetachedFromWindow()
@@ -687,6 +734,67 @@ internal class FloatingCapsulePillView(
     // ── 2. 扒边三角色 (PEEK_RUREA / PEEK_HOTARU / PEEK_CAT) ────────────────────────
 
     private fun drawPeekCharacter(canvas: Canvas, w: Float, h: Float) {
+        val motion = pet?.takeIf { motionEnabled && !previewFit && !petPaused }
+        if (motion == null || !drawLivePet(canvas, w, h, motion)) drawStillPeekCharacter(canvas, w, h)
+    }
+
+    /** Returns false while the picture is still loading. */
+    private fun drawLivePet(canvas: Canvas, w: Float, h: Float, motion: CapsulePetMotion): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val frame = motion.advance(now, dragTiltDeg, dragFacingLeft)
+        scheduleNextPetFrame(motion, now)
+        val wanted = if (dragging) CapsulePeekPose.DRAG else motion.pose
+        val pose = if (petBitmaps[wanted]?.isRecycled == false) wanted else peekPose
+        val bmp = petBitmaps[pose]?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 } ?: return false
+        if (!petRenderer.supports(style, pose)) return false
+
+        val geo = CapsuleMetrics.compute(style, size, morphMode, pose)
+        val scale = min(dp(geo.visualWidthDp.toFloat()) / bmp.width, dp(geo.visualHeightDp.toFloat()) / bmp.height)
+        val drawW = bmp.width * scale
+        val drawH = bmp.height * scale
+        val unit = dp(petHeightDp(style, size) / PET_DESIGN_HEIGHT_DP)
+        canvas.save()
+        if (dragging) {
+            val top = liftedTop(h, drawH)
+            drawLiftedShadow(canvas, w, h, top, drawW, drawH)
+            canvas.rotate(dragTiltDeg, w / 2f, top + drawH * CapsuleDragPhysics.PENDULUM_PIVOT_Y_FRACTION)
+            if (!dragFacingLeft) canvas.scale(-1f, 1f, w / 2f, h / 2f)
+            canvas.translate((w - drawW) / 2f, top)
+        } else {
+            if (edge == CapsuleEdge.LEFT) canvas.scale(-1f, 1f, w / 2f, h / 2f)
+            canvas.translate(w - drawW, (h - drawH) / 2f)
+        }
+        petRenderer.drawSprite(canvas, bmp, style, pose, frame, drawW, drawH, unit, petArt)
+        canvas.restore()
+        if (!dragging) {
+            val right = edge == CapsuleEdge.RIGHT
+            petRenderer.drawEffects(canvas, motion, frame, style, if (right) w else 0f, if (right) -1f else 1f, h / 2f, unit)
+        }
+        return true
+    }
+
+    private fun liftedTop(h: Float, drawH: Float) = ((h - drawH) / 2f - dp(2f)).coerceAtLeast(dp(4f))
+
+    /** Soft floating shadow beneath the lifted character's dangling feet. */
+    private fun drawLiftedShadow(canvas: Canvas, w: Float, h: Float, top: Float, drawW: Float, drawH: Float) {
+        val shadowCx = w / 2f - dp(dragTiltDeg * 0.24f)
+        val shadowCy = (top + drawH + dp(2.2f)).coerceAtMost(h - dp(4f))
+        val shadowRx = drawW * 0.26f
+        val shadowRy = dp(2.6f)
+        val shadowPaint = resetFill(if (theme.dark) 62 else 30).apply {
+            color = Color.rgb(46, 42, 54)
+            applyBlur(this, dp(4.2f))
+        }
+        canvas.drawOval(
+            shadowCx - shadowRx,
+            shadowCy - shadowRy,
+            shadowCx + shadowRx,
+            shadowCy + shadowRy,
+            shadowPaint,
+        )
+    }
+
+    private fun drawStillPeekCharacter(canvas: Canvas, w: Float, h: Float) {
         val bmp = peekBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         if (bmp == null) {
             // Ultra-brief graceful placeholder before async asset finishes decoding
@@ -702,7 +810,7 @@ internal class FloatingCapsulePillView(
         val drawH = bmp.height * scale
         val isDraggedSprite = dragging || peekPose == CapsulePeekPose.DRAG
         val top = if (isDraggedSprite && !previewFit) {
-            ((h - drawH) / 2f - dp(2f)).coerceAtLeast(dp(4f))
+            liftedTop(h, drawH)
         } else {
             (h - drawH) / 2f
         }
@@ -715,22 +823,7 @@ internal class FloatingCapsulePillView(
         if (isDraggedSprite) {
             val left = (w - drawW) / 2f
             workRect.set(left, top, left + drawW, top + drawH)
-            // Soft floating shadow beneath the lifted character's dangling feet
-            val shadowCx = w / 2f - dp(dragTiltDeg * 0.24f)
-            val shadowCy = (top + drawH + dp(2.2f)).coerceAtMost(h - dp(4f))
-            val shadowRx = drawW * 0.26f
-            val shadowRy = dp(2.6f)
-            val shadowPaint = resetFill(if (theme.dark) 62 else 30).apply {
-                color = Color.rgb(46, 42, 54)
-                applyBlur(this, dp(4.2f))
-            }
-            canvas.drawOval(
-                shadowCx - shadowRx,
-                shadowCy - shadowRy,
-                shadowCx + shadowRx,
-                shadowCy + shadowRy,
-                shadowPaint,
-            )
+            drawLiftedShadow(canvas, w, h, top, drawW, drawH)
 
             canvas.save()
             val pivotX = w / 2f

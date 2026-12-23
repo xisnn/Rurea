@@ -654,6 +654,7 @@
 ["悬浮球尺寸 {0}", "Ball size: {0}", "フローティングボールのサイズ {0}"],
 ["闲置自动半透明", "Fade when idle", "使わないときは半透明にする"],
 ["约 3.8 秒无操作淡出缩边，触摸或待处理时立即恢复", "Fades to the edge after about 3.8 s without use; returns on touch or when it needs you", "約 3.8 秒操作がないと薄くなって端に寄ります。触れたときや対応待ちのときはすぐに戻ります"],
+["约 12 秒没人理会睡着变淡，触摸或待处理时立即醒来", "Falls asleep and fades after about 12 s alone; wakes on touch or when it needs you", "約 12 秒放っておくと眠って薄くなります。触れたときや対応待ちのときはすぐに起きます"],
 ["排版预览加载失败", "Couldn't load the layout preview", "レイアウト表示を読み込めませんでした"],
 ["文档操作失败", "Couldn't do that with the document", "文書の操作に失敗しました"],
 ["退出全屏", "Exit full screen", "全画面を終了"],

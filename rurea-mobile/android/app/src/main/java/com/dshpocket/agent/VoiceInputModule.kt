@@ -26,7 +26,7 @@ internal class VoiceRecognition(private val context: Context) {
     private var finish: ((String) -> Unit)? = null
     private var deadline: Runnable? = null
 
-    fun start(partial: (String) -> Unit, failed: (String) -> Unit, notice: (String) -> Unit = {}) {
+    fun start(partial: (String) -> Unit, failed: (String) -> Unit, notice: (String) -> Unit = {}, level: (Float) -> Unit = {}) {
         cancel()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             failed("需要麦克风权限。请在 Rurea 内授权后再按住说话。")
@@ -48,7 +48,7 @@ internal class VoiceRecognition(private val context: Context) {
         }
         try {
             listening = true
-            router.listen({}, { text, final ->
+            router.listen({ value -> if (token === session) level(value) }, { text, final ->
                 if (token === session) {
                     if (text.isNotBlank()) { result = text.trim().take(4000); partial(result) }
                     if (final) { if (finish != null) complete() else releaseRecognizer() }

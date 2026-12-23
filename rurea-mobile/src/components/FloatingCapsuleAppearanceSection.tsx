@@ -361,7 +361,9 @@ export function FloatingCapsuleAppearanceSection({
           <View style={styles.fadeTextCol}>
             <Text style={[styles.fadeTitle, { color: C.text }]}>闲置自动半透明</Text>
             <Text style={[styles.fadeSub, { color: C.textSecondary }]}>
-              约 3.8 秒无操作淡出缩边，触摸或待处理时立即恢复
+              {appearance.style.startsWith('peek_')
+                ? '约 12 秒没人理会睡着变淡，触摸或待处理时立即醒来'
+                : '约 3.8 秒无操作淡出缩边，触摸或待处理时立即恢复'}
             </Text>
           </View>
           <Switch

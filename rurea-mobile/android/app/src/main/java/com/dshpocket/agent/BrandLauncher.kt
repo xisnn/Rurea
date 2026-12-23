@@ -244,16 +244,56 @@ internal class BrandLauncher(private val react: ReactApplicationContext, private
         internal fun brandMonogram(id: String?): String =
             if (id?.trim()?.lowercase() == "hotaru") "H" else "R"
 
+        /** Colours drawn over a peek character: its closed eyes and the hearts it gives. */
+        internal class PeekInk(val lines: Int, val hearts: Int, val lids: Int = lines)
+
+        internal fun peekInk(style: com.dshpocket.agent.core.CapsuleStyle): PeekInk = when (style) {
+            com.dshpocket.agent.core.CapsuleStyle.PEEK_RUREA ->
+                PeekInk(android.graphics.Color.rgb(47, 36, 72), android.graphics.Color.rgb(164, 139, 224))
+            com.dshpocket.agent.core.CapsuleStyle.PEEK_HOTARU ->
+                PeekInk(android.graphics.Color.rgb(90, 31, 53), android.graphics.Color.rgb(245, 138, 168))
+            else ->
+                PeekInk(
+                    android.graphics.Color.rgb(107, 70, 52),
+                    android.graphics.Color.rgb(245, 138, 168),
+                    // The colour its closed eyes have in the sleeping picture.
+                    lids = android.graphics.Color.rgb(138, 95, 69),
+                )
+        }
+
+        private fun peekSlug(style: com.dshpocket.agent.core.CapsuleStyle): String? = when (style) {
+            com.dshpocket.agent.core.CapsuleStyle.PEEK_RUREA -> "rurea"
+            com.dshpocket.agent.core.CapsuleStyle.PEEK_HOTARU -> "hotaru"
+            com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT -> "cat"
+            else -> null
+        }
+
+        /** The layers of a stretching pet: head and body, the arm behind them, and hair behind that arm. */
+        internal class PeekStretchAssets(val front: String, val arm: String, val behind: String?)
+
+        internal fun peekStretchAssets(style: com.dshpocket.agent.core.CapsuleStyle): PeekStretchAssets? {
+            val slug = peekSlug(style) ?: return null
+            val hair = style != com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT
+            return PeekStretchAssets(
+                front = "capsule/peek_${slug}_stretch.png",
+                arm = "capsule/peek_${slug}_arm.png",
+                behind = if (hair) "capsule/peek_${slug}_back.png" else null,
+            )
+        }
+
+        /** Painted closed eyes that lie exactly over a pose's picture. The sleeping picture needs none. */
+        internal fun peekClosedEyesPath(
+            style: com.dshpocket.agent.core.CapsuleStyle,
+            pose: com.dshpocket.agent.core.CapsulePeekPose,
+        ): String? =
+            if (pose == com.dshpocket.agent.core.CapsulePeekPose.IDLE) null
+            else peekAssetPath(style, pose)?.replace(".png", "_closed.png")
+
         internal fun peekAssetPath(
             style: com.dshpocket.agent.core.CapsuleStyle,
             pose: com.dshpocket.agent.core.CapsulePeekPose,
         ): String? {
-            val slug = when (style) {
-                com.dshpocket.agent.core.CapsuleStyle.PEEK_RUREA -> "rurea"
-                com.dshpocket.agent.core.CapsuleStyle.PEEK_HOTARU -> "hotaru"
-                com.dshpocket.agent.core.CapsuleStyle.PEEK_CAT -> "cat"
-                else -> return null
-            }
+            val slug = peekSlug(style) ?: return null
             val poseSlug = when (pose) {
                 com.dshpocket.agent.core.CapsulePeekPose.IDLE -> "idle"
                 com.dshpocket.agent.core.CapsulePeekPose.ACTIVE -> "active"

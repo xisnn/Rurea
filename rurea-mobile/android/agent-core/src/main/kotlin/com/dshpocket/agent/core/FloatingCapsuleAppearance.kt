@@ -211,6 +211,7 @@ object CapsuleMetrics {
     const val MAX_EDGE_EXCLUSION_HEIGHT_DP = 200
     const val PEEK_DRAG_TILT_PAD_X_DP = 20
     const val PEEK_DRAG_TILT_PAD_Y_DP = 14
+    const val PEEK_MARGIN_DP = 6
 
     fun compute(
         style: CapsuleStyle,
@@ -299,8 +300,8 @@ object CapsuleMetrics {
                     CapsuleSize.LARGE -> 52 to 64
                 }
             }
-            val winW = max(MIN_FLOATING_TOUCH_DP, vw + 6)
-            val winH = max(MIN_FLOATING_TOUCH_DP, vh + 6)
+            val winW = max(MIN_FLOATING_TOUCH_DP, vw + PEEK_MARGIN_DP)
+            val winH = max(MIN_FLOATING_TOUCH_DP, vh + PEEK_MARGIN_DP)
             return CapsuleGeometry(
                 visualWidthDp = vw,
                 visualHeightDp = vh,
@@ -329,19 +330,30 @@ object CapsuleMetrics {
     }
 }
 
+/** Visible height of an awake docked pet. All pet motion is designed for [PET_DESIGN_HEIGHT_DP] and scaled by this. */
+fun petHeightDp(style: CapsuleStyle, size: CapsuleSize): Int =
+    CapsuleMetrics.compute(style, size, peekPose = CapsulePeekPose.ACTIVE).visualHeightDp
+
+const val PET_DESIGN_HEIGHT_DP = 54f
+
 /**
- * Pure state machine governing idle auto-dimming (3.8s idle -> ~40-45% opacity, instant wake).
+ * Pure state machine governing idle auto-dimming (3.8s idle -> 40% opacity, instant wake).
+ * A pet stays up longer, because everything it does by itself happens before it falls asleep.
  */
 object CapsuleIdleFadePolicy {
     const val IDLE_DELAY_MS = 3_800L
+    const val PEEK_IDLE_DELAY_MS = 12_000L
     const val ACTIVE_ALPHA = 0.98f
     const val IDLE_ALPHA = 0.40f
-    const val PEEK_IDLE_ALPHA = 0.45f
+    const val PEEK_IDLE_ALPHA = 0.60f
     const val FADE_OUT_MS = 420L
     const val FADE_IN_MS = 160L
 
     fun idleAlphaFor(style: CapsuleStyle): Float =
         if (style.isPeekCharacter) PEEK_IDLE_ALPHA else IDLE_ALPHA
+
+    fun idleDelayMsFor(style: CapsuleStyle): Long =
+        if (style.isPeekCharacter) PEEK_IDLE_DELAY_MS else IDLE_DELAY_MS
 
     fun shouldStayAwake(
         autoFade: Boolean,
@@ -361,9 +373,10 @@ object CapsuleIdleFadePolicy {
         interacting: Boolean,
         lastActivityMs: Long,
         nowMs: Long,
+        style: CapsuleStyle = CapsuleStyle.DOT_MATRIX,
     ): Boolean {
         if (shouldStayAwake(autoFade, signal, expanded, interacting)) return false
-        return nowMs - lastActivityMs >= IDLE_DELAY_MS
+        return nowMs - lastActivityMs >= idleDelayMsFor(style)
     }
 
     fun targetAlpha(
@@ -379,8 +392,8 @@ object CapsuleIdleFadePolicy {
         idleAlphaFor(style)
     }
 
-    fun remainingDelayMs(lastActivityMs: Long, nowMs: Long): Long =
-        (IDLE_DELAY_MS - (nowMs - lastActivityMs)).coerceAtLeast(0L)
+    fun remainingDelayMs(lastActivityMs: Long, nowMs: Long, style: CapsuleStyle = CapsuleStyle.DOT_MATRIX): Long =
+        (idleDelayMsFor(style) - (nowMs - lastActivityMs)).coerceAtLeast(0L)
 
     fun transitionDurationMs(toDimmed: Boolean, animationsEnabled: Boolean): Long {
         if (!animationsEnabled) return 0L

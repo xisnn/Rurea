@@ -100,6 +100,11 @@ test('FloatingCapsuleAppearanceSection renders 5-style picker and emits updates 
   sw.props.onValueChange(false);
   assert.deepEqual({ ...events.at(-1) }, { style: 'dot_matrix', size: 'medium', autoFade: false });
 
+  // A pet falls asleep later than the plain capsule, and the setting says so
+  assert.ok(h.text().includes('约 3.8 秒'));
+  h.render({ appearance: { style: 'peek_cat', size: 'medium', autoFade: true }, onChange: (next) => events.push(next) });
+  assert.ok(h.text().includes('约 12 秒') && !h.text().includes('约 3.8 秒'));
+
   // Busy mode suppresses duplicate updates
   const countBeforeBusy = events.length;
   h.render({
@@ -146,4 +151,39 @@ test('R27.27 peek characters ship full-body DRAG sprites with physics swing, sna
   assert.match(dragStage, /FLAG_NOT_TOUCHABLE/);
   assert.match(dragStage, /view\.translationX\s*=/);
   assert.match(preview, /dragging = style\.isPeekCharacter && peekPose == CapsulePeekPose\.DRAG/);
+});
+
+test('the pet rigs match the size of the bundled pictures', () => {
+  const rigs = readFileSync(
+    new URL('../android/agent-core/src/main/kotlin/com/dshpocket/agent/core/CapsulePetRig.kt', import.meta.url),
+    'utf8',
+  );
+  for (const slug of ['cat', 'hotaru', 'rurea']) {
+    const block = rigs.slice(rigs.indexOf(`private val ${slug} = mapOf(`)).split('\n    )\n')[0];
+    for (const pose of ['idle', 'active', 'alert', 'drag']) {
+      const png = readFileSync(new URL(`../android/app/src/main/assets/capsule/peek_${slug}_${pose}.png`, import.meta.url));
+      const size = block.match(new RegExp(`CapsulePeekPose\\.${pose.toUpperCase()} to PetRig\\(\\s*(\\d+)f / (\\d+)f`));
+      assert.ok(size, `no rig for ${slug} ${pose}`);
+      // Eyes and ears are measured on exactly this picture; a replaced picture needs a new rig.
+      assert.deepEqual([Number(size[1]), Number(size[2])], [png.readUInt32BE(16), png.readUInt32BE(20)], `${slug} ${pose}`);
+      if (pose === 'idle') continue;
+      // The painted closed eyes are laid over the whole picture.
+      const eyes = readFileSync(new URL(`../android/app/src/main/assets/capsule/peek_${slug}_${pose}_closed.png`, import.meta.url));
+      assert.deepEqual([eyes.readUInt32BE(16), eyes.readUInt32BE(20)], [png.readUInt32BE(16), png.readUInt32BE(20)], `${slug} ${pose} closed eyes`);
+    }
+  }
+  const stretching = rigs.slice(rigs.indexOf('private val stretching = mapOf('));
+  for (const slug of ['cat', 'hotaru', 'rurea']) {
+    const block = stretching.slice(stretching.indexOf(`CapsuleStyle.PEEK_${slug.toUpperCase()} to PetRig(`));
+    const picture = (part) => {
+      const png = readFileSync(new URL(`../android/app/src/main/assets/capsule/peek_${slug}_${part}.png`, import.meta.url));
+      return [png.readUInt32BE(16), png.readUInt32BE(20)];
+    };
+    const body = block.match(/PetRig\(\s*(\d+)f \/ (\d+)f/), arm = block.match(/PetArm\((\d+)f \/ 256f, (\d+)f \/ 256f/);
+    // The stretching pet changes places with the awake one, so both pictures must have the same box.
+    assert.deepEqual(picture('stretch'), picture('active'), `${slug} stretch`);
+    assert.deepEqual([Number(body[1]), Number(body[2])], picture('stretch'), `${slug} stretch`);
+    assert.deepEqual([Number(arm[1]), Number(arm[2])], picture('arm'), `${slug} arm`);
+    if (slug !== 'cat') assert.deepEqual(picture('back'), picture('stretch'), `${slug} back`);
+  }
 });
