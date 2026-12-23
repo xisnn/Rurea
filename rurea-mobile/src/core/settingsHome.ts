@@ -16,6 +16,7 @@
  *   - 行尾只有四种形态（见 settingsLayout.rowTrailingForm），胶囊全首页限一处；首页与子页零重复入口。
  */
 
+import type { LineIconName } from '../design/lineIcons';
 import type { FocusKey } from './settingsFocus';
 import { rowTrailingForm, type RowTrailingForm } from './settingsLayout';
 import type { SettingsPageId, SettingsRequirement } from './settingsPages';
@@ -59,7 +60,7 @@ export type HomeTarget =
 export interface HomeRowDef {
   key: string;
   group: HomeGroupId;
-  icon: string;
+  icon: LineIconName;
   titleKey: string;
   trailing: RowTrailingForm;
   target: HomeTarget;
@@ -71,7 +72,7 @@ export interface HomeRowDef {
 function pageRow(
   key: string,
   group: HomeGroupId,
-  icon: string,
+  icon: LineIconName,
   titleKey: string,
   target: HomeTarget,
   shape: { valueHiddenOnHome?: boolean; discreteLevels?: number; needsColor?: boolean } = {},
@@ -94,29 +95,29 @@ function pageRow(
  */
 export const HOME_ROWS: readonly HomeRowDef[] = [
   // ── 模型（独一组，1 行）
-  pageRow('model', 'model', '✧', 'row.model', { kind: 'page', page: 'model' }, { valueHiddenOnHome: true }),
+  pageRow('model', 'model', 'chip', 'row.model', { kind: 'page', page: 'model' }, { valueHiddenOnHome: true }),
 
   // ── 能力（3 行：手机与副屏、手机工作台、语音与通话）
-  pageRow('phone', 'capability', '▣', 'row.phone', { kind: 'page', page: 'phone' }),
-  pageRow('workspace', 'capability', '▦', 'row.workspace', {
+  pageRow('phone', 'capability', 'phone', 'row.phone', { kind: 'page', page: 'phone' }),
+  pageRow('workspace', 'capability', 'toolbox', 'row.workspace', {
     kind: 'screen',
     screen: 'AgentWorkspace',
     params: { manageAllSkills: true },
   }),
-  pageRow('speech', 'capability', '♪', 'row.speech', { kind: 'screen', screen: 'SpeechSettings' }, {}, 'speech'),
+  pageRow('speech', 'capability', 'mic', 'row.speech', { kind: 'screen', screen: 'SpeechSettings' }, {}, 'speech'),
 
   // ── 偏好（3 行：外观与品牌、人格与记忆、安全与审批）
-  pageRow('appearance', 'preference', '✿', 'row.appearance', { kind: 'page', page: 'appearance' }),
-  pageRow('persona', 'preference', '✎', 'row.persona', { kind: 'page', page: 'persona' }),
+  pageRow('appearance', 'preference', 'palette', 'row.appearance', { kind: 'page', page: 'appearance' }),
+  pageRow('persona', 'preference', 'person', 'row.persona', { kind: 'page', page: 'persona' }),
   // 全首页唯一一处胶囊：审批策略是 3 个离散档，且需要颜色区分。
-  pageRow('safety', 'preference', '◇', 'row.safety', { kind: 'page', page: 'safety' }, { discreteLevels: 3, needsColor: true }),
+  pageRow('safety', 'preference', 'shield', 'row.safety', { kind: 'page', page: 'safety' }, { discreteLevels: 3, needsColor: true }),
 
   // ── 数据（2 行：文件与备份、手机数据权限）
-  pageRow('data', 'data', '❐', 'row.data', { kind: 'page', page: 'data' }),
-  pageRow('phoneData', 'data', '☷', 'row.phoneData', { kind: 'page', page: 'phoneData' }, {}, 'phoneData'),
+  pageRow('data', 'data', 'archive', 'row.data', { kind: 'page', page: 'data' }),
+  pageRow('phoneData', 'data', 'cards', 'row.phoneData', { kind: 'page', page: 'phoneData' }, {}, 'phoneData'),
 
   // ── 高级（1 行：工具包 / 远程 MCP / Linux 沙箱 / 调用日志 / 诊断）
-  pageRow('advanced', 'advanced', '⚙', 'row.advanced', { kind: 'page', page: 'advanced' }),
+  pageRow('advanced', 'advanced', 'sliders', 'row.advanced', { kind: 'page', page: 'advanced' }),
 ];
 
 /** 少用的总闸：单独成块放首页下方，不进任何分组。 */
@@ -133,7 +134,7 @@ export const HOME_MASTER_SWITCH: HomeRowDef = {
 export const HOME_ABOUT_ROW: HomeRowDef = {
   key: 'about',
   group: 'advanced',
-  icon: 'ⓘ',
+  icon: 'info',
   titleKey: 'row.about',
   trailing: rowTrailingForm({ hasSubPage: true, valueHiddenOnHome: true }),
   target: { kind: 'page', page: 'about' },

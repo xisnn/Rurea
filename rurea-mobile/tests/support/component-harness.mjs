@@ -147,9 +147,11 @@ export function componentHarness(file, exported, initialProps, extraModules = {}
     setInterval: () => 0,
   };
   const modules = { react: wrappedReact, '../design/theme': { useTheme: () => theme },
-    '../design/motion': { useMotionPreference: () => true, animateListEdit: () => undefined, MOTION: { toggle: 200 } },
+    '../design/motion': { useMotionPreference: () => true, MOTION: { toggle: 200 } },
     '../design/useReduceMotion': { useReduceMotion: () => false },
     './MotionCollapse': { MotionCollapse: 'Collapse' },
+    './RemovableRows': { RemovableRows: 'RemovableRows' },
+    '../components/RemovableRows': { RemovableRows: 'RemovableRows', RemovableCells: 'RemovableCells' },
     './MotionModal': { MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim', SheetContentScrollView: 'SheetContentScrollView', DialogPanel: 'DialogPanel' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './ui': { Collapse: 'Collapse' }, './ToolOutputViewer': { ToolOutputViewer: 'ToolOutputViewer' },

@@ -4,6 +4,7 @@ import {agentClient, type ChatHit} from '../core/agent';
 import {useTheme} from '../design/theme';
 import {MotionPressable as Pressable} from './MotionPressable';
 import {ThemedTextInput} from './ThemedTextInput';
+import { LineIcon } from './LineIcon';
 
 export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
   const tv = useTheme();
@@ -48,17 +49,13 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
           onPress={() => setOpen(true)}
           style={styles.trigger}
         >
-          <Text style={styles.triggerGlyph} accessible={false}>
-            ⌕
-          </Text>
+          <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
           <Text style={styles.triggerText}>搜索聊天</Text>
         </Pressable>
       ) : (
         <View style={styles.openBox}>
           <View style={styles.inputRow}>
-            <Text style={styles.triggerGlyph} accessible={false}>
-              ⌕
-            </Text>
+            <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
             <ThemedTextInput
               autoFocus
               value={query}
@@ -126,7 +123,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
     },
-    triggerGlyph: {color: C.textTertiary, fontSize: 15, fontWeight: '600'},
     triggerText: {color: C.textSecondary, fontSize: tv.type.xs + 0.5, fontWeight: '500'},
     openBox: {
       overflow: 'hidden',

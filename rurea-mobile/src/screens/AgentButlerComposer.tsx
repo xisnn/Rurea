@@ -140,15 +140,15 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   );
   const composerTools = useMemo(
     () => [
-      { title: '附件', icon: '⊕', label: '添加附件', run: onOpenAttachSheet },
+      { title: '附件', icon: 'plusCircle' as const, label: '添加附件', run: onOpenAttachSheet },
       {
         title: '技能',
-        icon: '✦',
+        icon: 'wand' as const,
         label: showSlashTray ? '收起快捷技能' : '打开快捷技能',
         run: onToggleSlashTray,
       },
       ...(supportsTeachRurea
-        ? [{ title: `教 ${displayName}`, icon: '✎', label: `教 ${displayName}`, run: onOpenTeachSheet }]
+        ? [{ title: `教 ${displayName}`, icon: 'pen' as const, label: `教 ${displayName}`, run: onOpenTeachSheet }]
         : []),
     ],
     [displayName, onOpenAttachSheet, onOpenTeachSheet, onToggleSlashTray, showSlashTray],

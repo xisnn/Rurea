@@ -45,6 +45,7 @@ function harness(patch = {}) {
     '../design/motion': { useMotionPreference: () => true },
     './ThemedTextInput': { ThemedTextInput: 'TextInput' },
     './MotionCollapse': { MotionCollapse: 'MotionCollapse' },
+    './LineIcon': { LineIcon: 'LineIcon' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './FileTypeBadge': { FileTypeBadge: 'FileTypeBadge' },
     '../core/voiceCall': load('core/voiceCall.ts', {}),

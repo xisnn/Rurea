@@ -11,6 +11,7 @@ import {useTheme} from '../design/theme';
 import {typography} from '../design/typography';
 import {HIG_ACTION_ROW, HIG_GROUP_RADIUS, HIG_INSET_MARGIN} from '../design/higLayout';
 import {capsuleContainerStyle, capsuleTextStyle} from './capsuleOptics';
+import { LineIcon } from '../components/LineIcon';
 
 type Profile = {
   id: string; name: string; mode: string; voice: string; speed: number; hasKey: boolean;
@@ -536,7 +537,7 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
             style={s.cardHead}
           >
             <View style={[s.cardIcon, {backgroundColor: isFreeActive ? colors.brandWash : colors.fillControl}]}>
-              <Text style={[s.cardIconText, {color: isFreeActive ? colors.brand : colors.textSecondary}]}>♪</Text>
+              <LineIcon name="note" size={20} color={isFreeActive ? colors.brand : colors.textSecondary} />
             </View>
             <View style={s.cardHeadMain}>
               <View style={s.cardTitleRow}>
@@ -574,7 +575,7 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
           accessibilityLabel={naturalOpen ? '收起拟人好听音色设置' : '展开拟人好听音色设置'}
           onToggle={() => setNaturalOpen(v => !v)} headerStyle={s.cardHead} header={<>
             <View style={[s.cardIcon, {backgroundColor: isNaturalActive ? colors.brandWash : colors.fillControl}]}>
-              <Text style={[s.cardIconText, {color: isNaturalActive ? colors.brand : colors.textSecondary}]}>✦</Text>
+              <LineIcon name="mic" size={20} color={isNaturalActive ? colors.brand : colors.textSecondary} />
             </View>
             <View style={s.cardHeadMain}>
               <View style={s.cardTitleRow}>
@@ -623,7 +624,7 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
           accessibilityLabel={realtimeOpen ? '收起低延迟实时通话设置' : '展开低延迟实时通话设置'}
           onToggle={() => setRealtimeOpen(v => !v)} headerStyle={s.cardHead} header={<>
             <View style={[s.cardIcon, {backgroundColor: isRealtimeActive ? colors.brandWash : colors.fillControl}]}>
-              <Text style={[s.cardIconText, {color: isRealtimeActive ? colors.brand : colors.textSecondary}]}>◉</Text>
+              <LineIcon name="wave" size={20} color={isRealtimeActive ? colors.brand : colors.textSecondary} />
             </View>
             <View style={s.cardHeadMain}>
               <View style={s.cardTitleRow}>
@@ -692,7 +693,6 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 2,
   },
-  cardIconText: {fontSize: 18, fontWeight: '700'},
   cardHeadMain: {flex: 1, gap: 4},
   cardTitleRow: {
     flexWrap: 'wrap',

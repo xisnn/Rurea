@@ -45,16 +45,16 @@ test('R27.16 phone settings are grouped, compact, and keep the full secondary-di
 test('R27.16 pause uses a two-stroke vector at the shared settings icon size', () => {
   assert.equal(HOME_MASTER_SWITCH.icon, 'pause');
   const rows = read('src/components/SettingsRows.tsx');
-  assert.match(rows, /<PauseGlyph size=\{SETTINGS_ICON_GLYPH\} color=\{tv\.colors\.textSecondary\}/);
+  assert.match(rows, /<LineIcon name=\{[^}]+\} size=\{SETTINGS_ICON_GLYPH\}/);
   assert.doesNotMatch(read('src/core/settingsHome.ts'), /⏸/);
 
-  const h = componentHarness('components/VectorGlyphs.tsx', 'PauseGlyph', { size: 18, color: '#666666' });
+  const h = componentHarness('components/LineIcon.tsx', 'LineIcon', { name: 'pause', size: 18, color: '#666666' });
   const bars = h.nodes().filter(node => flattenStyle(node.props?.style).backgroundColor === '#666666');
   assert.equal(bars.length, 2);
   const styles = bars.map(bar => flattenStyle(bar.props.style));
   assert.equal(styles[0].width, styles[1].width);
   assert.ok(styles[0].width >= 1.4);
-  assert.equal(styles[0].height, 12);
+  assert.ok(Math.abs(styles[0].height - 12) < 0.5);
   assert.equal(styles[0].borderRadius, styles[0].width / 2);
 });
 

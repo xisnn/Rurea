@@ -1,14 +1,17 @@
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { useDialog } from './RureaDialog';
-import { animateListEdit, useMotionPreference } from '../design/motion';
+import { RemovableRows } from './RemovableRows';
 import { switchColors } from '../design/switchColors';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View, type ScrollView } from 'react-native';
 import { HIG_ACTION_ROW } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { agentClient, type AgentScheduledCondition, type AgentScheduledTask, type AgentTaskSchedule } from '../core/agent';
 import { MotionModal as Modal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
+import { DateTimeFields } from './DateTimeFields';
+import { defaultOnceAt, toDateText, toTimeText } from '../core/dateTimeFields';
+import { makeWorkspaceStyles } from '../screens/AgentWorkspaceStyles';
 
 const kinds = { task: '代理任务', reminder: '本地提醒' } as const;
 const rhythms = { once: '一次', daily: '每日', weekly: '每周', interval: '间隔' } as const;
@@ -21,9 +24,7 @@ const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 
 function dateInput(at: number): string {
   const date = new Date(at);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-') +
-    ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  return toDateText(date) + ' ' + toTimeText(date);
 }
 
 function scheduleLabel(schedule: AgentTaskSchedule): string {
@@ -35,10 +36,6 @@ function scheduleLabel(schedule: AgentTaskSchedule): string {
 }
 
 export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
-  const reduced = useMotionPreference();
-  const mayAnimate = useRef(false);
-  mayAnimate.current = visible && !reduced;
-  useEffect(() => () => { mayAnimate.current = false; }, []);
   const showDialog = useDialog();
   const theme = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
@@ -89,10 +86,7 @@ export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
     setError(undefined);
     try {
       await agentClient.updateScheduledTask(op, { id: task.id });
-      if (op === 'delete') {
-        animateListEdit(!mayAnimate.current);
-        setTasks(current => current.filter(item => item.id !== task.id));
-      }
+      if (op === 'delete') setTasks(current => current.filter(item => item.id !== task.id));
       await refresh();
     } catch (failure) {
       setError(String((failure as Error).message ?? failure));
@@ -118,17 +112,15 @@ export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
         <Switch accessibilityLabel="安静时段" value={hours.enabled} disabled={busy} {...switchColors(theme.colors, hours.enabled)}
           onValueChange={enabled => void saveHours({...hours, enabled})} /></View>
       <Text style={styles.secondary}>定时结果静默写入原对话。审批、接管与主动任务仍会提醒。</Text>
-      {hours.enabled && <><View style={styles.row}>
-        {(['start', 'end'] as const).map(key => <View key={key} style={styles.flex}>
-          <Text style={styles.secondary}>{key === 'start' ? '开始' : '结束'}</Text>
-          <TextInput accessibilityLabel={key === 'start' ? '安静开始时间' : '安静结束时间'} value={hours[key]} style={styles.input}
-            maxLength={5} editable={!busy} onChangeText={v => setHours({...hours, [key]: v})} />
-        </View>)}
-      </View><View style={styles.formActions}>{action('保存时段', () => void saveHours(hours), busy, 'primary')}</View></>}
+      {hours.enabled && <><DateTimeFields disabled={busy} fields={(['start', 'end'] as const).map(key => ({
+        key, kind: 'time', label: key === 'start' ? '开始' : '结束', value: hours[key],
+        onChange: value => setHours({...hours, [key]: value}),
+      }))} />
+      <View style={styles.formActions}>{action('保存时段', () => void saveHours(hours), busy, 'primary')}</View></>}
     </View>}
     {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     {tasks.length === 0 && <Text style={styles.secondary}>{loading ? '正在读取计划…' : '暂无计划。你也可以在聊天中说出目标和时间。'}</Text>}
-    {tasks.map(task => {
+    <RemovableRows gap={SECTION_GAP}>{tasks.map(task => {
       const busyTask = task.pending != null;
       const expiredOnce = task.schedule.type === 'once' && task.schedule.at <= Date.now();
       const condition = task.condition;
@@ -164,8 +156,8 @@ export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
           ]), busy || task.pending?.startedAt != null, 'danger')}
         </View>
       </View>;
-    })}
-    <Modal visible={!!editor && visible} sheet transparent animationType="fade" onRequestClose={() => setEditor(undefined)}>
+    })}</RemovableRows>
+    <Modal visible={!!editor && visible} sheet transparent animationType="fade" statusBarTranslucent onRequestClose={() => setEditor(undefined)}>
       {editor && <ScheduleEditor key={editor.task?.id ?? 'new'} task={editor.task} onClose={() => setEditor(undefined)} onSaved={refresh} />}
     </Modal>
   </View>;
@@ -176,12 +168,14 @@ function ScheduleEditor({ task, onClose, onSaved }: {
 }) {
   const theme = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
+  // 和「新建技能」共用同一套弹窗样式。
+  const sheet = useMemo(() => makeWorkspaceStyles(theme), [theme]);
   const old = task?.schedule;
   const [title, setTitle] = useState(task?.title ?? '');
   const [goal, setGoal] = useState(task?.goal ?? '');
   const [kind, setKind] = useState<AgentScheduledTask['kind']>(task?.kind ?? 'task');
   const [type, setType] = useState<AgentTaskSchedule['type']>(old?.type ?? 'once');
-  const [once, setOnce] = useState(dateInput(old?.type === 'once' ? old.at : Date.now() + 300_000));
+  const [once, setOnce] = useState(dateInput(old?.type === 'once' ? old.at : defaultOnceAt(Date.now())));
   const [time, setTime] = useState(old?.type === 'daily' || old?.type === 'weekly' ? old.time : '09:00');
   const [days, setDays] = useState(old?.type === 'weekly' ? old.weekdays : [1]);
   const [interval, setIntervalMinutes] = useState(old?.type === 'interval' ? String(old.intervalMinutes) : '30');
@@ -205,7 +199,7 @@ function ScheduleEditor({ task, onClose, onSaved }: {
       if (type === 'once') {
         const original = old?.type === 'once' && dateInput(old.at) === once;
         const at = original ? old.at : new Date(once.trim().replace(' ', 'T')).getTime();
-        if (!Number.isFinite(at) || dateInput(at) !== once.trim()) throw new Error('请输入有效的日期和时间（YYYY-MM-DD HH:mm）。');
+        if (!Number.isFinite(at) || dateInput(at) !== once.trim()) throw new Error('请选择有效的日期和时间。');
         schedule = { type, at };
       } else if (type === 'interval') {
         const minutes = Number(interval);
@@ -214,7 +208,7 @@ function ScheduleEditor({ task, onClose, onSaved }: {
           anchorAt: old?.type === 'interval' && old.intervalMinutes === minutes ? old.anchorAt : undefined };
       } else {
         const zone = old?.type === 'daily' || old?.type === 'weekly' ? old.zone : undefined;
-        if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) throw new Error('请输入 24 小时时间（HH:mm）。');
+        if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) throw new Error('请选择时刻。');
         if (type === 'weekly' && !days.length) throw new Error('至少选择一个星期。');
         schedule = type === 'daily' ? { type, time, zone } : { type, time, zone, weekdays: days };
       }
@@ -236,74 +230,99 @@ function ScheduleEditor({ task, onClose, onSaved }: {
   };
 
   const choice = (label: string, selected: boolean, onPress: () => void) => (
-    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}
-      style={[styles.button, selected && styles.selected]}><Text style={styles.buttonText}>{label}</Text></Pressable>
+    <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress}
+      hitSlop={{ top: 5, bottom: 5 }} style={[sheet.presetChip, selected && sheet.presetChipActive]}>
+      <Text style={[sheet.presetText, selected && sheet.presetTextActive]}>{label}</Text></Pressable>
   );
-  const input = (label: string, value: string, change: (value: string) => void, placeholder?: string) => (
-    <View style={styles.field}>
-      <Text style={styles.secondary}>{label}</Text>
-      <TextInput accessibilityLabel={label} value={value} onChangeText={change} placeholder={placeholder}
-        placeholderTextColor={theme.colors.textTertiary} style={styles.input} multiline={label === '目标或备注'} />
+  const input = (label: string, value: string, change: (value: string) => void, options: {
+    placeholder?: string; number?: boolean; multiline?: boolean; bare?: boolean;
+  } = {}) => (
+    <View>
+      {!options.bare && <Text style={styles.fieldLabel}>{label}</Text>}
+      <TextInput accessibilityLabel={label} value={value} onChangeText={change} placeholder={options.bare ? label : options.placeholder}
+        placeholderTextColor={theme.colors.textTertiary} style={[sheet.sheetInput, options.multiline && styles.multiline]}
+        multiline={options.multiline} textAlignVertical={options.multiline ? 'top' : 'center'}
+        keyboardType={options.number ? 'number-pad' : 'default'} />
     </View>
   );
+  const formScroll = useRef<ScrollView>(null);
+  // 展开了条件设置时，日期不在末尾，就不跟着滚。
+  const followPanel = kind === 'task' && conditionEnabled ? undefined : formScroll;
+  const timeField = { key: 'time', kind: 'time' as const, label: '时刻' };
 
   return (
-    <View style={styles.backdrop}>
+    <View style={sheet.sheetBackdrop}>
       <SheetScrim color={theme.colors.scrim} />
-      <SheetPanel style={styles.sheet}>
-        <Text style={styles.heading}>{task ? '编辑定时任务' : '新建计划'}</Text>
-        <SheetContentScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.section}>
-          {!task && <View style={styles.options}>
+      <Pressable feedback="none" style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
+      <SheetPanel style={sheet.sheetCard}>
+        <View style={sheet.sheetHandle} />
+        <View style={sheet.modalHead}>
+          <Text style={sheet.modalTitle} numberOfLines={1}>{task ? '编辑定时任务' : '新建计划'}</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="关闭计划编辑" style={sheet.modalCloseBtn}>
+            <Text style={sheet.modalClose}>关闭</Text>
+          </Pressable>
+        </View>
+        <SheetContentScrollView ref={formScroll} style={styles.formBody} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.section}>
+          {!task && <View style={sheet.presetRow}>
             {choice(kinds.task, kind === 'task', () => setKind('task'))}
             {choice(kinds.reminder, kind === 'reminder', () => setKind('reminder'))}
           </View>}
-          {!task && kind === 'task' && <View style={styles.options}>
+          {input('标题', title, setTitle, { bare: true })}
+          {input('目标或备注', goal, setGoal, { bare: true, multiline: true })}
+          {!task && kind === 'task' && <View style={sheet.presetRow}>
             {(['日程', '相册'] as const).map(source => choice(source + '本地简报', title === source + '本地简报', () => {
               setTitle(source + '本地简报'); setType('daily');
               setGoal(source === '日程' ? '汇总今天的日程，生成仅本地处理的简报' : '汇总今天新增的相册条目，生成仅本地处理的简报');
             }))}
           </View>}
-          {input('标题', title, setTitle)}
-          {input('目标或备注', goal, setGoal)}
-          <View style={styles.options}>
-            {(Object.keys(rhythms) as Array<AgentTaskSchedule['type']>).map(key => choice(rhythms[key], type === key, () => setType(key)))}
+          <View>
+            <Text style={styles.fieldLabel}>重复</Text>
+            <View style={sheet.presetRow}>
+              {(Object.keys(rhythms) as Array<AgentTaskSchedule['type']>).map(key => choice(rhythms[key], type === key, () => setType(key)))}
+            </View>
           </View>
-          {type === 'once' ? input('日期和时间', once, setOnce, 'YYYY-MM-DD HH:mm') : type === 'interval' ?
-            input('间隔分钟数', interval, setIntervalMinutes) : input('时刻', time, setTime, 'HH:mm')}
-          {type === 'weekly' && <View style={styles.options}>
+          {type === 'weekly' && <View style={sheet.presetRow}>
             {weekdays.map((label, index) => {
               const day = index + 1;
               return choice('周' + label, days.includes(day), () => setDays(current =>
                 current.includes(day) ? current.filter(value => value !== day) : [...current, day]));
             })}
           </View>}
+          {type === 'interval' ? input('间隔分钟数，至少 15', interval, setIntervalMinutes, { number: true })
+            : type === 'once' ? <DateTimeFields key="once" scrollRef={followPanel} fields={[
+              { key: 'date', kind: 'date', label: '日期', value: once.slice(0, 10), onChange: value => setOnce(current => value + current.slice(10)) },
+              { ...timeField, value: once.slice(11), onChange: value => setOnce(current => current.slice(0, 11) + value) },
+            ]} /> : <DateTimeFields key="daily" scrollRef={followPanel} fields={[{ ...timeField, value: time, onChange: setTime }]} />}
           {kind === 'task' && <View style={styles.row}>
             <Text style={[styles.secondary, styles.flex]}>仅在条件满足时运行</Text>
             <Switch value={conditionEnabled} {...switchColors(theme.colors, conditionEnabled)} onValueChange={setConditionEnabled} accessibilityLabel="仅在条件满足时运行" />
           </View>}
           {kind === 'task' && conditionEnabled && <>
-            <View style={styles.options}>
+            <View style={sheet.presetRow}>
               {choice('工作区文件', source === 'file', () => setSource('file'))}
               {choice('公开网页', source === 'web', () => setSource('web'))}
             </View>
-            {source === 'file' ? input('工作区文件路径', path, setPath, '例如 status.txt') : <>
-              {input('公开 HTTPS 地址', url, setUrl, 'https://')}
-              {input('JSON 字段（可选）', jsonField, setJsonField, '例如 current.precipitation')}
+            {source === 'file' ? input('工作区文件路径', path, setPath, { placeholder: '例如 status.txt' }) : <>
+              {input('公开 HTTPS 地址', url, setUrl, { placeholder: 'https://' })}
+              {input('JSON 字段（可选）', jsonField, setJsonField, { placeholder: '例如 current.precipitation' })}
             </>}
-            <View style={styles.options}>
+            <View style={sheet.presetRow}>
               {(Object.keys(operators) as Array<AgentScheduledCondition['operator']>).map(key =>
                 choice(operators[key], operator === key, () => setOperator(key)))}
             </View>
             {operator !== 'changed' && input('阈值或关键词', operand, setOperand)}
-            {input('冷却分钟数', cooldown, setCooldown)}
-            {input('每日通知上限', limit, setLimit)}
+            {input('冷却分钟数', cooldown, setCooldown, { number: true })}
+            {input('每日通知上限', limit, setLimit, { number: true })}
           </>}
-          {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         </SheetContentScrollView>
-        <View style={styles.formActions}>
-          {choice('取消', false, onClose)}
-          <Pressable accessibilityRole="button" onPress={() => void save()} disabled={busy} style={[styles.button, styles.primary, busy && styles.disabled]}>
-            <Text style={[styles.buttonText, styles.onPrimary]}>{busy ? '正在保存…' : '保存计划'}</Text>
+        {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+        <View style={sheet.modalFooter}>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="取消编辑计划" style={sheet.sheetSecondaryBtn}>
+            <Text style={sheet.sheetSecondaryBtnText}>取消</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="保存计划" onPress={() => void save()} disabled={busy}
+            style={[sheet.sheetPrimaryBtn, busy && styles.disabled]}>
+            <Text style={sheet.sheetPrimaryBtnText}>{busy ? '正在保存…' : '保存计划'}</Text>
           </Pressable>
         </View>
       </SheetPanel>
@@ -311,10 +330,12 @@ function ScheduleEditor({ task, onClose, onSaved }: {
   );
 }
 
+const SECTION_GAP = 12;
+
 function makeStyles(theme: ReturnType<typeof useTheme>) {
   const { colors, type } = theme;
   return StyleSheet.create({
-    section: { gap: 12 },
+    section: { gap: SECTION_GAP },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     formActions: { ...HIG_ACTION_ROW },
@@ -328,14 +349,11 @@ function makeStyles(theme: ReturnType<typeof useTheme>) {
     onPrimary: { color: colors.onBrand },
     danger: { backgroundColor: colors.dangerWash },
     onDanger: { color: colors.danger },
-    button: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border },
     buttonText: { color: colors.brand, fontWeight: '600', fontSize: type.sm },
     disabled: { opacity: 0.45 },
-    selected: { borderColor: colors.brand },
-    backdrop: { flex: 1, justifyContent: 'center', padding: 16 },
-    sheet: { maxHeight: '90%', padding: 16, borderRadius: 18, gap: 12, backgroundColor: colors.bgCard },
-    field: { gap: 5 },
-    input: { minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10, color: colors.text, paddingHorizontal: 10 },
+    formBody: { flexShrink: 1 },
+    fieldLabel: { color: colors.textTertiary, fontSize: type.sm, marginBottom: 6 },
+    multiline: { minHeight: 76 },
     error: { color: colors.danger, fontSize: type.sm },
   });
 }

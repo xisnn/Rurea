@@ -16,6 +16,7 @@ import {
 import { SlideSegmented } from '../components/SlideSegmented';
 import { SoulPersonaEditor } from '../components/SoulPersonaEditor';
 import { SectionLabel } from '../components/ui';
+import { RadioGlyph } from '../components/VectorGlyphs';
 import {
   PROTOCOL_LABELS,
   type AgentApprovalMode,
@@ -91,7 +92,7 @@ export function SettingsPersonaPage({
     <>
       <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
-          icon="❖"
+          icon="bookmark"
           title="记忆"
           accessibilityLabel={`打开 ${displayName} 记忆`}
           onPress={onOpenMemory}
@@ -99,7 +100,7 @@ export function SettingsPersonaPage({
           styles={styles}
         />
         <SettingsInsetRow
-          icon="◎"
+          icon="people"
           title="常聊对象"
           accessibilityLabel="打开常聊对象"
           onPress={onOpenPeople}
@@ -225,7 +226,7 @@ export function SettingsSafetyPage({
     <>
       <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
-          icon="☷"
+          icon="key"
           title="应用访问与规则"
           accessibilityLabel="打开应用访问与规则"
           onPress={onOpenAccess}
@@ -233,7 +234,7 @@ export function SettingsSafetyPage({
           styles={styles}
         />
         <SettingsInsetRow
-          icon="◴"
+          icon="clock"
           title="任务历史"
           accessibilityLabel="打开任务历史"
           onPress={onOpenHistory}
@@ -252,21 +253,21 @@ export function SettingsSafetyPage({
                 key={option.value}
                 feedback="row"
                 onPress={() => onChooseApprovalMode(option.value)}
-                accessibilityRole="button"
+                accessibilityRole="radio"
                 accessibilityLabel={`切换审批策略为 ${option.label}`}
-                accessibilityState={{ selected }}
-                style={[styles.approvalCard, selected ? styles.presetChipActive : null]}
+                accessibilityState={{ selected, checked: selected }}
+                style={[styles.approvalCard, selected ? styles.approvalCardActive : null]}
               >
                 <View style={styles.approvalHead}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: selected ? tv.colors.brand : tv.colors.textFaint },
-                    ]}
-                  />
-                  <Text style={[styles.capTitle, selected ? styles.presetNameActive : null]}>
+                  <Text style={[styles.capTitle, styles.approvalTitle, selected ? styles.presetNameActive : null]}>
                     {option.label}
                   </Text>
+                  <RadioGlyph
+                    selected={selected}
+                    color={tv.colors.brand}
+                    idleColor={tv.colors.textFaint}
+                    markColor={tv.colors.onBrand}
+                  />
                 </View>
                 <Text style={styles.capSub}>{option.summary}</Text>
               </Pressable>
@@ -317,7 +318,7 @@ export function SettingsAccessPage({
     <>
       <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
-          icon="✓"
+          icon="check"
           title="快捷通过"
           accessibilityLabel="管理快捷通过"
           onPress={onOpenQuickPass}
@@ -325,7 +326,7 @@ export function SettingsAccessPage({
           styles={styles}
         />
         <SettingsInsetRow
-          icon="▤"
+          icon="book"
           title="应用手册"
           accessibilityLabel="打开应用手册"
           onPress={onOpenPlaybooks}
@@ -372,14 +373,14 @@ export function SettingsPhonePage({
       <SettingsCard style={{ marginTop: tv.space.md }}>
         <SettingsRow
           first
-          icon="☷"
+          icon="accessibility"
           title={settingsText('item.accessibility')}
           trailing="arrow"
           focusKey={FOCUS_KEYS.ACCESSIBILITY}
           onPress={onOpenAccessibility}
         />
         <SettingsRow
-          icon="▣"
+          icon="monitor"
           title={settingsText('item.background')}
           trailing="arrow"
           onPress={onOpenBackground}
@@ -443,7 +444,7 @@ export function SettingsAdvancedPage({
     <>
       <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
-          icon="▦"
+          icon="toolbox"
           title="工具包"
           accessibilityLabel="打开工具包"
           onPress={onOpenPacks}
@@ -451,7 +452,7 @@ export function SettingsAdvancedPage({
           styles={styles}
         />
         <SettingsInsetRow
-          icon="≡"
+          icon="list"
           title="MCP 调用日志"
           accessibilityLabel="打开 MCP 调用日志"
           onPress={onOpenMcpLog}
@@ -543,7 +544,7 @@ export function SettingsAdvancedPage({
         <View>
           <SettingsRowHighlight focusKey={FOCUS_KEYS.DIAGNOSTICS} />
           <SettingsInsetRow
-            icon="▣"
+            icon="monitor"
             title="副屏连接参数与诊断"
             accessibilityLabel="查看副屏连接参数与诊断"
             onPress={onOpenDiagnostics}
@@ -552,7 +553,7 @@ export function SettingsAdvancedPage({
           />
         </View>
         <SettingsInsetRow
-          icon="!"
+          icon="alert"
           title={settingsText('row.crashlog')}
           accessibilityLabel="查看崩溃记录"
           onPress={onOpenCrashLog}
@@ -781,7 +782,7 @@ export function SettingsAboutPage({
       <SettingsCard style={{ marginTop: tv.space.md }}>
         <SettingsRow
           first
-          icon="ⓘ"
+          icon="info"
           title={settingsText('about.version')}
           subtitle={versionSubtitle}
           trailing="value"

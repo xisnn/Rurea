@@ -932,8 +932,10 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingVertical: 7,
       borderRadius: tv.radius.pill,
       backgroundColor: C.fillControl,
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
-    presetChipActive: { backgroundColor: C.brandWash },
+    presetChipActive: { backgroundColor: C.brandWash, borderColor: C.brand },
     presetName: { color: C.textSecondary, fontSize: tv.type.xs, fontWeight: '500' },
     presetNameActive: { color: C.brand, fontWeight: '600' },
     input: {

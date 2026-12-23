@@ -4,6 +4,7 @@
  * `settingsGroups` 从设置页注册表（core/settingsPages）派生：
  * 页面、首页行、搜索索引只有一张表，不会各写一份标题。
  */
+import type { LineIconName } from '../design/lineIcons';
 import { SETTINGS_PAGES, type SettingsPageId } from './settingsPages';
 import { settingsText } from './settingsStrings';
 
@@ -12,7 +13,7 @@ export const settingsGroups = Object.fromEntries(
     page.id,
     [page.icon, settingsText(page.titleKey)] as const,
   ]),
-) as Record<Exclude<SettingsPageId, 'home'>, readonly [string, string]>;
+) as Record<Exclude<SettingsPageId, 'home'>, readonly [LineIconName, string]>;
 
 export type SettingsPage = Exclude<SettingsPageId, 'home'>;
 

@@ -8,10 +8,12 @@ import { typography } from '../design/typography';
 import { AgentSettingsScreen } from '../screens/AgentSettingsScreen';
 import { BackgroundDisplayScreen } from '../screens/BackgroundDisplayScreen';
 import { MotionPressable as Pressable } from './MotionPressable';
+import { LineIcon } from './LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 
 export const dataNotice = '你发来的任务、用到的文件片段、屏幕内容和操作结果会发送给你选择的模型服务商。密钥只加密保存在这台手机上。';
 const titles = { welcome: '欢迎使用 Rurea', model: '配置模型', phone: '让 Rurea 帮你操作手机' };
-const uses = [['▣', '替你操作手机应用'], ['▤', '收集资料，整理成文档'], ['⇄', '在多个应用之间接力办事'], ['✧', '随时提醒，重要操作等你确认']];
+const uses: [LineIconName, string][] = [['phone', '替你操作手机应用'], ['file', '收集资料，整理成文档'], ['swap', '在多个应用之间接力办事'], ['bell', '随时提醒，重要操作等你确认']];
 
 export function OnboardingFlow({ step, phoneReady, onNext, onDefer, onChatOnly, onRecheck }: {
   step: OnboardingStep; phoneReady: boolean; onNext: () => void; onDefer: () => void;
@@ -24,7 +26,7 @@ export function OnboardingFlow({ step, phoneReady, onNext, onDefer, onChatOnly, 
     <Text accessibilityRole="header" style={[styles.title, { color: c.text }]}>{titles[step]}</Text>
     {step === 'welcome' ? <ScrollView contentContainerStyle={styles.content}>
       <Image accessibilityLabel="Rurea 头像" source={require('../rurea/assets/rurea-avatar.jpg')} style={styles.avatar} />
-      {uses.map(([icon, title]) => <View key={title} style={[styles.row, { borderBottomColor: c.border }]}><Text style={[styles.icon, { color: c.brand }]}>{icon}</Text><Text style={[styles.use, { color: c.text }]}>{title}</Text></View>)}
+      {uses.map(([icon, title]) => <View key={title} style={[styles.row, { borderBottomColor: c.border }]}><LineIcon name={icon} size={24} color={c.brand} /><Text style={[styles.use, { color: c.text }]}>{title}</Text></View>)}
       <Text style={[styles.notice, { color: c.textSecondary }]}>{dataNotice}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="同意数据发送说明并开始设置" style={[styles.button, { backgroundColor: c.brand }]} onPress={onNext}><Text style={{ color: c.onBrand, fontWeight: '600' }}>同意并开始设置</Text></Pressable>
     </ScrollView> : step === 'model' ? <AgentSettingsScreen page="model" onModelVerified={onNext} /> : <BackgroundDisplayScreen guideOnly phoneReady={phoneReady} onFinish={onNext} onChatOnly={onChatOnly} onRecheck={onRecheck} />}
@@ -40,7 +42,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: layout.screenPadding, paddingTop: space.sm, paddingBottom: space.xl },
   avatar: { width: 68, height: 68, borderRadius: radius.xl, marginBottom: space.lg },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: layout.controlHeight, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
-  icon: { width: 24, fontSize: 21, textAlign: 'center' },
   use: { ...typography.body, flex: 1, minWidth: 0 },
   notice: { ...typography.body, marginVertical: space.lg },
   button: { minHeight: layout.controlHeight, alignItems: 'center', justifyContent: 'center', padding: space.md, borderRadius: radius.md },

@@ -10,6 +10,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
 import { copyTextToClipboard } from './clipboard';
+import { WaveDots } from './WaveDots';
+import { useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { formatThinkingDuration } from '../core/agentR4';
 
@@ -26,7 +28,7 @@ export function AgentThinkingAccordion({
   const styles = useMemo(() => makeStyles(tv), [tv]);
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
-  const [pulseStep, setPulseStep] = useState(0);
+  const reduced = useMotionPreference();
   const prevLiveRef = useRef(live);
 
   useEffect(() => {
@@ -34,15 +36,6 @@ export function AgentThinkingAccordion({
       setUserExpanded(null);
     }
     prevLiveRef.current = live;
-  }, [live]);
-
-  useEffect(() => {
-    if (!live) {
-      setPulseStep(0);
-      return;
-    }
-    const timer = setInterval(() => setPulseStep((prev) => (prev + 1) % 3), 380);
-    return () => clearInterval(timer);
   }, [live]);
 
   const cleanText = thinkingText?.trim() ?? '';
@@ -67,20 +60,7 @@ export function AgentThinkingAccordion({
           header={<>
             <View style={styles.headLeft}>
               {live ? (
-                <View style={styles.dotsRow}>
-                  {[0, 1, 2].map((idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.dot,
-                        {
-                          backgroundColor: idx === 1 ? tv.colors.gold : tv.colors.brand,
-                          opacity: pulseStep === idx ? 1 : 0.35,
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
+                <WaveDots size={5} still={reduced} />
               ) : (
                 <View style={[styles.doneDot, { backgroundColor: tv.colors.textTertiary }]} />
               )}
@@ -144,16 +124,6 @@ const makeStyles = (tv: ReturnType<typeof useTheme>) => {
       gap: tv.space.xs,
       flex: 1,
       minWidth: 0,
-    },
-    dotsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-    },
-    dot: {
-      width: 5,
-      height: 5,
-      borderRadius: 2.5,
     },
     doneDot: {
       width: 6,

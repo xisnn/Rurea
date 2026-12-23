@@ -24,10 +24,11 @@ import {
 import { BuddyAvatar } from './BuddyAvatar';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { OpticalCapsule } from './OpticalCapsule';
+import { RemovableRows } from './RemovableRows';
 import { RureaLiveAvatar } from './RureaLiveAvatar';
 import { HIG_GROUP_RADIUS, HIG_INSET_MARGIN } from '../design/higLayout';
 import { haptic } from '../design/haptics';
-import { animateListEdit, continuity, MOTION, useMotionPreference } from '../design/motion';
+import { continuity, MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
@@ -484,7 +485,6 @@ export function AgentWelcomeCanvas({
   const handleDismissCard = useCallback(
     (cardId: string) => {
       if (dismissedIds.includes(cardId)) return;
-      animateListEdit(reduceRef.current);
       // 副作用必须留在 state updater 之外：React 可能重复执行 updater，
       // 在里面 settleTo(false) 会重复触发收起动画，并破坏 updater 的纯函数约束。
       const remaining = rawMemoryCards.filter((c) => c.id !== cardId && !dismissedIds.includes(c.id));
@@ -962,7 +962,7 @@ export function AgentWelcomeCanvas({
             >
               {hasMemoryDeck ? (
                 <View style={styles.memoryCardList}>
-                  {memoryCards.map((card) => (
+                  <RemovableRows gap={12} swipedAway>{memoryCards.map((card) => (
                     <SwipeableWelcomeCard
                       key={card.id}
                       cardId={card.id}
@@ -998,7 +998,7 @@ export function AgentWelcomeCanvas({
                         />
                       </View>
                     </SwipeableWelcomeCard>
-                  ))}
+                  ))}</RemovableRows>
                 </View>
               ) : (
                 <>

@@ -57,6 +57,7 @@ import { useAgentTouchFeedback } from '../core/agentTouchFeedback';
 import { haptic } from '../design/haptics';
 import { MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
+import { LineIcon } from './LineIcon';
 
 export interface AgentFloatingPipProps {
   model: AgentPipViewModel;
@@ -197,24 +198,6 @@ function ScreenMiniGlyph({ size, color }: { size: number; color: string }) {
           backgroundColor: color,
         }}
       />
-    </View>
-  );
-}
-
-function AudioGlyph({ muted, size, color }: { muted: boolean; size: number; color: string }) {
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Text
-        style={{
-          color,
-          fontSize: size,
-          lineHeight: size + 2,
-          fontWeight: '600',
-          includeFontPadding: false,
-        }}
-      >
-        {muted ? '🔇' : '🔊'}
-      </Text>
     </View>
   );
 }
@@ -934,7 +917,7 @@ export function AgentFloatingPip({
                       hitSlop={8}
                       style={styles.expandedIconBtn}
                     >
-                      <AudioGlyph muted={audioMuted} size={11} color={glyphColor} />
+                      <LineIcon name={audioMuted ? 'volumeOff' : 'volume'} size={11} color={glyphColor} />
                     </Pressable>
                   ) : null}
                   <Pressable

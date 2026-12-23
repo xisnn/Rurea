@@ -116,7 +116,7 @@ export function AgentModelEffortSheet({
   };
 
   return (
-    <Modal visible={visible} sheet transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} sheet transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: 'transparent' }]}>
         <SheetScrim color={styles.backdrop?.backgroundColor} />
         <Pressable

@@ -9,6 +9,7 @@ import type { AgentSessionSummary, AgentSnapshot } from '../core/agent';
 import { truncateSessionTitle } from '../core/agentPersistence';
 import { haptic } from '../design/haptics';
 import { useTheme } from '../design/theme';
+import { LineIcon } from '../components/LineIcon';
 
 export interface AgentButlerTopBarProps {
   styles: ReturnType<typeof makeAgentButlerStyles>;
@@ -95,7 +96,7 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
           accessibilityLabel="打开侧边栏"
           style={styles.iconBtn}
         >
-          <Text style={styles.iconBtnMenu}>☰</Text>
+          <LineIcon name="menu" size={20} color={tv.colors.text} />
           {backgroundConnected ? <View style={styles.bgHeaderDot} /> : null}
         </Pressable>
 

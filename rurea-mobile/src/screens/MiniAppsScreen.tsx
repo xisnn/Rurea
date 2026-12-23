@@ -16,6 +16,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Header} from '../components/Header';
 import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from '../components/MotionModal';
 import {MotionPressable} from '../components/MotionPressable';
+import {RemovableCells} from '../components/RemovableRows';
 import {useDialog} from '../components/RureaDialog';
 import {ThemedTextInput} from '../components/ThemedTextInput';
 import {setPendingMiniAppIntent, setPendingSkillDraft} from '../core/agentSkills';
@@ -49,6 +50,8 @@ import {useMotionPreference} from '../design/motion';
 import {useTheme} from '../design/theme';
 import {typography} from '../design/typography';
 import {useNav} from '../nav/NavHost';
+import { LineIcon } from '../components/LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 
 const Runner = requireNativeComponent<
   ViewProps & {
@@ -425,7 +428,7 @@ function SheetRow({
   tone = 'normal',
   onPress,
 }: {
-  glyph: string;
+  glyph: LineIconName;
   label: string;
   hint?: string;
   tone?: 'primary' | 'normal' | 'danger';
@@ -443,7 +446,7 @@ function SheetRow({
       style={styles.sheetRow}
     >
       <View style={[styles.sheetRowGlyphBox, {backgroundColor: chipBg}]}>
-        <Text style={[styles.sheetRowGlyph, {color: ink}]}>{glyph}</Text>
+        <LineIcon name={glyph} size={19} color={ink} />
       </View>
       <View style={styles.sheetRowCopy}>
         <Text style={[styles.sheetRowLabel, {color: ink}]} numberOfLines={1}>
@@ -1155,6 +1158,7 @@ export function MiniAppsScreen({
             onPress: () =>
               run(async () => {
                 await miniApps.change(op, app.id);
+                if (!clear) setApps(current => current.filter(item => item.id !== app.id));
                 await refresh();
                 setNotice(clear ? '已清空数据' : '已删除小工具');
               }),
@@ -1176,7 +1180,6 @@ export function MiniAppsScreen({
     [refresh, run],
   );
 
-  const appRows = useMemo(() => chunkMiniAppPairs(apps), [apps]);
   const inspirationRows = useMemo(() => chunkMiniAppPairs(MINIAPP_INSPIRATIONS), []);
 
   return (
@@ -1293,7 +1296,7 @@ export function MiniAppsScreen({
         {!apps.length ? (
           <View style={[styles.emptyCard, {backgroundColor: colors.surfaceElevated, borderColor: colors.border}]}>
             <View style={[styles.emptyIcon, {backgroundColor: colors.brandWash}]}>
-              <Text style={[styles.emptyGlyph, {color: colors.brand}]}>✦</Text>
+              <LineIcon name="wand" size={26} color={colors.brand} />
             </View>
             <Text style={[styles.emptyTitle, {color: colors.text}]}>还没有我的小工具</Text>
             <Text style={[styles.emptyBody, {color: colors.textSecondary}]}>
@@ -1312,24 +1315,10 @@ export function MiniAppsScreen({
               </Text>
             </View>
             <View style={styles.shelfGrid}>
-              {appRows.map(([left, right]) => (
-                <View key={left.id} style={styles.shelfRow}>
-                  <ShelfCard
-                    app={left}
-                    onOpen={openRunner}
-                    onMore={openMenu}
-                  />
-                  {right ? (
-                    <ShelfCard
-                      app={right}
-                      onOpen={openRunner}
-                      onMore={openMenu}
-                    />
-                  ) : (
-                    <View style={{flex: 1}} />
-                  )}
-                </View>
-              ))}
+              {/* 每个小工具一格、按 id 作 key：删掉一个，后面的卡片能滑过来补位。 */}
+              <RemovableCells style={styles.shelfCell}>
+                {apps.map(app => <ShelfCard key={app.id} app={app} onOpen={openRunner} onMore={openMenu} />)}
+              </RemovableCells>
             </View>
           </View>
         )}
@@ -1392,27 +1381,27 @@ export function MiniAppsScreen({
               {sheetMode === 'actions' ? (
                 <View style={styles.sheetList}>
                   <SheetRow
-                    glyph="▶"
+                    glyph="play"
                     label="打开小工具"
                     hint={hasMiniAppPermissionsMenu(menuApp) ? '全屏打开小工具' : '全屏离线运行'}
                     tone="primary"
                     onPress={() => openRunner(menuApp)}
                   />
                   <SheetRow
-                    glyph="⊞"
+                    glyph="apps"
                     label="放到桌面"
                     hint="添加快捷方式到手机主屏"
                     onPress={() => pinApp(menuApp)}
                   />
                   <SheetRow
-                    glyph="✎"
+                    glyph="pen"
                     label="继续改"
                     hint="回对话说要改哪里，其余和数据不变"
                     onPress={() => editApp(menuApp)}
                   />
                   {menuApp.olderVersions ? (
                     <SheetRow
-                      glyph="↺"
+                      glyph="restore"
                       label="历史版本"
                       hint={`改坏了可以恢复，共 ${menuApp.olderVersions} 个旧版本`}
                       onPress={() => openVersionsView(menuApp)}
@@ -1420,34 +1409,34 @@ export function MiniAppsScreen({
                   ) : null}
                   {hasMiniAppPermissionsMenu(menuApp) ? (
                     <SheetRow
-                      glyph="⚙"
+                      glyph="shield"
                       label="权限管理"
                       hint={formatMiniAppPermissionSummary(menuApp)}
                       onPress={() => openPermissionsView(menuApp)}
                     />
                   ) : null}
                   <SheetRow
-                    glyph="▤"
+                    glyph="archive"
                     label="查看数据"
                     hint={formatMiniAppBadge(menuApp)}
                     onPress={() => openDataView(menuApp)}
                   />
                   <SheetRow
-                    glyph="↗"
+                    glyph="share"
                     label="导出定义包"
                     hint="导出 .rurea-mini.json（不含隐私数据与本机授权）"
                     onPress={() => exportApp(menuApp)}
                   />
                   <View style={[styles.sheetDivider, {backgroundColor: colors.border}]} />
                   <SheetRow
-                    glyph="⌫"
+                    glyph="clear"
                     label="清空数据"
                     hint="仅清空键值与记录，保留小工具"
                     tone="danger"
                     onPress={() => change(menuApp, 'clear')}
                   />
                   <SheetRow
-                    glyph="✕"
+                    glyph="trash"
                     label="删除小工具"
                     hint="删除小工具与它的全部本地记录"
                     tone="danger"
@@ -1684,7 +1673,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  emptyGlyph: {fontSize: 22},
   emptyTitle: typography.heading,
   emptyBody: {fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 4},
 
@@ -1698,8 +1686,8 @@ const styles = StyleSheet.create({
   },
   shelfSectionTitle: {fontSize: 13, fontWeight: '700', letterSpacing: 0.2},
   shelfSectionCount: {fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums']},
-  shelfGrid: {gap: 12},
-  shelfRow: {flexDirection: 'row', gap: 12},
+  shelfGrid: {flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6, rowGap: 12},
+  shelfCell: {width: '50%', paddingHorizontal: 6},
   shelfCard: {
     flex: 1,
     borderRadius: 20,
@@ -1852,7 +1840,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetRowGlyph: {fontSize: 15, fontWeight: '700'},
   sheetRowCopy: {flex: 1, minWidth: 0, gap: 2},
   sheetRowLabel: {fontSize: 15, fontWeight: '600'},
   sheetRowHint: {fontSize: 12},

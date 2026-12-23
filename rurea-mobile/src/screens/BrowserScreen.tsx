@@ -16,6 +16,7 @@ import { ThemedTextInput } from '../components/ThemedTextInput';
 import { useNav } from '../nav/NavHost';
 import { localConfiguration } from '../core/localConfiguration';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LineIcon } from '../components/LineIcon';
 
 type BrowserTab = {
   id: string;
@@ -374,7 +375,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
             onPress={() => void command('new_tab')}
             style={styles.newTab}
           >
-            <Text style={styles.newTabIcon}>＋</Text>
+            <LineIcon name="plus" size={18} color={tv.colors.brand} />
           </Pressable>
         </ScrollView>
       </View>
@@ -390,7 +391,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
       ) : (
         <View style={styles.empty}>
           <View style={styles.emptyBadge}>
-            <Text style={styles.emptyGlyph}>◎</Text>
+            <LineIcon name="globe" size={28} color={tv.colors.brand} />
           </View>
           <Text style={styles.emptyTitle}>内置后台浏览器</Text>
           <Text style={styles.emptyHint}>
@@ -417,9 +418,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
           onPress={() => void command('back')}
           style={styles.navIconButton}
         >
-          <Text style={[styles.icon, styles.navArrow, !activeTab?.canGoBack && styles.disabled]}>
-            ‹
-          </Text>
+          <LineIcon name="back" size={22} color={tv.colors.text} style={!activeTab?.canGoBack && styles.disabled} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -429,11 +428,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
           onPress={() => void command('forward')}
           style={styles.navIconButton}
         >
-          <Text
-            style={[styles.icon, styles.navArrow, !activeTab?.canGoForward && styles.disabled]}
-          >
-            ›
-          </Text>
+          <LineIcon name="forward" size={22} color={tv.colors.text} style={!activeTab?.canGoForward && styles.disabled} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -442,7 +437,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
           onPress={() => void command('reload')}
           style={styles.navIconButton}
         >
-          <Text style={styles.icon}>↻</Text>
+          <LineIcon name="refresh" size={21} color={tv.colors.text} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -592,7 +587,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    newTabIcon: { color: C.brand, fontSize: 18, fontWeight: '600' },
     webView: { flex: 1, backgroundColor: C.surfaceElevated },
     unavailable: {
       flex: 1,
@@ -616,7 +610,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    emptyGlyph: { color: C.brand, fontSize: 26 },
     emptyTitle: { ...typography.heading, color: C.text, textAlign: 'center' },
     emptyHint: {
       color: C.textSecondary,
@@ -643,8 +636,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderRadius: R.pill,
     },
     // 后退/前进在空态下同为禁用态：用字重与明度一起降级，避免「‹ ›」被读成一对括号。
-    icon: { color: C.text, fontSize: 24, lineHeight: 28, textAlign: 'center' },
-    navArrow: { fontSize: 26, marginTop: -2 },
     clearButton: {
       minWidth: 52,
       minHeight: 44,

@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MotionModal, SheetPanel, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
+import { RemovableRows } from './RemovableRows';
 import { OpticalCapsule } from './OpticalCapsule';
 import { RureaLiveAvatar } from './RureaLiveAvatar';
 import { ShortcutGlyph } from './VectorGlyphs';
@@ -56,6 +57,9 @@ import { haptic } from '../design/haptics';
 import { MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
+import { LineIcon } from './LineIcon';
+
+const SESSION_GAP = 6;
 
 type ReanimatedModule = typeof import('react-native-reanimated');
 type GestureHandlerModule = typeof import('react-native-gesture-handler');
@@ -1156,7 +1160,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
               ]}
             >
               <View style={styles.quickInboxIcon}>
-                <Text style={styles.quickInboxIconText}>▤</Text>
+                <LineIcon name="inbox" size={18} color={tv.colors.textSecondary} />
               </View>
               <View style={styles.quickInboxText}>
                 <Text
@@ -1293,7 +1297,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
               ) : null}
             </View>
             <View style={styles.sessionGroup}>
-              {dialogueSessions.map(renderSessionRow)}
+              <RemovableRows gap={SESSION_GAP}>{dialogueSessions.map(renderSessionRow)}</RemovableRows>
               {runningSessions.length === 0 && backgroundConnected && onOpenBackgroundScreens ? (
                 <Pressable
                   onPress={() => closeAnd(onOpenBackgroundScreens)}
@@ -1328,7 +1332,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             style={styles.settingsEntry}
           >
             <View style={styles.settingsCircle}>
-              <Text style={styles.settingsGlyph}>⚙</Text>
+              <LineIcon name="sliders" size={18} color={tv.colors.text} />
             </View>
             <Text style={styles.settingsLabel}>设置</Text>
           </Pressable>
@@ -1355,6 +1359,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
         sheet
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setMenuSession(null)}
       >
         <View style={styles.menuBackdrop}>
@@ -1626,11 +1631,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    quickInboxIconText: {
-      color: C.textSecondary,
-      fontSize: 16,
-      includeFontPadding: false,
-    },
     quickInboxText: {
       flex: 1,
       minWidth: 0,
@@ -1724,7 +1724,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingBottom: 14,
     },
     sessionGroup: {
-      gap: 6,
+      gap: SESSION_GAP,
     },
     sessionRow: {
       overflow: 'hidden',
@@ -1957,11 +1957,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderColor: C.border,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    settingsGlyph: {
-      color: C.text,
-      fontSize: 16,
-      includeFontPadding: false,
     },
     settingsLabel: {
       color: C.text,

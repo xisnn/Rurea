@@ -62,7 +62,7 @@ function BackgroundSheet({visible, selection, onClose, onSelect, onImport, onRes
     {id: 'static', title: brandNames.rurea, detail: '经典静图', label: 'Rurea · 经典静图', image: brandArt.rurea.callBackground},
     {id: 'hotaru', title: brandNames.hotaru, detail: '樱粉立绘', label: brandNames.hotaru, image: brandArt.hotaru.callBackground},
   ] as const;
-  return <Modal transparent visible={visible} animationType="fade" sheet onRequestClose={onClose}>
+  return <Modal transparent visible={visible} animationType="fade" sheet statusBarTranslucent onRequestClose={onClose}>
     <View style={styles.sheetRoot}>
       <Pressable accessibilityRole="button" accessibilityLabel="关闭通话背景选择" feedback="none" onPress={onClose} style={StyleSheet.absoluteFill}>
         <SheetScrim color={colors.scrim} />

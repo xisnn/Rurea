@@ -30,16 +30,12 @@ import {
   HIG_ROW_TITLE_SIZE,
   higConcentricRadius,
 } from '../design/higLayout';
-import { animateListEdit, useMotionPreference } from '../design/motion';
+import { RemovableRows } from '../components/RemovableRows';
 import { switchColors } from '../design/switchColors';
 import { useTheme } from '../design/theme';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
 
 export function PeopleContextScreen({ active = true }: { active?: boolean }) {
-  const reduced = useMotionPreference();
-  const mayAnimate = useRef(false);
-  mayAnimate.current = active && !reduced;
-  useEffect(() => () => { mayAnimate.current = false; }, []);
 
   const tv = useTheme();
   const showDialog = useDialog();
@@ -158,7 +154,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
         toneNote: toneNote.trim(),
         aliases: parseAliasesInput(aliasesText),
       });
-      animateListEdit(!mayAnimate.current);
       setState(next);
       resetForm();
       setEditorOpen(false);
@@ -202,7 +197,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 setBusy(true);
                 try {
                   const next = await peopleContextClient.deletePerson(person.id);
-                  animateListEdit(!mayAnimate.current);
                   setState(next);
                   if (editingId === person.id) {
                     resetForm();
@@ -229,7 +223,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
       setError(null);
       try {
         const next = await peopleContextClient.deleteFact(personId, index);
-        animateListEdit(!mayAnimate.current);
         setState(next);
       } catch (failure) {
         setError(String((failure as Error)?.message ?? failure));
@@ -256,7 +249,6 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 setBusy(true);
                 try {
                   const next = await peopleContextClient.clearFacts(person.id);
-                  animateListEdit(!mayAnimate.current);
                   setState(next);
                 } catch (failure) {
                   setError(String((failure as Error)?.message ?? failure));
@@ -518,7 +510,7 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
             </Text>
           </View>
         ) : (
-          visiblePeople.map((person) => (
+          <RemovableRows>{visiblePeople.map((person) => (
             <View key={person.id} style={styles.personCard}>
               <View style={styles.personHeader}>
                 <View style={styles.avatar}>
@@ -589,8 +581,8 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                 {person.recentFacts.length === 0 ? (
                   <Text style={styles.emptyFactsText}>暂无近期前情要点</Text>
                 ) : (
-                  person.recentFacts.map((fact, idx) => (
-                    <React.Fragment key={`${person.id}-fact-${idx}`}>
+                  <RemovableRows gap={tv.space.xs}>{person.recentFacts.map((fact, idx) => (
+                    <View key={fact + '#' + person.recentFacts.slice(0, idx).filter(other => other === fact).length} style={styles.factItem}>
                       {idx > 0 ? <View style={styles.factDivider} /> : null}
                       <View style={styles.factRow}>
                         <Text style={styles.factBullet} accessible={false}>•</Text>
@@ -605,12 +597,12 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                           <Text style={styles.factRemoveText}>×</Text>
                         </Pressable>
                       </View>
-                    </React.Fragment>
-                  ))
+                    </View>
+                  ))}</RemovableRows>
                 )}
               </View>
             </View>
-          ))
+          ))}</RemovableRows>
         )}
       </ScrollView>
     </View>
@@ -975,6 +967,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       fontSize: tv.type.xs,
       color: C.textFaint,
     },
+    factItem: { gap: tv.space.xs },
     factDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: C.border,

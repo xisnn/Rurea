@@ -5,7 +5,9 @@
  * 而不是屏幕中心。各入口（聊天内链接、附件、产出卡、文件卡与文件库）在自己的
  * onPress 里调用 noteTapPoint，查看器打开时读一次即可。
  *
- * 只保留最后一次，不持久化，不订阅 —— 纯瞬时状态。
+ * 只保留最后一次，不持久化 —— 纯瞬时状态。
+ *
+ * 另外转告「聊天页上刚按下了哪里」：展开着的小书架靠它知道手指落在了别处，该收起来了。
  */
 import type { GestureResponderEvent } from 'react-native';
 
@@ -28,6 +30,20 @@ export function consumeTapPoint(): { x: number; y: number } | null {
   const point = lastPoint;
   lastPoint = null;
   return point;
+}
+
+const touchListeners = new Set<(point: { x: number; y: number }) => void>();
+
+/** 聊天页根视图在 onTouchStart 里调用；只旁听，不拦截任何触摸。 */
+export function noteTouchStart(event: GestureResponderEvent): void {
+  if (touchListeners.size === 0) return;
+  const { pageX: x, pageY: y } = event.nativeEvent;
+  touchListeners.forEach((listener) => listener({ x, y }));
+}
+
+export function subscribeTouchStart(listener: (point: { x: number; y: number }) => void): () => void {
+  touchListeners.add(listener);
+  return () => { touchListeners.delete(listener); };
 }
 
 /** 点击位置 → 展开起点矩形（以点击处为中心的 48dp 小方块）。 */

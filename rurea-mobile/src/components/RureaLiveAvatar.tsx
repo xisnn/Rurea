@@ -1,12 +1,67 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Image, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 
 import { MotionPressable } from './MotionPressable';
 import { RUREA_AVATAR_TIMING, resolveAvatarAuraTone } from '../core/rureaAvatarMotion';
 import { useTheme } from '../design/theme';
 import { useReduceMotion } from '../design/useReduceMotion';
 import { useBrandAvatar, useDisplayName } from '../core/useBrand';
+import { subscribeTouchStart } from '../core/tapPoint';
 import { avatars, BuddyAvatar, resolveBuddyAvatarSource } from './BuddyAvatar';
+
+/** 闲置一阵后休息：碰一下聊天页、开始任务或回到前台就重新动起来。 */
+function useIdleRest(enabled: boolean, busy: boolean, resumeTick: number): boolean {
+  const [resting, setResting] = useState(false);
+  useEffect(() => {
+    if (!enabled || busy) {
+      setResting(false);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wake = () => {
+      clearTimeout(timer);
+      setResting(false);
+      timer = setTimeout(() => setResting(true), RUREA_AVATAR_TIMING.idleRestMs);
+    };
+    wake();
+    const unsubscribe = subscribeTouchStart(wake);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [busy, enabled, resumeTick]);
+  return enabled && !busy && resting;
+}
+
+/** 静态头像垫底，动图叠在上面；休息时动图淡出后卸载，不再一帧帧解码。 */
+function LiveFace({ still, live, moving, style, label }: {
+  still: ImageSourcePropType;
+  live: ImageSourcePropType;
+  moving: boolean;
+  style: { width: number; height: number; borderRadius: number };
+  label?: string;
+}) {
+  const fade = useRef(new Animated.Value(moving ? 1 : 0)).current;
+  const [mounted, setMounted] = useState(moving);
+  useEffect(() => {
+    if (moving) setMounted(true);
+    const animation = Animated.timing(fade, {
+      toValue: moving ? 1 : 0, duration: 320, useNativeDriver: true, isInteraction: false,
+    });
+    animation.start(({ finished }) => { if (finished && !moving) setMounted(false); });
+    return () => animation.stop();
+  }, [fade, moving]);
+  return (
+    <>
+      <Image source={still} style={style} resizeMode="cover" accessibilityLabel={label} />
+      {(moving || mounted) && live !== still ? (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { opacity: fade }]}>
+          <Image source={live} style={style} resizeMode="cover" />
+        </Animated.View>
+      ) : null}
+    </>
+  );
+}
 
 export interface RureaLiveAvatarProps {
   variant?: 'hero' | 'compact';
@@ -93,6 +148,10 @@ export function RureaLiveAvatar({
     return () => sub?.remove?.();
   }, [shouldAnimate]);
 
+  const resting = useIdleRest(isHero && shouldAnimate && visible, active, resumeTick);
+  /** 光环休息时停在哪；醒来从这里接着转，不跳回起点。 */
+  const orbitHeld = useRef(0);
+
   // Hero 持续循环与 active 解耦：发消息/回复切换 running 时绝不中断旋转光环；每次启动前必须归零防卡死在 1。
   useEffect(() => {
     if (!isHero) return;
@@ -105,12 +164,31 @@ export function RureaLiveAvatar({
       orbitDriver.setValue(0);
       sparkDriver.setValue(0);
       petalDriver.setValue(0);
+      orbitHeld.current = 0;
       if (!shouldAnimate) {
         tapBounce.setValue(1);
         tapBlink.setValue(0);
         tapRippleOpacity.setValue(0);
       }
       return;
+    }
+
+    let live = true;
+    const settle = (driver: Animated.Value, toValue: number, duration: number, easing = Easing.out(Easing.cubic)) =>
+      Animated.timing(driver, { toValue, duration, easing, useNativeDriver: true, isInteraction: false }).start();
+    if (resting) {
+      settle(floatDriver, 0, 900);
+      settle(sparkDriver, 0, 900);
+      // 光环顺着原方向滑一小段停住；花瓣按原速飘完这一程，终点本来就是透明的。
+      orbitDriver.stopAnimation((at) => {
+        if (!live) return;
+        orbitHeld.current = Math.min(1, at + 0.025);
+        settle(orbitDriver, orbitHeld.current, 1400);
+      });
+      petalDriver.stopAnimation((at) => {
+        if (live) settle(petalDriver, 1, RUREA_AVATAR_TIMING.petalCycleMs * (1 - at), Easing.linear);
+      });
+      return () => { live = false; };
     }
 
     floatDriver.stopAnimation?.();
@@ -184,13 +262,37 @@ export function RureaLiveAvatar({
       { resetBeforeIteration: true },
     );
 
-    const runningLoops = [floatLoop, orbitLoop, sparkLoop, petalLoop];
+    const runningLoops = [floatLoop, sparkLoop, petalLoop];
     for (const loop of runningLoops) loop.start();
+    // 从休息的角度接着转完这一圈，再进入整圈循环（360° 与 0° 重合，看不出接缝）。
+    const from = orbitHeld.current;
+    orbitHeld.current = 0;
+    let firstLap: Animated.CompositeAnimation | null = null;
+    if (from > 0) {
+      orbitDriver.setValue(from);
+      firstLap = Animated.timing(orbitDriver, {
+        toValue: 1,
+        duration: RUREA_AVATAR_TIMING.orbitCycleMs * (1 - from),
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      });
+      firstLap.start(({ finished }) => {
+        if (!finished || !live) return;
+        orbitDriver.setValue(0);
+        orbitLoop.start();
+      });
+    } else {
+      orbitLoop.start();
+    }
 
     return () => {
+      live = false;
+      firstLap?.stop();
+      orbitLoop.stop();
       for (const loop of runningLoops) loop.stop();
     };
-  }, [floatDriver, isHero, orbitDriver, petalDriver, resumeTick, shouldAnimate, sparkDriver, tapBlink, tapBounce, tapRippleOpacity, visible]);
+  }, [floatDriver, isHero, orbitDriver, petalDriver, resting, resumeTick, shouldAnimate, sparkDriver, tapBlink, tapBounce, tapRippleOpacity, visible]);
 
   // Compact 头像脉动独立管理，与 Hero 旋转完全隔离
   useEffect(() => {
@@ -431,11 +533,12 @@ export function RureaLiveAvatar({
             {legacyBuddyAvatar ? (
               <BuddyAvatar value={legacyBuddyAvatar} size={discSize} />
             ) : (
-              <Image
-                source={visible && shouldAnimate ? avatar.live : avatar.source}
+              <LiveFace
+                still={avatar.source}
+                live={avatar.live}
+                moving={visible && shouldAnimate && !resting}
                 style={discStyle}
-                resizeMode="cover"
-                accessibilityLabel={imageAccessibilityLabel}
+                label={imageAccessibilityLabel}
               />
             )}
             {shouldAnimate && avatar.blink ? (

@@ -163,28 +163,83 @@ test('shelf books are vector glyphs and each book meets the 44dp touch target', 
   assert.doesNotMatch(drawer, /icon: '▧'/);
 });
 
-test('each file on the shelf is a small page coloured by its type, on a strip as wide as one touch target', () => {
-  const names = ['价格对比.xlsx', '周报.docx', '买菜清单.md', '海报.pdf'];
-  const entries = names.map((name, index) => ({ key: name, name, uri: name, index }));
-  const opened = [];
+const flat = (style) => Object.assign({}, ...[style].flat(9).filter(Boolean));
+const FILES = ['价格对比.xlsx', '周报.docx', '买菜清单.md', '海报.pdf'].map((name, index) => ({ key: name, name, uri: name, index }));
+const SHELF_VIEWPORT = { width: 412, height: 915, top: 96, bottom: 132 };
+
+/** The real shelf component with working effects, timers under test control and a finger to touch it with. */
+function mountShelf(initial = {}) {
+  const opened = [], placements = [], springs = [], timers = [];
+  let slots = [], cursor = 0, queue = [], locate = null;
+  const effect = (fn, deps) => {
+    const slot = (slots[cursor++] ??= {});
+    if (slot.deps && deps && slot.deps.length === deps.length && deps.every((d, i) => Object.is(d, slot.deps[i]))) return;
+    queue.push(() => { slot.cleanup?.(); slot.deps = deps ?? null; slot.cleanup = fn(); });
+  };
+  const stable = new Map();
+  const tapPoint = loadSource('core/tapPoint.ts');
   const h = componentHarness('components/DocumentShelf.tsx', 'DocumentShelf', {
-    entries, side: 'end', offsetY: 0, viewport: { width: 412, height: 915, top: 96, bottom: 132 },
-    onOpen: (entry) => opened.push(entry.name), onPlacementChange() {},
-  }, { '../core/useDocumentViewer': { registerShelfLayout: () => () => {} }, '../design/haptics': { haptic() {} }, './VectorGlyphs': { FilePageGlyph: 'FilePageGlyph' } });
-  const flat = (style) => Object.assign({}, ...[style].flat(9).filter(Boolean));
+    entries: FILES, side: 'end', offsetY: 0, viewport: SHELF_VIEWPORT,
+    onOpen: (entry, from) => opened.push({ name: entry.name, from }),
+    onPlacementChange: (side, offsetY) => { placements.push({ side, offsetY }); update({ side, offsetY }); },
+    ...initial,
+  }, {
+    '../core/useDocumentViewer': { registerShelfLayout: (fn) => { locate = fn; return () => {}; } },
+    '../core/tapPoint': tapPoint,
+    '../design/haptics': { haptic() {} },
+    '../design/motion': { useMotionPreference: () => false, MOTION: { page: 220, enter: 160 }, continuity: 'continuity' },
+    './VectorGlyphs': { FilePageGlyph: 'FilePageGlyph' },
+    'react-native': { requireNativeComponent: (name) => name, Animated: {
+      Value: class { constructor(v) { this._value = v; } setValue(v) { this._value = v; } stopAnimation() {} interpolate(c) { return { of: this, ...c }; } },
+      spring: (value, config) => ({ value, config }),
+      timing: (value, config) => ({ start() { value._value = config.toValue; }, stop() {} }),
+      parallel: (list) => ({ start() { springs.push(list.map((a) => ({ from: a.value._value, to: a.config.toValue }))); list.forEach((a) => { a.value._value = a.config.toValue; }); }, stop() {} }),
+    } },
+  }, (react) => ({ ...react, useEffect: effect, useLayoutEffect: effect,
+    // The pan responder must be the one made on first render, as on the phone.
+    useMemo: (fn, deps) => { const at = `memo${cursor++}`; const old = stable.get(at);
+      if (old && old.deps.every((d, i) => d === deps[i] || typeof d === 'function')) return old.value;
+      const value = fn(); stable.set(at, { value, deps }); return value; } }));
+  function update(patch = {}) {
+    const realTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, unref() {} }; timers.push(t); return t; };
+    try {
+      for (let turn = 0; turn < 3; turn += 1) {
+        cursor = 0; queue = [];
+        h.render(patch);
+        queue.forEach((run) => run());
+      }
+    } finally { globalThis.setTimeout = realTimeout; }
+  }
+  update();
+  const shelfNode = () => h.nodes().find((n) => n.props?.accessibilityLabel === `小书架，已收纳 ${h.nodes().filter((x) => x.type === 'FilePageGlyph').length} 份文档`);
+  const strip = () => h.nodes().find((n) => n.props?.testID === 'document-shelf-strip');
+  const at = (x, y) => ({ nativeEvent: { pageX: x, pageY: y } });
+  const quiet = (run) => { const real = globalThis.setTimeout; globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, unref() {} }; timers.push(t); return t; }; try { run(); } finally { globalThis.setTimeout = real; } };
+  return { h, opened, placements, springs, timers, update, strip, shelfNode, locate: (i) => locate(i),
+    isOpen: () => shelfNode().props.pointerEvents === 'auto',
+    position: () => { const t = h.nodes()[0].props.style[1].transform; return { x: t[0].translateX._value, y: t[1].translateY._value }; },
+    tap: (x, y) => { const pan = strip().props; quiet(() => { pan.onPanResponderGrant(at(x, y)); pan.onPanResponderRelease(at(x, y), { dx: 0, dy: 0 }); }); update(); },
+    drag: (x, y, dx, dy) => { const pan = strip().props; quiet(() => { pan.onPanResponderGrant(at(x, y)); pan.onPanResponderMove(at(x + dx, y + dy), { dx, dy }); }); update();
+      const held = { x: 0, y: 0 }; Object.assign(held, api.position()); quiet(() => pan.onPanResponderRelease(at(x + dx, y + dy), { dx, dy })); update(); return held; },
+    touchElsewhere: (x, y) => { tapPoint.noteTouchStart(at(x, y)); update(); } };
+}
+let api;
+
+test('each file on the shelf is a small page coloured by its type, on a strip as wide as one touch target', () => {
+  const shelfOn = api = mountShelf();
+  const h = shelfOn.h;
   const pages = () => h.nodes().filter((n) => n.type === 'FilePageGlyph');
 
   assert.deepEqual(pages().map((n) => n.props.kind), ['sheet', 'docx', 'md', 'unsupported']);
   assert.equal(new Set(pages().map((n) => n.props.color)).size, 4);
-  const strip = h.nodes().find((n) => String(n.props?.accessibilityLabel ?? '').includes('4 份文档'));
-  assert.equal(flat(strip.props.style).width, 44);
+  assert.equal(flat(shelfOn.shelfNode().props.style).width, 44);
 
-  // Touching the second page opens the second file.
-  const pan = h.nodes().find((n) => n.props?.onPanResponderGrant).props;
-  const at = { nativeEvent: { pageX: flat(strip.props.style).left + 20, pageY: flat(strip.props.style).top + shelf.shelfBookTop(1) + 20 } };
-  pan.onPanResponderGrant(at);
-  pan.onPanResponderRelease(at, { dx: 0, dy: 0 });
-  assert.deepEqual(opened, ['周报.docx']);
+  // Once the shelf is open, touching the second page opens the second file.
+  const { x, y } = shelfOn.position();
+  shelfOn.tap(x + 45, y + 60);
+  shelfOn.tap(x + 20, y + shelf.shelfBookTop(1) + 20);
+  assert.deepEqual(shelfOn.opened.map((o) => o.name), ['周报.docx']);
 
   // The open file stands out: its page is darker than the same page at rest.
   const paper = (active) => {
@@ -193,6 +248,110 @@ test('each file on the shelf is a small page coloured by its type, on a strip as
   };
   assert.equal(paper(false), '#e6e3ec');
   assert.ok(parseInt(paper(true).slice(1), 16) < parseInt(paper(false).slice(1), 16));
+});
+
+// ── 贴边细条：平时不挡聊天里的按钮 ───────────────────────────────────
+
+test('at rest the shelf is a slim strip on the screen edge that leaves the chat buttons free', () => {
+  const s = api = mountShelf();
+  assert.equal(s.isOpen(), false);
+  const style = flat(s.strip().props.style);
+  // Android gives a drag that starts outside the parent to the chat list below, so the box must reach the edge.
+  const box = flat(s.h.nodes()[0].props.style);
+  assert.equal(s.position().x + box.left + box.width, SHELF_VIEWPORT.width);
+  assert.equal(style.right, 0);
+  assert.equal(box.left + flat(s.shelfNode().props.style).left, 0, 'the open shelf keeps its place');
+  assert.ok(style.width <= 26 && style.height >= 44);
+  assert.equal(s.strip().props.accessibilityState.expanded, false);
+  // A tap where the pages would be, but outside the strip, never reaches the shelf.
+  assert.equal(s.shelfNode().props.pointerEvents, 'none');
+  assert.equal(s.shelfNode().props.importantForAccessibility, 'no-hide-descendants');
+  assert.equal(s.h.nodes()[0].props.pointerEvents, 'box-none');
+});
+
+test('a tap unfolds the shelf, a touch elsewhere or an opened file folds it again', () => {
+  const s = api = mountShelf();
+  const { x, y } = s.position();
+  s.tap(x + 45, y + 60);
+  assert.equal(s.isOpen(), true);
+  assert.equal(s.opened.length, 0, 'the tap that unfolds must not open a file');
+
+  s.touchElsewhere(x + 10, y + 10);
+  assert.equal(s.isOpen(), true, 'a touch on the shelf itself keeps it open');
+  s.touchElsewhere(100, 500);
+  assert.equal(s.isOpen(), false);
+
+  s.tap(x + 45, y + 60);
+  s.tap(x + 20, y + shelf.shelfBookTop(0) + 20);
+  assert.equal(s.opened[0].name, '价格对比.xlsx');
+  assert.equal(s.opened[0].from.y, y + shelf.shelfBookTop(0));
+  assert.equal(s.isOpen(), false);
+});
+
+test('a file that was just shelved shows itself for a moment; files read from storage do not', () => {
+  const s = api = mountShelf({ entries: [], ready: false });
+  s.update({ entries: FILES.slice(0, 3), ready: true });
+  assert.equal(s.isOpen(), false, 'files from the last session stay folded');
+  s.update({ entries: FILES });
+  assert.equal(s.isOpen(), true);
+  const peek = s.timers.find((t) => t.ms === shelf.SHELF_PEEK_MS);
+  peek.fn(); s.update();
+  assert.equal(s.isOpen(), false);
+
+  // Removing a file is no reason to unfold.
+  s.update({ entries: FILES.slice(1) });
+  assert.equal(s.isOpen(), false);
+});
+
+test('a document flies to the strip while the shelf is folded and to its page while it is open', () => {
+  const s = api = mountShelf();
+  const { x, y } = s.position();
+  const strip = s.locate(1);
+  assert.equal(strip.x + strip.width, SHELF_VIEWPORT.width);
+  assert.equal(strip.y + strip.height / 2, y + flat(s.shelfNode().props.style).height / 2);
+  s.tap(x + 45, y + 60);
+  assert.equal(s.locate(1).y, y + shelf.shelfBookTop(1));
+});
+
+test('a released shelf glides from the finger to the edge instead of jumping there', () => {
+  const s = api = mountShelf();
+  const start = s.position();
+  const held = s.drag(start.x + 45, start.y + 60, -40, 200);
+  assert.deepEqual(held, { x: start.x - 40, y: start.y + 200 });
+  const [glideX, glideY] = s.springs.at(-1);
+  assert.deepEqual([glideX.from, glideX.to], [start.x - 40, start.x]);
+  assert.deepEqual([glideY.from, glideY.to], [start.y + 200, start.y + 200]);
+  assert.deepEqual(s.placements, [{ side: 'end', offsetY: 200 }]);
+  assert.equal(s.isOpen(), false, 'moving the strip does not unfold it');
+
+  // Across the middle it settles on the other side.
+  s.drag(start.x + 45, start.y + 260, -300, 0);
+  assert.equal(s.placements.at(-1).side, 'start');
+  assert.equal(s.position().x, shelf.SHELF_EDGE_MARGIN);
+  assert.equal(flat(s.strip().props.style).left, 0);
+  assert.equal(s.position().x + flat(s.h.nodes()[0].props.style).left, 0);
+});
+
+test('dragging the shelf sideways from the screen edge is not taken for the back swipe', () => {
+  const s = api = mountShelf();
+  const area = () => flat(s.h.nodes().find((n) => n.type === 'RureaEdgeDragArea').props.style);
+  const strip = flat(s.strip().props.style);
+  for (const key of ['width', 'height', 'top', 'right']) assert.equal(area()[key], strip[key], key);
+  const { x, y } = s.position();
+  s.tap(x + 45, y + 60);
+  const open = flat(s.shelfNode().props.style);
+  for (const key of ['width', 'height', 'left', 'top']) assert.equal(area()[key], open[key], key);
+
+  const native = (file) => read(`android/app/src/main/java/com/dshpocket/agent/${file}.kt`);
+  assert.match(native('EdgeDragArea'), /getName\(\) = "RureaEdgeDragArea"/);
+  assert.match(native('EdgeDragArea'), /SDK_INT >= 29\) systemGestureExclusionRects = listOf\(Rect\(0, 0, right - left, bottom - top\)\)/);
+  assert.match(native('AgentModule'), /EdgeDragAreaViewManager\(\)/);
+});
+
+test('the chat page reports every touch to the shelf without taking it', () => {
+  const chat = read('src/screens/AgentButlerScreen.tsx');
+  assert.match(chat, /<KeyboardAvoidingView[^>]*?onTouchStart=\{noteTouchStart\}/);
+  assert.match(read('src/components/DocumentViewerHost.tsx'), /ready=\{isShelfHydrated\(\)\}/);
 });
 
 // ── 长按 + 竖向滑选 ───────────────────────────────────────────────────

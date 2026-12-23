@@ -4,6 +4,7 @@ import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { Header } from '../components/Header';
 import { agentClient, type McpCallLogEntry } from '../core/agent';
 import { useTheme } from '../design/theme';
+import { LineIcon } from '../components/LineIcon';
 
 const statusLabel = { OK: '成功', DENIED: '已拒绝', ERROR: '失败' };
 
@@ -42,7 +43,7 @@ export function McpCallLogScreen({ active }: { active: boolean }) {
         ) : null}
         {!error && !entries.length ? (
           <View style={styles.emptyCard}>
-            <View style={styles.emptyBadge}><Text style={styles.emptyGlyph}>⌘</Text></View>
+            <View style={styles.emptyBadge}><LineIcon name="node" size={24} color={tv.colors.brand} /></View>
             <Text style={styles.emptyTitle}>暂无工具调用</Text>
             <Text style={styles.emptyHint}>在对话中使用远程 MCP 节点工具后，调用耗时与结果会显示在这里。</Text>
           </View>
@@ -115,7 +116,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       justifyContent: 'center',
       marginBottom: 4,
     },
-    emptyGlyph: { color: C.brand, fontSize: 22 },
     emptyTitle: { color: C.text, fontSize: type.base, fontWeight: weight.semibold },
     emptyHint: { color: C.textSecondary, fontSize: type.xs + 0.5, lineHeight: 20, textAlign: 'center' },
     card: {

@@ -22,6 +22,8 @@ import {
 } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
+import { LineIcon } from '../components/LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 
 export function SettingsRowHighlight({ focusKey }: { focusKey: FocusKey }) {
   return useFocusHighlight(focusKey).overlay;
@@ -36,7 +38,7 @@ export function SettingsInsetRow({
   divider,
   styles,
 }: {
-  icon: string;
+  icon: LineIconName;
   title: string;
   value?: string;
   accessibilityLabel?: string;
@@ -44,6 +46,7 @@ export function SettingsInsetRow({
   divider: boolean;
   styles: SettingsStyles;
 }) {
+  const { colors } = useTheme();
   return (
     <>
       {divider ? <View style={styles.insetIconDivider} /> : null}
@@ -55,7 +58,7 @@ export function SettingsInsetRow({
         style={styles.groupRow}
       >
         <View style={styles.groupIconTile}>
-          <Text style={styles.groupIcon}>{icon}</Text>
+          <LineIcon name={icon} size={19} color={colors.brand} />
         </View>
         <Text style={styles.groupTitle} numberOfLines={1}>{title}</Text>
         {value ? (
@@ -93,12 +96,6 @@ export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
       backgroundColor: C.brandWash,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    groupIcon: {
-      color: C.brand,
-      fontSize: 15,
-      includeFontPadding: false,
-      textAlignVertical: 'center',
     },
     groupTitle: {
       flex: 1,
@@ -199,9 +196,13 @@ export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
       borderRadius: tv.radius.md,
       backgroundColor: C.fillControl,
       minWidth: '30%',
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
+    // 选中不能只靠文字变色：加描边，和安全模式的卡片一致。
     presetChipActive: {
       backgroundColor: C.brandWash,
+      borderColor: C.brand,
     },
     presetName: {
       color: C.text,
@@ -583,6 +584,8 @@ export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
     effortChip: {
       ...capsuleContainerStyle({ height: 34, kind: 'text-only', fontSize: tv.type.xs }),
       backgroundColor: C.fillControl,
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
     effortChipText: {
       ...capsuleTextStyle(tv.type.xs),
@@ -602,15 +605,17 @@ export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
       padding: tv.space.sm + 2,
       borderRadius: tv.radius.md,
       backgroundColor: C.fillControl,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: 1,
       borderColor: C.border,
       gap: 4,
     },
+    approvalCardActive: { backgroundColor: C.brandWash, borderColor: C.brand },
     approvalHead: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
     },
+    approvalTitle: { flex: 1 },
     muted: { opacity: 0.55 },
     footnote: {
       color: C.textTertiary,

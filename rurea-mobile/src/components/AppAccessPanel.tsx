@@ -115,7 +115,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
     <SettingsCard>
       {capsuleAvailable ? <SettingsRow
         first
-        icon="◎"
+        icon="capsule"
         title={settingsText('lowrisk.capsule.title')}
         subtitle="贴边查看任务，双击收集当前屏幕"
         trailing="switch"
@@ -134,7 +134,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       ) : null}
       <SettingsRow
         first={!capsuleAvailable}
-        icon="♪"
+        icon="volumeOff"
         title={settingsText('lowrisk.mute.title')}
         subtitle="只静音后台画面里打开的应用"
         trailing="switch"
@@ -144,7 +144,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       />
     </SettingsCard>
     <DangerSwitchCard
-      icon="↻"
+      icon="refresh"
       title={settingsText('danger.repair.title')}
       footnote={settingsText('danger.repair.footnote')}
       checked={repair}

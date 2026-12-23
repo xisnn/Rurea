@@ -63,7 +63,7 @@ test('parseMcpQualifiedToolName, describeAgentTool, summarizeApprovalAction, and
 
   const meta = describeAgentTool('mcp__pc_a1b2__git_status');
   assert.equal(meta.category, 'remote');
-  assert.equal(meta.icon, '⌁');
+  assert.equal(meta.icon, 'node');
   assert.match(meta.title, /远端.*git_status/);
 
   const approval = summarizeApprovalAction({

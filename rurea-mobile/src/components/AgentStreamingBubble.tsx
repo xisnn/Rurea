@@ -5,11 +5,12 @@
  * - 完成落盘前的 `settling` 过渡态与 `AssistantBubble` 视觉齐平，消除完成瞬间闪烁。
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type TextStyle } from 'react-native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { MarkdownView } from './MarkdownView';
 import { RureaLiveAvatar } from './RureaLiveAvatar';
+import { WaveDots } from './WaveDots';
 import { useTheme } from '../design/theme';
 import type { StreamingBubbleMode } from '../core/agentStream';
 
@@ -17,8 +18,19 @@ import { typography } from '../design/typography';
 
 export const STREAM_CURSOR = '▍';
 const CURSOR_BLINK_MS = 530;
-const DOTS_WAVE_MS = 380;
 const ReplyMarkdown = React.memo(MarkdownView);
+
+/** 光标自己闪，不带着整段正文一起重渲染。 */
+function StreamCursor({ still, style, offStyle }: { still: boolean; style: TextStyle; offStyle: TextStyle }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    setOn(true);
+    if (still) return;
+    const timer = setInterval(() => setOn((prev) => !prev), CURSOR_BLINK_MS);
+    return () => clearInterval(timer);
+  }, [still]);
+  return <Text accessible={false} style={[style, on ? null : offStyle]}>{STREAM_CURSOR}</Text>;
+}
 
 export function AgentStreamingBubble({
   mode,
@@ -43,27 +55,6 @@ export function AgentStreamingBubble({
 }) {
   const tv = useTheme();
   const styles = useMemo(() => makeStyles(tv), [tv]);
-  const [cursorOn, setCursorOn] = useState(true);
-  const [activeDot, setActiveDot] = useState(0);
-
-  useEffect(() => {
-    if (!showCursor || reduceMotion) {
-      setCursorOn(true);
-      return;
-    }
-    setCursorOn(true);
-    const timer = setInterval(() => setCursorOn((prev) => !prev), CURSOR_BLINK_MS);
-    return () => clearInterval(timer);
-  }, [showCursor, reduceMotion]);
-
-  useEffect(() => {
-    if (mode === 'settling' || reduceMotion) {
-      setActiveDot(0);
-      return;
-    }
-    const timer = setInterval(() => setActiveDot((prev) => (prev + 1) % 3), DOTS_WAVE_MS);
-    return () => clearInterval(timer);
-  }, [mode, reduceMotion]);
 
   if (mode === 'settling') {
     return (
@@ -96,23 +87,10 @@ export function AgentStreamingBubble({
               avatarValue={avatarValue}
               reduceMotionOverride={reduceMotion}
             />
-            <View style={styles.dotsRow}>
-              {[0, 1, 2].map((idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.waveDot,
-                    { backgroundColor: idx === 1 ? tv.colors.gold : tv.colors.brand },
-                    idx === activeDot || reduceMotion ? styles.waveDotActive : null,
-                  ]}
-                />
-              ))}
-            </View>
+            <WaveDots gap={3.5} still={reduceMotion} />
             <Text style={styles.statusText} numberOfLines={1}>{statusLabel}</Text>
             {showCursor && text.length > 0 ? (
-              <Text accessible={false} style={[styles.cursor, !cursorOn ? styles.cursorOff : null]}>
-                {STREAM_CURSOR}
-              </Text>
+              <StreamCursor still={reduceMotion} style={styles.cursor} offStyle={styles.cursorOff} />
             ) : null}
           </View>
           {canStop && onStop ? (
@@ -161,15 +139,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     },
     headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: tv.space.sm },
     statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-    dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 3.5 },
-    waveDot: {
-      width: 4.5,
-      height: 4.5,
-      borderRadius: 2.25,
-      backgroundColor: C.brand,
-      opacity: 0.3,
-    },
-    waveDotActive: { opacity: 0.95 },
     statusText: { lineHeight: typography.meta.lineHeight, color: C.textSecondary, fontSize: tv.type.xs, fontWeight: '500', flexShrink: 1 },
     stopBtn: {
       flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import { Platform, ScrollView, Text, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 function loadGestureDetector(): React.ComponentType<{ gesture: unknown; children: React.ReactNode }> | null {
@@ -30,6 +30,7 @@ import { AgentWelcomeCanvas } from '../components/AgentWelcomeCanvas';
 import { BatchProgressCard } from '../components/BatchProgressCard';
 import { DataBriefCard } from '../components/DataBriefCard';
 import { JumpToBottomFab } from '../components/JumpToBottomFab';
+import { MessageMenu, type MessageMenuTarget } from '../components/MessageMenu';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { OnboardingResumeCard } from '../components/OnboardingResumeCard';
 import { RureaLiveAvatar } from '../components/RureaLiveAvatar';
@@ -263,6 +264,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   onQueueAction,
 }: AgentButlerFeedProps) {
   const tv = useTheme();
+  const messageMenuRef = useRef<((target: MessageMenuTarget) => void) | null>(null);
+  const openMessageMenu = useCallback((target: MessageMenuTarget) => messageMenuRef.current?.(target), []);
   const showResume = progress === 'done' && onboardingState && !onboardingState.cardDismissed && resumeCardStep(onboardingState);
   const handoffBackground = handoff?.background === true;
   const handoffHandedOver = handoffBackground && handoff?.stage === 'handed_over';
@@ -434,6 +437,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             onPreviewDeliverable={onPreviewDeliverable}
             onOpenMiniApp={onOpenMiniApp}
             onBuddyAvatar={activeSession?.buddyId ? onOpenSessionInfo : undefined}
+            onMenu={openMessageMenu}
           />
 
           {snapshot?.dataBrief && snapshot.threadId ? (
@@ -863,6 +867,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
         rightOffset={jumpFabYield.rightOffset}
         onPress={onJumpToBottom}
       />
+      {/* 换对话时换一份，浮条不会留在别的对话上。 */}
+      <MessageMenu key={activeSession?.id} openRef={messageMenuRef} />
     </View>
   );
 

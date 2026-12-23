@@ -11,6 +11,7 @@ import { MotionPressable as Pressable } from './MotionPressable';
 import { DiffPreviewRow } from './ToolCard';
 import { continuity, MOTION, useMotionPreference } from '../design/motion';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
 import { useTheme } from '../design/theme';
 import { APPROVAL_BACKGROUND_LOST_TEXT, type AgentApproval } from '../core/agent';
 import { summarizeApprovalAction } from '../core/agentUi';
@@ -71,7 +72,7 @@ export function AgentApprovalCard({
       <View style={[styles.card, isDangerTone ? styles.cardDanger : styles.cardWarning]}>
         <View style={styles.headerRow}>
           <View style={[styles.iconBox, { backgroundColor: riskBadgeColors.bg }]}>
-            <Text style={[styles.iconChar, { color: riskBadgeColors.text }]}>{summary.toolIcon}</Text>
+            <LineIcon name={summary.toolIcon} size={20} color={riskBadgeColors.text} />
           </View>
 
           <View style={styles.titleCol}>
@@ -151,8 +152,9 @@ export function AgentApprovalCard({
         ) : null}
 
         <CollapsibleDrawer open={detailsOpen} onToggle={() => setDetailsOpen((prev) => !prev)}
-          title={detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}
-          style={styles.detailToggle}>
+          accessibilityLabel={detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}
+          header={<Text style={styles.detailToggleText}>{detailsOpen ? '收起参数与校验摘要' : '查看完整参数与校验摘要'}</Text>}
+          headerStyle={styles.detailToggleHead} style={styles.detailToggle}>
           <View style={styles.detailBox}>
             <Text style={styles.digestLine}>
               校验摘要 {approval.digest.slice(0, 12)}… · 工具名 {approval.toolName}
@@ -249,7 +251,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconChar: { fontSize: 15, fontWeight: '700' },
     titleCol: { flex: 1, minWidth: 0 },
     title: { color: C.text, fontSize: tv.type.sm + 0.5, fontWeight: '600' },
     metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 },
@@ -339,6 +340,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     },
     alertText: { color: C.danger, fontSize: tv.type.xs, lineHeight: tv.type.xs * 1.48, fontWeight: '500' },
     detailToggle: { marginHorizontal: -tv.space.lg, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    detailToggleHead: { minHeight: tv.layout.controlHeight, paddingHorizontal: tv.space.lg, paddingVertical: tv.space.sm },
+    detailToggleText: { flex: 1, color: C.textSecondary, fontSize: tv.type.sm, fontWeight: '500' },
     detailBox: {
       marginHorizontal: tv.space.lg,
       padding: tv.space.sm + 2,

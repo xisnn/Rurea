@@ -28,6 +28,7 @@ import { useReduceMotion } from '../design/useReduceMotion';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { radius, space, type, weight, toolMeta } from '../design/tokens';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { LineIcon } from './LineIcon';
 import { ToolOutputViewer } from './ToolOutputViewer';
 
 type Styles = ReturnType<typeof makeStyles>;
@@ -167,7 +168,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
               <PulseDot color={tv.colors.textTertiary} styles={styles} />
             ) : (
               <View style={[styles.iconBadge, { borderColor: statusColor + '44' }]}>
-                <Text style={[styles.iconChar, { color: statusColor }]}>{meta.icon}</Text>
+                <LineIcon name={meta.icon} size={15} color={statusColor} />
               </View>
             )}
           </View>
@@ -268,7 +269,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconChar: { fontSize: 12, fontWeight: weight.semibold },
     dotWrap: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
     dotHalo: { position: 'absolute', width: 9, height: 9, borderRadius: 4.5 },
     dotCore: { width: 5, height: 5, borderRadius: 2.5 },

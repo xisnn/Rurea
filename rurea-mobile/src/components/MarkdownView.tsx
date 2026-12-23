@@ -130,12 +130,10 @@ export const MarkdownView = wrapMemo(function MarkdownView({
 });
 
 /**
- * 正文文本的公共属性（目前为空：长按由外层 Pressable 承担）。
+ * 正文可以按住选字，选字由系统处理。
  *
- * ⚠️ 不要在这里加 `selectable`：Android 的原生文本选择由长按触发，
- * 和外层「长按弹复制菜单」会互相抢事件（实测两者都不触发）。
- * 正文的部分选择走聊天页的「选择文本」浮层（纯 Text + selectable，无手势竞争）。
- * 代码块不受影响：它没有长按菜单，仍然是 selectable。
+ * ⚠️ 外层不要再套带 onLongPress 的 Pressable：它一接手触摸，Android 就会取消文字自己的手势，
+ * 按住便选不了字。需要知道「按住了」的地方用 useHold 旁听（聊天消息就是这样）。
  */
 function bodyTextProps(_onLongPress?: () => void) {
   return { selectable: true as const };

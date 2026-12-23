@@ -377,11 +377,11 @@ export function FloatingDocumentViewer({
       label: item.label,
       hint: item.hint,
       icon:
-        item.key === 'fullscreen' ? '⤢'
-          : item.key === 'exitFullscreen' ? '⤡'
-            : item.key === 'shelve' ? '▤'
-              : item.key === 'share' ? '↗'
-                : '⤓',
+        item.key === 'fullscreen' ? 'expand' as const
+          : item.key === 'exitFullscreen' ? 'collapse' as const
+            : item.key === 'shelve' ? 'bookmark' as const
+              : item.key === 'share' ? 'share' as const
+                : 'download' as const,
     }));
   }, [fullscreen, onSave, onShare, shelved]);
 

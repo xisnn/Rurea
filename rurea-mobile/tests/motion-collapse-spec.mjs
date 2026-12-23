@@ -88,24 +88,27 @@ function harness(name = 'MotionCollapse.tsx', extra = '') {
     },
   };
   react.useEffect = react.useLayoutEffect;
+  react.useMemo = (fn, deps) => {
+    const i = cursor++;
+    if (!same(slots[i]?.deps, deps)) slots[i] = { deps, value: fn() };
+    return slots[i].value;
+  };
   class Value {
     constructor(value) { this.value = value; }
     setValue(value) { this.value = value; }
     interpolate(config) { return { value: this, config }; }
   }
   const Animated = {
-    Value, View: 'Animated.View', timing: (value, config) => ({ value, ...config }),
-    parallel(parts) {
-      const run = {
-        parts, stopped: false,
-        start(cb) { this.cb = cb; this.from = parts.map(p => p.value.value); runs.push(this); },
-        stop() { this.stopped = true; this.cb?.({ finished: false }); },
-        advance(fraction) { parts.forEach((p, i) => p.value.setValue(this.from[i] + (p.toValue - this.from[i]) * fraction)); },
-        finish() { this.advance(1); this.cb({ finished: true }); },
-        staleFinish() { this.cb({ finished: true }); },
-      };
-      return run;
-    },
+    Value, View: 'Animated.View',
+    multiply: (a, b) => ({ get value() { return a.value * b; } }),
+    timing: (value, config) => ({
+      value, ...config, stopped: false,
+      start(cb) { this.cb = cb; this.from = value.value; runs.push(this); },
+      stop() { this.stopped = true; this.cb?.({ finished: false }); },
+      advance(fraction) { value.setValue(this.from + (this.toValue - this.from) * fraction); },
+      finish() { this.advance(1); this.cb({ finished: true }); },
+      staleFinish() { this.cb({ finished: true }); },
+    }),
     sequence: parts => parts, delay: duration => ({ duration }),
     loop() {
       const loop = { started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; } };
@@ -113,10 +116,10 @@ function harness(name = 'MotionCollapse.tsx', extra = '') {
       return loop;
     },
   };
-  const exports = load(name, {
+  const modules = {
     react: { ...react, default: react },
     'react-native': { Animated, View: 'View', Text: 'Text', StyleSheet: { create: x => x },
-      Easing: { in: x => x, out: x => x, quad: 'quad', ease: 'ease' } },
+      Easing: { in: x => x, out: x => x, quad: 'quad', cubic: 'cubic', ease: 'ease' } },
     '../design/motion': { MOTION, useMotionPreference: () => reduced },
     '../design/useReduceMotion': { useReduceMotion: () => reduced },
     '../design/theme': { useTheme: () => ({}) },
@@ -124,8 +127,10 @@ function harness(name = 'MotionCollapse.tsx', extra = '') {
     '../core/toolDiff': {}, './ui': { Collapse: 'Collapse' },
     './CollapsibleDrawer': { CollapsibleDrawer: 'CollapsibleDrawer', CollapsibleChevron: 'CollapsibleChevron' },
     '../core/toolStatus': toolStatusModule,
-    './MotionPressable': { MotionPressable: 'Pressable' }, './ToolOutputViewer': {},
-  }, extra);
+    './MotionPressable': { MotionPressable: 'Pressable' }, './ToolOutputViewer': {}, './LineIcon': { LineIcon: 'LineIcon' },
+  };
+  modules['./useReveal'] = load('useReveal.ts', modules);
+  const exports = load(name, modules, extra);
   Component = exports.MotionCollapse || exports.Decoration;
   const api = {
     runs, loops,
@@ -149,6 +154,8 @@ function harness(name = 'MotionCollapse.tsx', extra = '') {
     unmount() { slots.forEach(slot => slot?.cleanup?.()); tree = null; },
     get height() { return tree.props.style[1].height.value; },
     get opacity() { return tree.props.style[1].opacity.value; },
+    /** 减少动态效果时不套动画样式，内容按自然高度排版。 */
+    get natural() { return tree.props.style[1] === false && !tree.children[0].props.style; },
   };
   return api;
 }
@@ -173,10 +180,9 @@ check('closed mount is lazy; opening waits for a fresh natural-height measuremen
   assert.equal(h.runs.length, 0); assert.equal(h.height, 0);
   h.measure(160);
   assert.equal(h.runs.length, 1);
-  assert.equal(h.runs[0].parts[0].toValue, 160);
-  assert.equal(h.runs[0].parts[0].duration, MOTION.layout);
-  assert.equal(h.runs[0].parts[1].duration, MOTION.enter);
-  assert.ok(h.runs[0].parts.every(p => !p.useNativeDriver));
+  assert.equal(h.runs[0].duration, MOTION.layout, 'one progress drives height and opacity');
+  assert.equal(h.runs[0].easing, 'cubic');
+  assert.ok(!h.runs[0].useNativeDriver);
   h.runs[0].finish(); h.render();
   assert.equal(h.height, 160); assert.equal(h.opacity, 1);
 });
@@ -190,7 +196,7 @@ check('close retains children until completion and immediately blocks touch and 
   assert.equal(h.tree.props.accessibilityElementsHidden, true);
   assert.equal(h.tree.props.importantForAccessibility, 'no-hide-descendants');
   assert.equal(h.tree.props['aria-hidden'], true);
-  assert.equal(h.runs[0].parts[1].duration, MOTION.exit);
+  assert.equal(h.runs[0].duration, MOTION.layout);
   h.runs[0].advance(0.5);
   assert.equal(h.height, 60); assert.equal(h.opacity, 0.5);
   h.runs[0].finish();
@@ -224,18 +230,19 @@ check('closing an in-progress opening reverses without resetting to full height'
   h.runs.at(-1).finish(); assert.equal(h.render(), null);
 });
 
-check('streaming and nested size changes update directly without per-token transitions', () => {
+check('content that grows is followed directly, without a transition per token', () => {
   const h = harness();
   h.render({ open: false, children: body });
   h.render({ open: true, children: body }); h.measure(80);
   const opening = h.runs[0]; opening.advance(0.5);
   h.measure(100);
-  assert.equal(opening.stopped, true);
+  assert.equal(opening.stopped, false, 'the opening goes on toward the new height');
+  assert.equal(h.height, 50); assert.equal(h.opacity, 0.5);
+  opening.finish();
   for (const size of [101, 110, 160, 70]) {
     h.measure(size); assert.equal(h.height, size); assert.equal(h.opacity, 1);
   }
   assert.equal(h.runs.length, 1);
-  opening.staleFinish(); assert.equal(h.height, 70);
   h.render({ open: true, children: 'new text' });
   assert.equal(h.runs.length, 1);
 });
@@ -247,19 +254,19 @@ check('reopening a completed close measures changed content instead of reusing s
   h.render({ open: true, children: 'longer content' });
   assert.equal(h.runs.length, 1);
   h.measure(300);
-  assert.equal(h.runs.at(-1).parts[0].toValue, 300);
+  h.runs.at(-1).finish(); assert.equal(h.height, 300);
 });
 
 check('reduced motion settles open and closed immediately, including preference changes mid-transition', () => {
   const h = harness();
   h.render({ open: false, children: body }); h.reduce(true);
   h.render({ open: true, children: body }); h.measure(100);
-  assert.equal(h.height, 100); assert.equal(h.opacity, 1); assert.equal(h.runs.length, 0);
+  assert.ok(h.natural); assert.equal(h.runs.length, 0);
   assert.equal(h.render({ open: false, children: body }), null);
   h.reduce(false); h.render({ open: true, children: body }); h.measure(150);
   const opening = h.runs.at(-1); opening.advance(0.3);
   h.reduce(true);
-  assert.equal(opening.stopped, true); assert.equal(h.height, 150); assert.equal(h.opacity, 1);
+  assert.equal(opening.stopped, true); assert.ok(h.natural);
   h.reduce(false); h.render({ open: false, children: body });
   const closing = h.runs.at(-1); closing.advance(0.5);
   assert.equal(h.reduce(true), null);

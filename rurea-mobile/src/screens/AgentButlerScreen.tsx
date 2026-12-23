@@ -87,6 +87,7 @@ import {
   subscribeCompactMode,
 } from '../core/chatDisplayPreference';
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
+import { noteTouchStart } from '../core/tapPoint';
 import { getThreadDraft, hydrateDrafts, saveThreadDraft } from '../core/draftStore';
 import { getModelThinkingSpec, normalizeEffortForModel } from '../core/modelThinking';
 import { dismissResumeCard, phoneOperationReady, type OnboardingStep } from '../core/onboarding';
@@ -1153,6 +1154,7 @@ export function AgentButlerScreen({
       behavior="padding"
       enabled={Platform.OS !== 'android'}
       keyboardVerticalOffset={0}
+      onTouchStart={noteTouchStart}
       onLayout={({ nativeEvent: { layout: { width, height } } }) => {
         setLayout((prev) =>
           prev.rootBounds?.width === width && prev.rootBounds?.height === height

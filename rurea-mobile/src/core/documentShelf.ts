@@ -4,6 +4,7 @@
  * 小书架跨对话共用，只在聊天页显示：
  *   - 未收纳任何文档时零占位（不渲染、不拦截触摸）；
  *   - 收纳第一份文档后出现，关掉最后一本后消失；
+ *   - 平时缩成贴着屏幕边的细条，不挡聊天里的按钮；点一下展开，点别处或打开文件后收回；
  *   - 默认停靠屏幕右侧竖排，可上下及跨边拖动、松手吸边并记住位置；
  *   - 小屏同时最多露出 5 本，第六本起在架内滚动找到 —— 绝不因为上限默默淘汰已收纳的文档；
  *   - 同一文档（按规范化引用键）只入架一次；从聊天里再次点开已收纳的文档时，
@@ -32,6 +33,15 @@ export const SHELF_LONG_PRESS_SLOP = 8;
 
 /** 吸边前的最小水平位移：小于它就留在原边，避免误触把架子甩到另一边。 */
 export const SHELF_SNAP_MIN_DX = 28;
+
+/** 收起时的细条：看得见的只有这么宽，触控区往屏幕里多让一点。 */
+export const SHELF_STRIP_WIDTH = 10;
+export const SHELF_STRIP_TOUCH_WIDTH = 26;
+const SHELF_STRIP_MARK_HEIGHT = 10;
+const SHELF_STRIP_MARK_GAP = 4;
+
+/** 刚收进一份文件时自动展开这么久，让人看到它去了哪里。 */
+export const SHELF_PEEK_MS = 2200;
 
 export type ShelfSide = 'start' | 'end';
 
@@ -113,6 +123,21 @@ export function shelfVisibleHeight(): number {
 export function shelfContentHeight(count: number): number {
   if (count <= 0) return 0;
   return SHELF_PADDING * 2 + SHELF_BOOK_HEIGHT * count + SHELF_BOOK_GAP * (count - 1);
+}
+
+/** 细条高度：每份文件一道色标，最多画同时露出的本数；再少也够手指点。 */
+export function shelfStripHeight(count: number): number {
+  const marks = Math.min(Math.max(1, count), SHELF_VISIBLE_SLOTS);
+  return Math.max(52, 20 + marks * SHELF_STRIP_MARK_HEIGHT + (marks - 1) * SHELF_STRIP_MARK_GAP);
+}
+
+/** 细条在屏幕上的触控区：贴着停靠的那条边，和展开后的架子同一个中线，展开时不会跳位置。 */
+export function shelfStripRect(rect: ShelfRect, side: ShelfSide, count: number): ShelfRect {
+  const height = shelfStripHeight(count);
+  const x = side === 'start'
+    ? rect.x - SHELF_EDGE_MARGIN
+    : rect.x + rect.width + SHELF_EDGE_MARGIN - SHELF_STRIP_TOUCH_WIDTH;
+  return { x, y: rect.y + (rect.height - height) / 2, width: SHELF_STRIP_TOUCH_WIDTH, height };
 }
 
 /** 是否需要架内滚动：只有超过同时露出的本数才滚。 */

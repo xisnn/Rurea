@@ -11,6 +11,8 @@ import { FileTypeBadge } from './FileTypeBadge';
 import { VoiceHoldButton } from './VoiceHoldButton';
 import { showsCallButton } from '../core/voiceCall';
 import { capsuleContainerStyle, capsuleTextStyle, computeGlyphOpticalOffset } from '../rurea/capsuleOptics';
+import { LineIcon } from './LineIcon';
+import type { LineIconName } from '../design/lineIcons';
 
 interface ComposerAttachment {
   id: string;
@@ -66,7 +68,7 @@ export function ChatComposer({
   brandSend?: boolean;
   /** 工具栏左侧自定义指示胶囊 */
   footerLeft?: React.ReactNode;
-  tools?: readonly { title: string; label: string; icon?: string; run: () => void }[];
+  tools?: readonly { title: string; label: string; icon: LineIconName; run: () => void }[];
   onChangeText: (value: string) => void;
   focusRequest?: number;
   selection?: {start: number; end: number};
@@ -92,7 +94,7 @@ export function ChatComposer({
       if (!open) { setClosing(false); setMoreTools(false); }
     };
     if (reduceMotion) { angle.setValue(target); finish(); return; }
-    const animation = Animated.timing(angle, { toValue: target, duration: MOTION.drawer, easing: Easing.linear, useNativeDriver: true });
+    const animation = Animated.timing(angle, { toValue: target, duration: MOTION.layout, easing: Easing.linear, useNativeDriver: true });
     animation.start(({ finished }) => { if (finished) finish(); });
     return () => animation.stop();
   }, [angle, open, reduceMotion]);
@@ -159,8 +161,8 @@ export function ChatComposer({
 
   const actions = (tools ?? []).map(tool => ({ ...tool, run: () => { closeDrawer(); tool.run(); } }));
   const pages = actions.length <= 6 ? [actions] : [
-    [...actions.slice(0, 5), { title: '更多', label: '更多工具', icon: '···', run: () => setMoreTools(true) }],
-    [...actions.slice(5), { title: '返回', label: '返回常用工具', icon: '‹', run: () => setMoreTools(false) }],
+    [...actions.slice(0, 5), { title: '更多', label: '更多工具', icon: 'more' as const, run: () => setMoreTools(true) }],
+    [...actions.slice(5), { title: '返回', label: '返回常用工具', icon: 'back' as const, run: () => setMoreTools(false) }],
   ];
 
   return (
@@ -343,7 +345,7 @@ export function ChatComposer({
         </Pressable>
         </View>
       </View>
-      {tools && <MotionCollapse open={open} duration={MOTION.drawer}>
+      {tools && <MotionCollapse open={open}>
         <Animated.View style={{ opacity: reduceMotion ? 1 : angle, transform: [{ translateY: reduceMotion ? 0 : angle.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
           {pages.map((drawerTools, pageIndex) => {
             const active = pageIndex === (moreTools ? 1 : 0);
@@ -356,12 +358,12 @@ export function ChatComposer({
               }]}>
               {Array.from({ length: Math.ceil(drawerTools.length / 3) }, (_, row) => <View key={row} style={styles.toolRow}>
                 {drawerTools.slice(row * 3, row * 3 + 3).map((tool, col) => {
-                  const start = pageIndex ? 0 : (row * 3 + col) * MOTION.stagger / MOTION.drawer;
+                  const start = pageIndex ? 0 : (row * 3 + col) * MOTION.stagger / MOTION.layout;
                   const entry = angle.interpolate({ inputRange: [start, 1], outputRange: [0, 1], extrapolate: 'clamp' });
                   return <Animated.View key={tool.label} style={{ flex: 1, opacity: reduceMotion ? 1 : entry,
                     transform: [{ translateY: reduceMotion ? 0 : entry.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }}>
                     <Pressable accessibilityRole="button" accessibilityLabel={tool.label} onPress={tool.run} style={styles.tool}>
-                      <Text style={styles.toolIcon}>{tool.icon}</Text><Text style={styles.toolText}>{tool.title}</Text>
+                      <LineIcon name={tool.icon} size={22} color={tv.colors.brand} /><Text style={styles.toolText}>{tool.title}</Text>
                     </Pressable>
                   </Animated.View>;
                 })}
@@ -539,7 +541,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     inactivePage: { position: 'absolute', left: 0, right: 0, top: 0 },
     toolRow: { flexDirection: 'row', gap: 8 },
     tool: {
-      flex: 1,
+      // 不用 flex: 1：它把基准高度当成 0，关掉系统动画（按自然高度排版）时整格会被压扁。
+      flexGrow: 1,
       backgroundColor: C.bgCard,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
@@ -550,7 +553,6 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingVertical: 6,
       gap: 3,
     },
-    toolIcon: { color: C.brand, fontSize: 19, includeFontPadding: false },
     toolText: { color: C.text, fontSize: tv.type.xs + 0.5, fontWeight: tv.weight.medium, textAlign: 'center' },
     muted: { opacity: 0.5 },
     stop: {

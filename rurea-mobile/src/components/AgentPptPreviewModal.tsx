@@ -41,7 +41,7 @@ export function AgentPptPreviewModal({ name, relativePath, onClose, actions }: {
   }, [relativePath, attempt]);
 
   return (
-    <Modal visible transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
+    <Modal visible transparent statusBarTranslucent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.panel} accessibilityViewIsModal>
           <View style={styles.header}>
