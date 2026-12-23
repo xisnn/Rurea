@@ -4,7 +4,8 @@
  * - 每一项均提供直达系统设置或配置页的动作按钮，脱离电脑也可自助排障。
  */
 import React, { useMemo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useTheme } from '../design/theme';

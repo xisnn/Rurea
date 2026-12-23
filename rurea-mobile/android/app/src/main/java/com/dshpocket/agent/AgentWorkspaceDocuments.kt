@@ -495,7 +495,7 @@ internal class AgentWorkspaceDocuments(
 
     private fun chooser(intent: Intent): Intent {
         val sharing = intent.action == Intent.ACTION_SEND
-        return Intent.createChooser(intent, if (sharing) "分享文档" else "打开文档").apply {
+        return Intent.createChooser(intent, uiText(if (sharing) "分享文档" else "打开文档")).apply {
             if (sharing) putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, SplashActivity::class.java)))
         }
     }

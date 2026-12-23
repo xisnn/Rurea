@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { Header } from '../components/Header';
 import { agentClient, type McpCallLogEntry } from '../core/agent';

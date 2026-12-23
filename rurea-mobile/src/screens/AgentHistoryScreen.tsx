@@ -5,7 +5,8 @@
  * - 可折叠查看持久化的中文工具执行时间线。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { AgentDeliverableList } from '../components/AgentDeliverableCard';
 import { Header } from '../components/Header';
@@ -182,7 +183,7 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
               ]}
             >
               <View style={styles.topRow}>
-                <Text style={styles.goalText} numberOfLines={3}>
+                <Text raw={!!item.goal} style={styles.goalText} numberOfLines={3}>
                   {item.goal || '无任务目标'}
                 </Text>
                 <View
@@ -224,7 +225,7 @@ export function AgentHistoryScreen({ active = true }: { active?: boolean }) {
               {reasonCopy ? <Text style={styles.reasonText}>{reasonCopy}</Text> : null}
 
               {item.resultText ? (
-                <Text style={styles.resultText} numberOfLines={4}>
+                <Text raw style={styles.resultText} numberOfLines={4}>
                   {item.resultText}
                 </Text>
               ) : null}

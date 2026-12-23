@@ -1,13 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  NativeModules,
-  requireNativeComponent,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type DimensionValue,
-} from 'react-native';
+import { NativeModules, requireNativeComponent, ScrollView, StyleSheet, View, type DimensionValue } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
@@ -128,7 +121,7 @@ export function BrowserTakeoverCard({
           需要你接管浏览器
         </Text>
       </View>
-      <Text numberOfLines={2} style={{ color: colors.textSecondary, fontSize: 13.5, lineHeight: 20 }}>
+      <Text raw={!!tab.title} numberOfLines={2} style={{ color: colors.textSecondary, fontSize: 13.5, lineHeight: 20 }}>
         {tab.title || '当前网页'}需要你亲自登录或验证身份。
       </Text>
       {error ? (
@@ -237,6 +230,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
         </Pressable>
         <View style={styles.addressCapsule}>
           <Text
+            raw={!!activeTab?.title}
             accessibilityLabel="当前页面标题"
             numberOfLines={1}
             style={styles.title}
@@ -275,7 +269,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
         </Pressable>
       </View>
 
-      <View style={styles.progressTrack} accessibilityLabel="页面加载进度">
+      <View style={styles.progressTrack} accessibilityLabel={tr('页面加载进度')}>
         <View
           style={[
             styles.progress,
@@ -346,7 +340,7 @@ export function BrowserScreen({ active = true, threadId = null, artifactPath }: 
                   onPress={() => void command('select', tab.id)}
                   style={styles.tabButton}
                 >
-                  <Text
+                  <Text raw={!!tab.title}
                     numberOfLines={1}
                     style={[
                       styles.tabText,

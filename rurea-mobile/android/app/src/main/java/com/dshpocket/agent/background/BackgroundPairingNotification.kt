@@ -1,5 +1,6 @@
 package com.dshpocket.agent.background
 
+import com.dshpocket.agent.uiText
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -35,10 +36,10 @@ object BackgroundPairingNotification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Rurea 副屏免电脑配对",
+                uiText("Rurea 副屏免电脑配对"),
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "在系统无线调试页面下拉通知栏直接输入 6 位配对码，无需连接电脑或切换应用"
+                description = uiText("在系统无线调试页面下拉通知栏直接输入 6 位配对码，无需连接电脑或切换应用")
                 enableVibration(true)
             }
             nm.createNotificationChannel(channel)
@@ -100,7 +101,7 @@ object BackgroundPairingNotification {
         val input = inputIntent(context)
         setContentIntent(input)
         addAction(remoteInputAction(context))
-        addAction(Notification.Action.Builder(null, "手填配对码", input).build())
+        addAction(Notification.Action.Builder(null, uiText("手填配对码"), input).build())
     }
 
     private fun cancelAction(context: Context): Notification.Action {
@@ -116,14 +117,14 @@ object BackgroundPairingNotification {
         @Suppress("DEPRECATION")
         return Notification.Action.Builder(
             android.R.drawable.ic_menu_close_clear_cancel,
-            "取消",
+            uiText("取消"),
             cancelPending,
         ).build()
     }
 
     private fun remoteInputAction(context: Context): Notification.Action {
         val remoteInput = RemoteInput.Builder(KEY_PAIR_CODE)
-            .setLabel("输入 6 位码（无端口时加空格写端口）")
+            .setLabel(uiText("输入 6 位码（无端口时加空格写端口）"))
             .build()
         val submitIntent = Intent(context, BackgroundPairingReceiver::class.java).apply {
             action = ACTION_SUBMIT_PAIR_CODE
@@ -142,7 +143,7 @@ object BackgroundPairingNotification {
         @Suppress("DEPRECATION")
         return Notification.Action.Builder(
             android.R.drawable.ic_menu_send,
-            "填入 6 位配对码",
+            uiText("填入 6 位配对码"),
             submitPending,
         )
             .addRemoteInput(remoteInput)
@@ -165,9 +166,9 @@ object BackgroundPairingNotification {
             }
             val notification = newBuilder(context)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentTitle(uiText(title))
+                .setContentText(uiText(body))
+                .setStyle(Notification.BigTextStyle().bigText(uiText(body)))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
@@ -195,9 +196,9 @@ object BackgroundPairingNotification {
                 ?: "保留系统弹窗，点此通知手填配对码，无需切回 Rurea。"
             val notification = newBuilder(context)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentTitle(uiText(title))
+                .setContentText(uiText(body))
+                .setStyle(Notification.BigTextStyle().bigText(uiText(body)))
                 .setOngoing(true)
                 .setOnlyAlertOnce(false)
                 .setCategory(Notification.CATEGORY_STATUS)
@@ -217,9 +218,9 @@ object BackgroundPairingNotification {
             val body = "保持系统配对弹窗开启，请稍候…"
             val notification = newBuilder(context)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentTitle(uiText(title))
+                .setContentText(uiText(body))
+                .setStyle(Notification.BigTextStyle().bigText(uiText(body)))
                 .setProgress(0, 0, true)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -243,9 +244,9 @@ object BackgroundPairingNotification {
             }
             val notification = newBuilder(context)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentTitle(uiText(title))
+                .setContentText(uiText(body))
+                .setStyle(Notification.BigTextStyle().bigText(uiText(body)))
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(false)

@@ -128,7 +128,7 @@ test('AgentModelEffortSheet houses quick web search mode toggle across themes wi
   assert.match(h.text(), /联网搜索（Web Search）/);
   assert.match(h.text(), /按需自动/);
   h.button('切换联网搜索为 每次询问').props.onPress();
-  h.button('切换联网搜索为 关闭').props.onPress();
+  h.button('切换联网搜索为 关闭\u2060').props.onPress();
   assert.deepEqual(selectedModes, ['ask', 'off']);
 
   for (const colors of [tokens.lightPalette, tokens.warmPalette, tokens.darkPalette]) {

@@ -239,7 +239,7 @@ internal class FloatingReplyOverlay(
                 ui.rounded(fill = ui.accentWash, radius = 17, border = Color.TRANSPARENT),
                 null,
             )
-            contentDescription = "聊天对象标签 · ${contactCapsuleLabel()}"
+            contentDescription = uiText("聊天对象标签 · ${contactCapsuleLabel()}")
             isFocusable = true
             setOnClickListener {
                 if (adopting) return@setOnClickListener
@@ -256,7 +256,7 @@ internal class FloatingReplyOverlay(
             gravity = Gravity.CENTER
             minimumHeight = ui.dp(36)
             setPadding(ui.dp(10), 0, ui.dp(6), 0)
-            contentDescription = "收起拟回复浮层"
+            contentDescription = uiText("收起拟回复浮层")
             isFocusable = true
             setOnClickListener { dismiss() }
         }
@@ -330,7 +330,7 @@ internal class FloatingReplyOverlay(
                             radius = 12,
                             border = if (selected) ui.accent else ui.line,
                         )
-                        contentDescription = "设关系为 $rel"
+                        contentDescription = uiText("设关系为 $rel")
                         isFocusable = true
                         setOnClickListener {
                             temporaryRelationship = rel
@@ -377,7 +377,7 @@ internal class FloatingReplyOverlay(
                             radius = 12,
                             border = if (selected) ui.accent else ui.line,
                         )
-                        contentDescription = "切换对象 $label"
+                        contentDescription = uiText("切换对象 $label")
                         isFocusable = true
                         setOnClickListener {
                             activePerson = person
@@ -405,7 +405,7 @@ internal class FloatingReplyOverlay(
         box.addView(ui.button("管理风格与常聊对象") {
             RureaOverlayInbox.open(service, "people")
             dismiss()
-        }.apply { setTextColor(ui.accent); contentDescription = "管理风格与常聊对象" })
+        }.apply { setTextColor(ui.accent); contentDescription = uiText("管理风格与常聊对象") })
         return box
     }
 
@@ -433,7 +433,7 @@ internal class FloatingReplyOverlay(
         }
         footer.addView(
             actionPill("取消", primary = false) { dismiss() }.apply {
-                contentDescription = "取消生成回复"
+                contentDescription = uiText("取消生成回复")
             },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
         )
@@ -462,7 +462,7 @@ internal class FloatingReplyOverlay(
         }
         footer.addView(
             actionPill("收起", primary = false) { dismiss() }.apply {
-                contentDescription = "收起错误提示"
+                contentDescription = uiText("收起错误提示")
             },
             LinearLayout.LayoutParams(-2, -2).apply {
                 topMargin = ui.dp(10)
@@ -471,7 +471,7 @@ internal class FloatingReplyOverlay(
         )
         footer.addView(
             actionPill("重试", primary = true) { requestReplies() }.apply {
-                contentDescription = "重试生成回复"
+                contentDescription = uiText("重试生成回复")
             },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
         )
@@ -491,7 +491,7 @@ internal class FloatingReplyOverlay(
                 )
                 setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
                 isFocusable = availableEditor != null
-                contentDescription = "候选回复 ${index + 1} · ${candidate.tone} · ${candidate.text}"
+                contentDescription = uiText("候选回复 ${index + 1}") + " · ${uiText(candidate.tone)} · ${candidate.text}"
                 val editor = availableEditor
                 if (editor != null) setOnClickListener { view ->
                     if (adopting) return@setOnClickListener
@@ -531,7 +531,7 @@ internal class FloatingReplyOverlay(
             })
             itemCard.addView(metaRow)
 
-            itemCard.addView(ui.readingLabel(candidate.text, 16f).apply {
+            itemCard.addView(ui.readingLabel(candidate.text, 16f, raw = true).apply {
                 setTextColor(ui.ink)
                 setPadding(0, ui.dp(8), 0, 0)
             })
@@ -548,14 +548,14 @@ internal class FloatingReplyOverlay(
                 requestReplies()
             }.apply {
                 isEnabled = !adopting
-                contentDescription = "换一批候选回复"
+                contentDescription = uiText("换一批候选回复")
             },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
         )
         footer.addView(View(service), LinearLayout.LayoutParams(0, 1, 1f))
         footer.addView(
             actionPill("收起", primary = false) { dismiss() }.apply {
-                contentDescription = "收起候选回复"
+                contentDescription = uiText("收起候选回复")
             },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
         )

@@ -160,7 +160,7 @@ internal class AgentScheduledTasks private constructor(private val app: Context)
         val silenced = notify && quietHours().silenceScheduledResult(LocalTime.now(), task.pending?.userInitiated == true)
         val notified = notify && !settings.paused() && !silenced && store.get(task.id)?.pending?.id == id &&
             AgentReminderReceiver.postNotification(app, id, task.title, summary.take(350))
-        store.finish(task.id, id, System.currentTimeMillis(), outcome, if (silenced) "安静时段 · 已静默写入原对话\n$summary" else summary, notified || delivered)
+        store.finish(task.id, id, System.currentTimeMillis(), outcome, if (silenced) uiText("安静时段 · 已静默写入原对话") + "\n$summary" else summary, notified || delivered)
         rearm()
     }
 
@@ -169,8 +169,8 @@ internal class AgentScheduledTasks private constructor(private val app: Context)
         val id = task.pending?.id ?: return
         store.start(task.id, id, System.currentTimeMillis()) ?: return
         val isLegacySkill = task.legacySkillSlug != null
-        val body = if (isLegacySkill) "点击打开 Rurea 执行「${task.title}」"
-            else task.goal.ifBlank { "提醒时间到了" }
+        val body = if (isLegacySkill) uiText("点击打开 Rurea 执行「${task.title}」")
+            else task.goal.ifBlank { uiText("提醒时间到了") }
         val sent = AgentReminderReceiver.postNotification(app, id, task.title, body,
             task.legacySkillSlug, task.goal.takeIf { isLegacySkill })
         finish(task, if (sent) ScheduledOutcome.COMPLETED else ScheduledOutcome.FAILED,

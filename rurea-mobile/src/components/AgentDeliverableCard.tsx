@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Image, Platform, Pressable as NativePressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Image, Platform, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Pressable as NativePressable, Text, tr } from '../i18n/native';
 
 import { agentClient, type AgentDeliverable } from '../core/agent';
 import { localConfiguration } from '../core/localConfiguration';
@@ -103,14 +104,14 @@ function AgentFileDeliverableCard({deliverable, onPreview, onDelete, library = f
           <Text numberOfLines={1} style={[styles.badgeText, styles.pptBadgeText]}>{name.includes('.') ? name.split('.').pop()?.toUpperCase() : '文件'}</Text>
         </View>
         <View style={styles.identity}>
-          <Text style={styles.name} numberOfLines={2}>{name}</Text>
+          <Text raw style={styles.name} numberOfLines={2}>{name}</Text>
           <Text style={styles.detail}>{formatFileSize(sizeBytes)}{html ? ' · 在内置浏览器打开' : loading ? ' · 正在打开…' : content ? ' · 点此收起' : ' · 点此预览'}</Text>
         </View>
       </>
   );
   return <View style={[styles.card, { padding: 0, overflow: 'hidden' }]}>
     {html ? (
-      <Target accessibilityRole="button" accessibilityLabel={'预览 ' + name} {...(Target === Pressable ? {feedback: 'row' as const} : {})}
+      <Target accessibilityRole="button" accessibilityLabel={tr('预览 ' + name)} {...(Target === Pressable ? {feedback: 'row' as const} : {})}
         android_ripple={library ? {color: tv.colors.brandWash} : undefined} style={[styles.header, styles.fileHeader]} onPress={previewFile}>
         {header}<Text accessible={false} style={styles.chevron}>›</Text>
       </Target>
@@ -120,7 +121,7 @@ function AgentFileDeliverableCard({deliverable, onPreview, onDelete, library = f
         header={header}>
         <View style={{ paddingHorizontal: tv.space.lg, paddingBottom: tv.space.lg }}>
           {content?.image && <Image accessibilityLabel={name} resizeMode="contain" source={{uri: content.image}} style={styles.filePreviewImage} />}
-          {content?.text != null && <View style={styles.filePreviewBox}><Text selectable style={styles.filePreviewText}>{content.text || '空文件'}</Text></View>}
+          {content?.text != null && <View style={styles.filePreviewBox}><Text raw={!!content.text} selectable style={styles.filePreviewText}>{content.text || '空文件'}</Text></View>}
         </View>
       </CollapsibleDrawer>
     )}
@@ -155,7 +156,7 @@ export function AgentDeliverableCard({deliverable, onPreview, onDelete, library}
   };
   const identity = (
     <>
-      <Text style={styles.name} numberOfLines={2} accessibilityLabel={name}>
+      <Text raw style={styles.name} numberOfLines={2} accessibilityLabel={name}>
         {name}
       </Text>
       <Text style={styles.detail}>{formatFileSize(sizeBytes)}</Text>

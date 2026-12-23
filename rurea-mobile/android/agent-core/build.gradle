@@ -24,6 +24,8 @@ dependencies {
 
 test {
     useJUnit()
+    inputs.files('../../src/i18n/messages.json', '../../tests/fixtures/ui-text-cases.json')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     testLogging {
         events 'failed', 'skipped'
         exceptionFormat 'full'

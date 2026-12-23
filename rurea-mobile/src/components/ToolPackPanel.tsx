@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {StyleSheet, Switch, Text, View} from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import {agentClient, type PackMode, type ToolPack} from '../core/agent';
 import {HIG_GROUP_RADIUS, HIG_INSET_MARGIN} from '../design/higLayout';
 import {switchColors} from '../design/switchColors';
@@ -7,11 +8,12 @@ import {useTheme} from '../design/theme';
 import {capsuleContainerStyle, capsuleTextStyle} from '../rurea/capsuleOptics';
 import {SlideSegmented} from './SlideSegmented';
 import {CollapsibleDrawer} from './CollapsibleDrawer';
+import {OFF_LABEL} from '../i18n/labels';
 
 const options: Array<{value: PackMode; label: string}> = [
   {value: 'always', label: '常驻'},
   {value: 'catalog', label: '清单'},
-  {value: 'off', label: '关闭'},
+  {value: 'off', label: OFF_LABEL},
 ];
 
 const MODE_BADGE: Record<PackMode, string> = {

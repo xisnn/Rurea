@@ -54,8 +54,8 @@ internal object TeachRureaSession {
                 setPadding(ui.dp(12), 0, ui.dp(12), 0)
                 setOnClickListener {
                     recorder.pause(!recorder.paused)
-                    stateLabel.text = if (recorder.paused) "已暂停" else "正在学习"
-                    text = if (recorder.paused) "继续" else "暂停"
+                    stateLabel.text = uiText(if (recorder.paused) "已暂停" else "正在学习")
+                    text = uiText(if (recorder.paused) "继续" else "暂停")
                 }
             })
             addView(ui.button("结束示范") { finish(); RureaOverlayInbox.open(service, "teach") })

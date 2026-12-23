@@ -22,6 +22,7 @@ import { Platform, Share, type ShareOptions } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 import { mimeOf } from './fileUrl';
+import { tr } from '../i18n/uiSettings';
 
 /** 保存结果 */
 export type SaveOutcome =
@@ -112,7 +113,7 @@ export async function shareFile(fsPath: string, name: string): Promise<SaveOutco
       },
       {
         // Android 的分享面板标题
-        dialogTitle: '转发到',
+        dialogTitle: tr('转发到'),
         subject: name,
         // ⚠️ 必须给 mimeType，否则部分 App 不认这个文件类型，
         // 在列表里是灰的或者干脆不出现。

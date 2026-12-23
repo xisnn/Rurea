@@ -7,7 +7,6 @@
 import React, { useMemo } from 'react';
 import {
   StyleSheet,
-  Text,
   View,
   type AccessibilityRole,
   type AccessibilityState,
@@ -15,6 +14,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable } from './MotionPressable';
 import { type HapticKind } from '../design/haptics';
@@ -186,7 +186,7 @@ export function OpticalCapsule(props: OpticalCapsuleProps) {
   return (
     <View
       style={[optics.containerStyle, style]}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel ? tr(accessibilityLabel) : undefined}
     >
       {content}
     </View>

@@ -4,7 +4,8 @@
  * 视觉：背景与内容同色，靠底部细描边分隔；安全区自动适配。
  */
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../design/theme';
@@ -53,7 +54,7 @@ export function Header({
         ) : null}
 
         <View style={styles.titleGroup}>
-          <Text accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]} numberOfLines={1}>
+          <Text fit accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]} numberOfLines={1}>
             {title}
           </Text>
           {subtitle ? (

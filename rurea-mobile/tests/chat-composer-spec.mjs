@@ -10,6 +10,7 @@ function load(file, modules) {
   }).outputText;
   const exports = {};
   vm.runInNewContext(code, { exports, require: name => {
+    if (name === '../i18n/native') return { ...modules['react-native'], tr: text => text, useAppTextScale: () => 1 };
     assert.ok(name in modules, 'Unexpected import: ' + name);
     return modules[name];
   } });

@@ -2,15 +2,8 @@ import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { switchColors } from '../design/switchColors';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  AppState,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text, tr } from '../i18n/native';
 
 import { CollapsibleDrawer } from '../components/CollapsibleDrawer';
 import { Header } from '../components/Header';
@@ -623,7 +616,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
                           { backgroundColor: needsYou ? tv.colors.warning : tv.colors.success },
                         ]}
                       />
-                      <Text style={styles.taskSummaryTitle} numberOfLines={1}>
+                      <Text raw style={styles.taskSummaryTitle} numberOfLines={1}>
                         {task.title}
                       </Text>
                       <Text
@@ -671,7 +664,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
                         frame={frame}
                         style={[styles.preview, frameAspect > 1 ? styles.previewLandscape : null]}
                         resizeMode="contain"
-                        accessibilityLabel="后台虚拟屏实时预览"
+                        accessibilityLabel={tr('后台虚拟屏实时预览')}
                         onLoad={event => {
                           const source = event.nativeEvent.source;
                           if (source.width > 0 && source.height > 0) setFrameAspect(source.width / source.height);

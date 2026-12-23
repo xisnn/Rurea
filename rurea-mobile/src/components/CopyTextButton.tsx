@@ -15,7 +15,8 @@
  * 不放图标库（本项目不引图标依赖），用纯文本 + 字形，和 Pill / 折叠头一致。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 
 import { useTheme } from '../design/theme';

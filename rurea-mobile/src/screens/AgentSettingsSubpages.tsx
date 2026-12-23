@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { AgentScreenOffNotice } from '../components/AgentScreenOffNotice';
 import { AppAccessPanel } from '../components/AppAccessPanel';
 import { AssistantSettings } from '../components/AssistantSettings';
@@ -16,6 +17,7 @@ import {
 import { SlideSegmented } from '../components/SlideSegmented';
 import { SoulPersonaEditor } from '../components/SoulPersonaEditor';
 import { SectionLabel } from '../components/ui';
+import { LanguageTextPanel } from '../components/LanguageTextPanel';
 import { RadioGlyph } from '../components/VectorGlyphs';
 import {
   PROTOCOL_LABELS,
@@ -139,6 +141,7 @@ export function SettingsAppearancePage({
 
   return (
     <>
+      <LanguageTextPanel />
       <BrandSettingsPanel focusKey={FOCUS_KEYS.BRAND} />
 
       <SectionLabel text="外观主题" />

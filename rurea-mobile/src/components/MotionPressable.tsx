@@ -5,6 +5,7 @@ import { haptic, type HapticKind } from '../design/haptics';
 import { useThemeOptional } from '../design/theme';
 import { brandAlphaColor } from '../core/gesturePhysics';
 import { useNavigationInput } from '../nav/NavigationPane';
+import { useUiLabels } from '../i18n/native';
 
 const AnimatedPressable: typeof Animated.View | any = Animated?.createAnimatedComponent
   ? Animated.createAnimatedComponent(Pressable)
@@ -26,6 +27,7 @@ const MotionPressableInner = wrapRef<View, MotionPressableProps>(function Motion
   feedback, haptic: hapticKind, style, children, onPressIn, onPressOut, onPress, onLongPress, ...props
 }, ref) {
   const ownsInput = useNavigationInput();
+  const labelled = useUiLabels(props);
   const reduced = useMotionPreference();
   const tv = useThemeOptional();
   const brandColor = tv?.colors?.brand;
@@ -169,7 +171,7 @@ const MotionPressableInner = wrapRef<View, MotionPressableProps>(function Motion
 
   return (
     <Target
-      {...props}
+      {...labelled}
       ref={ref}
       children={content}
       style={motionStyle ? [resolved, motionStyle] : resolved}

@@ -6,14 +6,8 @@
  * 组件只负责画。
  */
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import {
-  Animated,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';

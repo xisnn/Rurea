@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {AppState, NativeModules, ScrollView, StyleSheet, Text, View} from 'react-native';
+import { AppState, NativeModules, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {Header} from '../components/Header';
 import {MotionPressable} from '../components/MotionPressable';
 import {OpticalCapsule} from '../components/OpticalCapsule';

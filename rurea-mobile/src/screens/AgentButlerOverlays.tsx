@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 
+import { titleForEditing } from '../i18n/chatTitle';
 import { AgentAttachmentSheet, type PickedAgentAttachmentItem } from '../components/AgentAttachmentSheet';
 import { AgentDeliverablePreview } from '../components/AgentDeliverableCard';
 import { AgentFloatingPip } from '../components/AgentFloatingPip';
@@ -229,10 +230,11 @@ export const AgentButlerOverlays = React.memo(function AgentButlerOverlays({
       onReportRenameError('会话名称不能为空');
       return;
     }
-    await onRenameSession(renamingSessionId, clean);
+    const current = sessions.find((session) => session.id === renamingSessionId)?.title;
+    if (current === undefined || clean !== titleForEditing(current)) await onRenameSession(renamingSessionId, clean);
     setRenamingSessionId(null);
     setRenameTitle('');
-  }, [onRenameSession, onReportRenameError, renameTitle, renamingSessionId, sessionBusy]);
+  }, [onRenameSession, onReportRenameError, renameTitle, renamingSessionId, sessionBusy, sessions]);
 
   return (
     <>
@@ -358,7 +360,7 @@ export const AgentButlerOverlays = React.memo(function AgentButlerOverlays({
         }}
         onBeginRename={(session) => {
           setRenamingSessionId(session.id);
-          setRenameTitle(session.title);
+          setRenameTitle(titleForEditing(session.title));
         }}
         onRenameTitleChange={setRenameTitle}
         onCommitRename={() => void commitRenameSession()}

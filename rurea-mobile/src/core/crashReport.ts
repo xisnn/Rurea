@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import { crashLogNative } from './crashLog';
 import { APP_VERSION } from './version';
+import { tr } from '../i18n/uiSettings';
 
 export const CRASH_KIND_LABELS = {
   js: '脚本错误',
@@ -60,25 +61,25 @@ export function crashFacts(entry: CrashEntry): string[] {
   return facts;
 }
 
+/** 导出的文件用界面语言。 */
+const lines = (items: string[]) => items.map(tr).join('\n');
+
 export function formatCrashReport(entries: readonly CrashEntry[], now: Date = new Date()): string {
   const sections = entries.map((entry, index) =>
-    [
+    lines([
       `【${index + 1}】${CRASH_KIND_LABELS[entry.kind] ?? entry.kind}`,
       `时间：${new Date(entry.time).toLocaleString()}`,
       ...crashFacts(entry),
       ...(entry.frames.length ? ['代码位置：', ...entry.frames.map((frame) => `  ${frame}`)] : []),
       ...(entry.components.length ? [`所在组件：${entry.components.join(' < ')}`] : []),
-    ].join('\n'),
+    ]),
   );
-  return [
+  return `${lines([
     'Rurea 崩溃记录',
     `导出时间：${now.toLocaleString()}`,
     `当前版本：${APP_VERSION} · Android API ${Platform.Version}`,
     '只含错误类型和代码位置，不含错误原文、对话、联系人或密钥。',
-    '',
-    sections.join('\n\n'),
-    '',
-  ].join('\n');
+  ])}\n\n${sections.join('\n\n')}\n`;
 }
 
 /** 由用户在系统文件选择器里决定存到哪里；取消返回 false。 */

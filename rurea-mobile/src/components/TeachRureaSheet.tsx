@@ -1,7 +1,8 @@
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { RemovableRows } from './RemovableRows';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { MotionModal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable } from './MotionPressable';
 import { useTheme } from '../design/theme';
@@ -96,7 +97,7 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
             {button('放弃示范', discard)}
           </>}
           {state.phase === 'review' && <>
-            <Text style={[styles.body, { color: tv.colors.textSecondary }]}>{state.goal} · 来自你的示范</Text>
+            <Text raw style={[styles.body, { color: tv.colors.textSecondary }]}>{state.goal} · {tr('来自你的示范')}</Text>
             {state.steps.length === 0 && <Text style={{ color: tv.colors.textSecondary }}>这次没有可保留的步骤。</Text>}
             <RemovableRows gap={12}>{edits.map((value, index) => value === null ? null : (
               <View key={index} style={[styles.step, { backgroundColor: tv.colors.bgCard }]}>

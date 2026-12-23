@@ -1,5 +1,8 @@
+import { isDefaultTitle } from '../core/agentPersistence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
+import { titleForEditing } from '../i18n/chatTitle';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { PhoneSeatNotice } from '../components/PhoneSeatNotice';
@@ -65,14 +68,14 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
       onOpenSessionInfo();
       return;
     }
-    setTitleDraft(activeSession.title);
+    setTitleDraft(titleForEditing(activeSession.title));
     onTitleEditingChange(true);
   }, [activeSession, onOpenSessionInfo, onTitleEditingChange, sessionControlsLocked]);
 
   const commitTopBarRename = useCallback(async () => {
     const clean = titleDraft.trim();
     onTitleEditingChange(false);
-    if (!clean || !activeSession || clean === activeSession.title) return;
+    if (!clean || !activeSession || clean === titleForEditing(activeSession.title)) return;
     await onRenameActiveSession(clean);
   }, [activeSession, onRenameActiveSession, onTitleEditingChange, titleDraft]);
 
@@ -140,7 +143,7 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
               accessibilityHint="长按查看会话详情与缓存用量"
               style={styles.sessionTitleHit}
             >
-              <Text style={styles.sessionTitle} numberOfLines={1} ellipsizeMode="tail">
+              <Text raw={!isDefaultTitle(activeSession?.title)} style={styles.sessionTitle} numberOfLines={1} ellipsizeMode="tail">
                 {activeSession ? truncateSessionTitle(activeSession.title, 14) : ''}
               </Text>
             </Pressable>
@@ -209,14 +212,14 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
                         },
                       ]}
                     />
-                    <Text numberOfLines={1} style={styles.buddyJobText}>
-                      {job.runPhase === 'waiting_user'
+                    <Text raw numberOfLines={1} style={styles.buddyJobText}>
+                      {tr(job.runPhase === 'waiting_user'
                         ? '需要你确认'
                         : job.runPhase === 'running'
                           ? '后台执行中'
                           : job.runPhase === 'waiting_phone_seat'
                             ? '等待手机空闲'
-                            : '后台任务'}{' '}
+                            : '后台任务')}{' '}
                       · {job.title}
                     </Text>
                     <Text style={styles.buddyJobChevron}>›</Text>

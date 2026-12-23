@@ -1,6 +1,7 @@
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { agentClient, type SoulPersona } from '../core/agent';
 import {
   HIG_ACTION_ROW,

@@ -7,6 +7,7 @@ import { useTheme } from '../design/theme';
 import { useReduceMotion } from '../design/useReduceMotion';
 import { useBrandAvatar, useDisplayName } from '../core/useBrand';
 import { subscribeTouchStart } from '../core/tapPoint';
+import { tr, useUiSettings } from '../i18n/native';
 import { avatars, BuddyAvatar, resolveBuddyAvatarSource } from './BuddyAvatar';
 
 /** 闲置一阵后休息：碰一下聊天页、开始任务或回到前台就重新动起来。 */
@@ -89,11 +90,13 @@ export function RureaLiveAvatar({
   onTap,
   accessibilityLabel,
   accessibilityHint,
-  imageAccessibilityLabel,
+  imageAccessibilityLabel: imageLabel,
   avatarValue,
   reduceMotionOverride,
 }: RureaLiveAvatarProps) {
   const { colors: C } = useTheme();
+  useUiSettings();
+  const imageAccessibilityLabel = imageLabel && tr(imageLabel);
   const brandAvatar = useBrandAvatar();
   const buddySource = resolveBuddyAvatarSource(avatarValue);
   const legacyBuddyAvatar = avatarValue && avatars[avatarValue] ? avatarValue : undefined;

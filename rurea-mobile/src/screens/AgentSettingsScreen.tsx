@@ -5,15 +5,8 @@
  * - 模型配置与连接状态通过 `agentStore` 单源同步。
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  AppState,
-  BackHandler,
-  Keyboard,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, ScrollView, View } from 'react-native';
+import { Text, tr, useUiSettings } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { LocalConfigurationPanel } from '../components/LocalConfigurationPanel';
@@ -85,6 +78,7 @@ import {
   searchSettings,
 } from '../core/settingsSearch';
 import { settingsText } from '../core/settingsStrings';
+import { noteSettingsTouch } from '../core/tapPoint';
 import { checkForUpdate } from '../core/updater';
 import { useLatestRelease } from '../core/updateStore';
 import { useDisplayName } from '../core/useBrand';
@@ -122,6 +116,7 @@ export function AgentSettingsScreen({
 }) {
   const showDialog = useDialog();
   const tv = useTheme();
+  const { language } = useUiSettings();
   // useNav() returns a new object whenever another screen covers this one; its functions stay the same.
   const { push, pop, isCurrent, canGoBack } = useNav();
   const nav = useMemo(() => ({ push, pop, isCurrent }), [push, pop, isCurrent]);
@@ -498,8 +493,10 @@ export function AgentSettingsScreen({
   );
 
   const searchItems = useMemo(
-    () => resolveSearchItems(availableSearchEntries(have), settingsText),
-    [have],
+    () => resolveSearchItems(availableSearchEntries(have), key => tr(settingsText(key))),
+    // 换了语言，搜索的也是换过之后的名字。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [have, language],
   );
   const searchHits = useMemo(() => searchSettings(searchItems, searchQuery), [searchItems, searchQuery]);
 
@@ -794,6 +791,7 @@ function SettingsPageBody({
         removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={contentStyle}
         keyboardShouldPersistTaps="handled"
+        onTouchStart={noteSettingsTouch}
       >
         {children}
       </ScrollView>

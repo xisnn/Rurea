@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View, type ScrollView } from 'react-native';
+import { StyleSheet, View, type ScrollView } from 'react-native';
+import { Text } from '../i18n/native';
 import { pick, types, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
@@ -704,9 +705,9 @@ export function AgentWorkspaceSkillsTab({
             {skillImportPreview ? (
               <View style={styles.importPreview}>
                 <View style={styles.importPreviewHeader}>
-                  <Text style={styles.importPreviewTitle} numberOfLines={1}>{skillImportPreview.name}</Text>
+                  <Text raw style={styles.importPreviewTitle} numberOfLines={1}>{skillImportPreview.name}</Text>
                   {skillImportPreview.description ? (
-                    <Text style={styles.importHint} numberOfLines={2}>{skillImportPreview.description}</Text>
+                    <Text raw style={styles.importHint} numberOfLines={2}>{skillImportPreview.description}</Text>
                   ) : null}
                 </View>
                 {skillImportPreview.files.length ? (
@@ -727,7 +728,7 @@ export function AgentWorkspaceSkillsTab({
                 ) : null}
                 <SheetContentScrollView style={styles.previewBody}>
                   <View style={styles.markdownBox}>
-                    <Text selectable style={styles.skillMarkdownText}>{skillImportPreview.markdown}</Text>
+                    <Text raw selectable style={styles.skillMarkdownText}>{skillImportPreview.markdown}</Text>
                   </View>
                 </SheetContentScrollView>
               </View>
@@ -788,7 +789,7 @@ export function AgentWorkspaceSkillsTab({
                                 accessibilityState={{ selected }}
                                 style={[styles.scopeRow, selected ? styles.scopeRowSelected : null]}
                               >
-                                <Text style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
+                                <Text raw style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
                                 {selected ? <Text style={styles.scopeCheck} accessible={false}>✓</Text> : null}
                               </Pressable>
                             </React.Fragment>
@@ -908,7 +909,7 @@ export function AgentWorkspaceSkillsTab({
                         accessibilityState={{ selected }}
                         style={[styles.scopeRow, selected ? styles.scopeRowSelected : null]}
                       >
-                        <Text style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
+                        <Text raw style={styles.scopeRowLabel} numberOfLines={1}>{buddy.title}</Text>
                         {selected ? <Text style={styles.scopeCheck} accessible={false}>✓</Text> : null}
                       </Pressable>
                     </React.Fragment>
@@ -1002,7 +1003,7 @@ export function AgentWorkspaceSkillsTab({
             <SheetContentScrollView style={styles.previewBody} keyboardShouldPersistTaps="handled">
               <View style={styles.markdownBox}>
                 {skillPreview?.markdown ? (
-                  <Text selectable style={styles.skillMarkdownText}>{skillPreview.markdown}</Text>
+                  <Text raw selectable style={styles.skillMarkdownText}>{skillPreview.markdown}</Text>
                 ) : (
                   <Text style={styles.importHint}>暂无技能正文</Text>
                 )}

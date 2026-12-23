@@ -8,6 +8,7 @@
  *
  * 严格约束：只能引入类型和同样零原生依赖的纯 TS 模块，绝不触发 `react-native` 运行时加载。
  */
+import { OFF_LABEL } from '../i18n/labels';
 import type { LineIconName } from '../design/lineIcons';
 import { describeToolFailure } from './agentRecovery';
 import type {
@@ -714,7 +715,7 @@ export const WEB_SEARCH_MODE_OPTIONS: readonly WebSearchModeOption[] = [
   },
   {
     value: 'off',
-    label: '关闭',
+    label: OFF_LABEL,
     hint: '完全卸载联网工具，仅使用大模型先验知识、工作区与本机能力',
   },
 ];

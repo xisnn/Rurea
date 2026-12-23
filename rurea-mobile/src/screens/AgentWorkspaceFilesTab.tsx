@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { BuddyFileLibrary } from '../components/BuddyFileLibrary';
@@ -261,7 +262,7 @@ export function AgentWorkspaceFilesTab({
                   <LineIcon name={item.isDirectory ? 'folder' : 'file'} size={19} color={tv.colors.textSecondary} />
                 </View>
                 <View style={styles.itemMain}>
-                  <Text style={styles.itemTitle} numberOfLines={1}>
+                  <Text raw style={styles.itemTitle} numberOfLines={1}>
                     {item.name}
                   </Text>
                   <Text style={styles.itemMeta}>

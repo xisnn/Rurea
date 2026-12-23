@@ -1,6 +1,7 @@
 import { CollapsibleDrawer } from './CollapsibleDrawer';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {Platform, StyleSheet, Switch, Text, View} from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import {agentClient, type AgentSessionsState, type AgentSessionSummary} from '../core/agent';
 import {nativeBridge} from '../core/brand';
 import {switchColors} from '../design/switchColors';

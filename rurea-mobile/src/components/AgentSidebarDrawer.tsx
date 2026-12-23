@@ -6,6 +6,7 @@
  * - 单区「对话」列表：合并进行中与最近聊天，释放整行标题宽度，长按或轻点右侧「⋯」呼出主题化操作菜单（重命名 / 删除）；
  * - 抽屉底栏：左侧圆底齿轮「设置」入口，右侧光学状态胶囊。
  */
+import { isDefaultTitle } from '../core/agentPersistence';
 import {ChatSearch} from './ChatSearch';
 import {BuddyAvatar} from './BuddyAvatar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,9 +19,9 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '../i18n/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MotionModal, SheetPanel, SheetScrim } from './MotionModal';
@@ -1055,7 +1056,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             >
               <View style={styles.sessionTitleRow}>
                 <View style={[styles.sessionDot, { backgroundColor: statusColor }]} />
-                <Text
+                <Text raw={!isDefaultTitle(session.title)}
                   style={[
                     styles.sessionTitle,
                     isActive ? styles.sessionTitleActive : null,
@@ -1104,7 +1105,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             statusDotColor={footerStatus.color}
           />
           <View style={styles.drawerBrandCol}>
-            <Text style={styles.drawerBrandName} numberOfLines={1}>
+            <Text raw style={styles.drawerBrandName} numberOfLines={1}>
               {displayName}
             </Text>
           </View>
@@ -1135,7 +1136,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
               style={styles.shortcutCard}
             >
               <ShortcutGlyph kind={tool.key} size={22} color={tv.colors.text} />
-              <Text style={styles.shortcutLabel} numberOfLines={1}>
+              <Text fit style={styles.shortcutLabel} numberOfLines={1}>
                 {tool.title}
               </Text>
             </Pressable>
@@ -1234,7 +1235,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                         >
                           <BuddyAvatar value={item.avatar} size={34} />
                           <View style={styles.buddyRowText}>
-                            <Text
+                            <Text raw
                               style={[styles.stackedRowTitle, isBuddyActive ? styles.sessionTitleActive : null]}
                               numberOfLines={1}
                             >
@@ -1373,7 +1374,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
           {menuSession ? (
             <SheetPanel style={[styles.menuSheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
               <View style={styles.menuHandle} />
-              <Text style={styles.menuTitle} numberOfLines={1}>
+              <Text raw={!isDefaultTitle(menuSession.title)} style={styles.menuTitle} numberOfLines={1}>
                 {menuSession.title}
               </Text>
               <Text style={styles.menuMeta} numberOfLines={1}>

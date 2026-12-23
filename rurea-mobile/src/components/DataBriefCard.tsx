@@ -1,5 +1,6 @@
 import React, {useMemo, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {agentClient, type AgentSnapshot, type BriefSource, type DataBrief} from '../core/agent';
 import type {PickedFile} from '../core/picker';
 import {useTheme} from '../design/theme';

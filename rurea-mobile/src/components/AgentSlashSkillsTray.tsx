@@ -4,7 +4,8 @@
  * - 严格对齐 Apple HIG Inset Grouped 卡片、OpticalCapsule 光学胶囊与 R27.8.4 暗夜表面层级。
  */
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { OpticalCapsule } from './OpticalCapsule';
@@ -46,7 +47,7 @@ export function AgentSlashSkillsTray({
   if (!visible) return null;
 
   return (
-    <View style={styles.wrap} accessibilityLabel="快捷技能面板">
+    <View style={styles.wrap} accessibilityLabel={tr('快捷技能面板')}>
       <View style={styles.card}>
         <View style={styles.header}>
           <Text style={styles.headerTitle} numberOfLines={1}>

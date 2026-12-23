@@ -2,16 +2,14 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Image,
   Platform,
-  Pressable,
   requireNativeComponent,
   ScrollView,
   StyleSheet,
-  Text,
   View,
-  type TextInput,
   type TextStyle,
   type ViewProps,
 } from 'react-native';
+import { Pressable, Text, type TextInput, tr } from '../i18n/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Header} from '../components/Header';
 import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from '../components/MotionModal';
@@ -127,11 +125,11 @@ export function MiniAppCard({app, children}: React.PropsWithChildren<{app: MiniA
           <MiniAppIconContent app={app} textStyle={styles.iconText} />
         </View>
         <View style={styles.cardCopy}>
-          <Text accessibilityRole="header" style={[styles.name, {color: colors.text}]} numberOfLines={1}>
+          <Text raw accessibilityRole="header" style={[styles.name, {color: colors.text}]} numberOfLines={1}>
             {app.name}
           </Text>
           {app.description ? (
-            <Text style={[styles.desc, {color: colors.textSecondary}]} numberOfLines={2}>
+            <Text raw style={[styles.desc, {color: colors.textSecondary}]} numberOfLines={2}>
               {app.description}
             </Text>
           ) : null}
@@ -317,7 +315,7 @@ function MiniAppPermissionsEditor({
                       <Text style={[styles.permDomainHost, {color: colors.text}]} numberOfLines={1}>
                         {domain.host}
                       </Text>
-                      <Text style={[styles.permDomainReason, {color: colors.textSecondary}]}>
+                      <Text raw style={[styles.permDomainReason, {color: colors.textSecondary}]}>
                         {domain.reason}
                       </Text>
                     </View>
@@ -388,13 +386,13 @@ const ShelfCard = React.memo(function ShelfCard({
           <View style={styles.moreSpacer} />
         </View>
         <View style={styles.shelfBody}>
-          <Text style={[styles.shelfTitle, {color: colors.text}]} numberOfLines={1}>
+          <Text raw style={[styles.shelfTitle, {color: colors.text}]} numberOfLines={1}>
             {app.name}
           </Text>
           <View style={styles.shelfCapRow}>
             <CapabilityPill app={app} />
           </View>
-          <Text style={[styles.shelfDesc, {color: colors.textSecondary}]} numberOfLines={2}>
+          <Text raw={!!app.description} style={[styles.shelfDesc, {color: colors.textSecondary}]} numberOfLines={2}>
             {app.description || '本地小工具'}
           </Text>
         </View>
@@ -612,7 +610,7 @@ export function MiniAppRunner({
         }
       }
       setPendingMiniAppIntent({
-        draft: buildMiniAppEditDraft({id, name: title}),
+        draft: tr(buildMiniAppEditDraft({id, name: title})),
         mode: 'edit',
         miniAppId: id,
         miniAppName: title,
@@ -997,7 +995,7 @@ export function MiniAppsScreen({
 
   const sendCreatePrompt = useCallback(
     (promptIdea: string) => {
-      const draft = buildMiniAppCreateDraft(promptIdea);
+      const draft = tr(buildMiniAppCreateDraft(tr(promptIdea)));
       if (!draft) {
         inputRef.current?.focus();
         setNoticeShortcutAction(false);
@@ -1015,7 +1013,7 @@ export function MiniAppsScreen({
     (app: MiniAppSummary) => {
       closeSheet();
       setPendingMiniAppIntent({
-        draft: buildMiniAppEditDraft(app),
+        draft: tr(buildMiniAppEditDraft(app)),
         mode: 'edit',
         miniAppId: app.id,
         miniAppName: app.name,
@@ -1279,7 +1277,7 @@ export function MiniAppsScreen({
                       ]}
                     >
                       <Text style={styles.inspirationIcon}>{item.icon}</Text>
-                      <Text style={[styles.inspirationLabel, {color: colors.text}]} numberOfLines={1}>
+                      <Text style={[styles.inspirationLabel, {color: colors.text}]} numberOfLines={2}>
                         {item.label}
                       </Text>
                     </MotionPressable>
@@ -1360,7 +1358,7 @@ export function MiniAppsScreen({
                   <MiniAppIconContent app={menuApp} textStyle={styles.iconText} />
                 </View>
                 <View style={styles.sheetHeaderCopy}>
-                  <Text style={[styles.sheetTitle, {color: colors.text}]} numberOfLines={1}>
+                  <Text raw style={[styles.sheetTitle, {color: colors.text}]} numberOfLines={1}>
                     {menuApp.name}
                   </Text>
                   <Text style={[styles.sheetSub, {color: colors.textSecondary}]} numberOfLines={1}>
@@ -1547,7 +1545,7 @@ export function MiniAppsScreen({
                             key={k}
                             style={[styles.dataItem, {backgroundColor: colors.bgRaised, borderColor: colors.border}]}
                           >
-                            <Text style={[styles.dataKey, {color: colors.brand}]}>{k}</Text>
+                            <Text raw style={[styles.dataKey, {color: colors.brand}]}>{k}</Text>
                             <Text selectable style={[styles.dataRow, {color: colors.textSecondary}]}>
                               {JSON.stringify(v)}
                             </Text>
@@ -1564,7 +1562,7 @@ export function MiniAppsScreen({
                               <Text style={[styles.dataTime, {color: colors.textTertiary}]}>
                                 {new Date(r.at).toLocaleString()}
                               </Text>
-                              <Text selectable style={[styles.dataRow, {color: colors.text}]}>
+                              <Text raw selectable style={[styles.dataRow, {color: colors.text}]}>
                                 {JSON.stringify(r.value)}
                               </Text>
                             </View>
@@ -1617,6 +1615,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
   studioTitle: {fontSize: 16, fontWeight: '700'},

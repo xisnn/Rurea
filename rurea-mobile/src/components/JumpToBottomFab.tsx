@@ -21,7 +21,8 @@
  * 出现/消失用透明度 + 轻微位移，不改变列表布局（绝对定位）。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 
 import { useTheme } from '../design/theme';

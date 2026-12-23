@@ -28,7 +28,7 @@ object FloatingQuickCardEngine {
         val shape = if (kind == FloatingQuickCardKind.SUMMARY) "{\"title\":\"精炼标题\",\"points\":[\"要点1\",\"要点2\",\"要点3\"]}，points 为3至5条。"
             else "{\"title\":\"待办清单\",\"todos\":[{\"title\":\"要做的事\",\"dueText\":\"可选时间描述\",\"remindAfterSeconds\":3600}]}，无法确定时间时省略可选字段。"
         val prompt = "你是悬浮屏内容的轻量整理助手。只根据本次给出的1至3张屏幕及摘要整理，不调用工具，不推测屏幕外事实。" +
-            "严格输出单个JSON对象，不要Markdown：$shape 内容使用简体中文，精炼、可直接阅读，剔除密码、验证码、支付与身份信息。"
+            "严格输出单个JSON对象，不要Markdown：$shape 内容使用${UiText.writingLanguage}，精炼、可直接阅读，剔除密码、验证码、支付与身份信息。"
         return ModelRequest(listOf(AgentMessage.System(prompt), AgentMessage.User(summaries.joinToString("\n\n"))), emptyList(), sessionId = null)
     }
     fun parse(kind: FloatingQuickCardKind, raw: String): FloatingQuickCard? {

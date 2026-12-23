@@ -3,7 +3,8 @@
  * 遵循苹果 HIG 规范：单行顶栏、Inset Grouped 分组卡、左缩进分割线、主钮右对齐、主题化 Switch、0 闪烁。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -514,13 +515,13 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
             <View key={person.id} style={styles.personCard}>
               <View style={styles.personHeader}>
                 <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
+                  <Text raw style={styles.avatarText}>
                     {person.displayName.slice(0, 1)}
                   </Text>
                 </View>
                 <View style={styles.personTitleCol}>
                   <View style={styles.personNameRow}>
-                    <Text style={styles.personName} numberOfLines={1}>
+                    <Text raw style={styles.personName} numberOfLines={1}>
                       {person.displayName}
                     </Text>
                     {person.relationship ? (
@@ -558,7 +559,7 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
               {person.toneNote ? (
                 <View style={styles.toneRow}>
                   <Text style={styles.toneLabel}>口吻</Text>
-                  <Text style={styles.toneBody}>{person.toneNote}</Text>
+                  <Text raw style={styles.toneBody}>{person.toneNote}</Text>
                 </View>
               ) : null}
 
@@ -586,7 +587,7 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
                       {idx > 0 ? <View style={styles.factDivider} /> : null}
                       <View style={styles.factRow}>
                         <Text style={styles.factBullet} accessible={false}>•</Text>
-                        <Text style={styles.factText}>{fact}</Text>
+                        <Text raw style={styles.factText}>{fact}</Text>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`删除前情：${fact}`}
@@ -632,6 +633,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     switchRow: {
       minHeight: HIG_ROW_MIN_HEIGHT,
       paddingHorizontal: HIG_ROW_PADDING_H,
+      paddingVertical: 10,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',

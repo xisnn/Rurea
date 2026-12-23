@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '../i18n/native';
 import { HIG_ROW_MIN_HEIGHT, HIG_ROW_PADDING_H, HIG_ROW_TITLE_SIZE } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { MotionPressable } from './MotionPressable';

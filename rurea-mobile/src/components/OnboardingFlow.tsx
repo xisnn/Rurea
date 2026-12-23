@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { steps, type OnboardingStep } from '../core/onboarding';
 import { useTheme } from '../design/theme';
@@ -25,13 +26,13 @@ export function OnboardingFlow({ step, phoneReady, onNext, onDefer, onChatOnly, 
     <Text style={[styles.kicker, { color: c.brand }]}>RUREA  /  初次见面</Text>
     <Text accessibilityRole="header" style={[styles.title, { color: c.text }]}>{titles[step]}</Text>
     {step === 'welcome' ? <ScrollView contentContainerStyle={styles.content}>
-      <Image accessibilityLabel="Rurea 头像" source={require('../rurea/assets/rurea-avatar.jpg')} style={styles.avatar} />
+      <Image accessibilityLabel={tr('Rurea 头像')} source={require('../rurea/assets/rurea-avatar.jpg')} style={styles.avatar} />
       {uses.map(([icon, title]) => <View key={title} style={[styles.row, { borderBottomColor: c.border }]}><LineIcon name={icon} size={24} color={c.brand} /><Text style={[styles.use, { color: c.text }]}>{title}</Text></View>)}
       <Text style={[styles.notice, { color: c.textSecondary }]}>{dataNotice}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="同意数据发送说明并开始设置" style={[styles.button, { backgroundColor: c.brand }]} onPress={onNext}><Text style={{ color: c.onBrand, fontWeight: '600' }}>同意并开始设置</Text></Pressable>
     </ScrollView> : step === 'model' ? <AgentSettingsScreen page="model" onModelVerified={onNext} /> : <BackgroundDisplayScreen guideOnly phoneReady={phoneReady} onFinish={onNext} onChatOnly={onChatOnly} onRecheck={onRecheck} />}
     <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <View style={styles.dots} accessible accessibilityLabel={['第一步，共三步','第二步，共三步','第三步，共三步'][steps.indexOf(step)]}>{steps.map(s => <View key={s} style={{ height: 6, width: s === step ? 20 : 6, borderRadius: 3, backgroundColor: s === step ? c.brand : c.borderStrong }} />)}</View>
+      <View style={styles.dots} accessible accessibilityLabel={tr(['第一步，共三步','第二步，共三步','第三步，共三步'][steps.indexOf(step)])}>{steps.map(s => <View key={s} style={{ height: 6, width: s === step ? 20 : 6, borderRadius: 3, backgroundColor: s === step ? c.brand : c.borderStrong }} />)}</View>
       <Pressable accessibilityRole="button" accessibilityLabel="稍后设置" onPress={onDefer} style={styles.skip}><Text style={{ color: c.textSecondary }}>稍后设置</Text></Pressable>
     </View>
   </View>;

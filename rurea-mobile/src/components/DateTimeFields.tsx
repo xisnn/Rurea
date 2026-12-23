@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View, type ScrollView } from 'react-native';
+import { StyleSheet, View, type ScrollView } from 'react-native';
+import { Text } from '../i18n/native';
 
 import {
   describeDate, monthCells, nudgeMinute, pad2, parseDateText, parseTimeText, toDateText,

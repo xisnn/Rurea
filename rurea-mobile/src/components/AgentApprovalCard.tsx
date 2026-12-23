@@ -5,7 +5,8 @@
  * - 原始 JSON 参数与校验摘要默认收起在详情区，支持按需展开审阅。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { DiffPreviewRow } from './ToolCard';
@@ -106,7 +107,7 @@ export function AgentApprovalCard({
 
         {approval.fileDiff ? <View style={styles.diffBox}>
           <View style={styles.diffHeader}>
-            <Text style={styles.diffPath} numberOfLines={1}>{approval.fileDiff.path}</Text>
+            <Text raw style={styles.diffPath} numberOfLines={1}>{approval.fileDiff.path}</Text>
             {approval.fileDiff.added != null ? (
               <View style={styles.diffStats}>
                 <View style={[styles.diffStatPill, { backgroundColor: tv.colors.successWash }]}>
@@ -127,7 +128,7 @@ export function AgentApprovalCard({
             {summary.previewArgs.map((item, idx) => (
               <View key={`${item.label}-${idx}`} style={[styles.previewRow, idx > 0 ? styles.previewRowSep : null]}>
                 <Text style={styles.previewLabel}>{item.label}</Text>
-                <Text style={styles.previewValue} numberOfLines={2} selectable>
+                <Text raw={item.value !== '未指定'} style={styles.previewValue} numberOfLines={2} selectable>
                   {item.value}
                 </Text>
               </View>
@@ -164,8 +165,8 @@ export function AgentApprovalCard({
             ) : (
               argEntries.map(([key, value]) => (
                 <View key={key} style={styles.argRow}>
-                  <Text style={styles.argKey}>{key}</Text>
-                  <Text style={styles.argValue} selectable>
+                  <Text raw style={styles.argKey}>{key}</Text>
+                  <Text raw style={styles.argValue} selectable>
                     {typeof value === 'string' ? value : JSON.stringify(value)}
                   </Text>
                 </View>

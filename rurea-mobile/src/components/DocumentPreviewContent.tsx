@@ -1,5 +1,6 @@
 import React, {useMemo} from 'react';
-import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {useTheme} from '../design/theme';
 import type {DocxBlock} from '../core/docx';
 import {WORKSPACE_PREVIEW_ROWS, WORKSPACE_PREVIEW_COLUMNS, type PreviewSheet} from '../core/documentPreview';
@@ -24,7 +25,7 @@ export function DocxBlocksView({ blocks }: { blocks: DocxBlock[] }) {
           const size =
             b.level === 1 ? tv.type.xl : b.level === 2 ? tv.type.lg : tv.type.base;
           return (
-            <Text key={i} style={[styles.heading, { fontSize: size }]}>
+            <Text raw key={i} style={[styles.heading, { fontSize: size }]}>
               {b.text}
             </Text>
           );
@@ -35,7 +36,7 @@ export function DocxBlocksView({ blocks }: { blocks: DocxBlock[] }) {
               {b.items.map((it, j) => (
                 <View key={j} style={styles.listRow}>
                   <Text style={styles.bullet}>•</Text>
-                  <Text style={styles.para}>{it}</Text>
+                  <Text raw style={styles.para}>{it}</Text>
                 </View>
               ))}
             </View>
@@ -47,7 +48,7 @@ export function DocxBlocksView({ blocks }: { blocks: DocxBlock[] }) {
               {b.rows.map((r, ri) => (
                 <View key={ri} style={[styles.tr, ri === 0 ? styles.thead : null]}>
                   {r.map((c, ci) => (
-                    <Text
+                    <Text raw
                       key={ci}
                       style={[styles.td, ri === 0 ? styles.th : null]}
                       numberOfLines={4}
@@ -61,7 +62,7 @@ export function DocxBlocksView({ blocks }: { blocks: DocxBlock[] }) {
           );
         }
         return (
-          <Text key={i} style={styles.para}>
+          <Text raw key={i} style={styles.para}>
             {b.text}
           </Text>
         );
@@ -108,7 +109,7 @@ export function SheetView({
               accessibilityState={{ selected: i === index }}
               style={[styles.sheetTab, i === index ? styles.sheetTabOn : null]}
             >
-              <Text
+              <Text raw
                 style={[
                   styles.sheetTabText,
                   i === index ? styles.sheetTabTextOn : null,

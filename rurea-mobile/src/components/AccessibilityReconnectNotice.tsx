@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { agentClient, type PhoneCapabilities } from '../core/agent';
 import { refreshPhoneCapabilities } from '../core/agentStore';

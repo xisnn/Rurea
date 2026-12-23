@@ -1250,7 +1250,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         )
         val badgeRadius = (pillOptics.leadingInnerRadiusDp ?: (geometry.badgeSizeDp / 2f)).toInt().coerceAtLeast(1)
         val count = tray.items.size
-        pill.contentDescription = if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项"
+        pill.contentDescription = uiText(if (count == 0) "Rurea 悬浮胶囊" else "Rurea 悬浮胶囊 · 已收集 $count 项")
         val showExternalBadge = count > 0 && !(appearance.style == CapsuleStyle.DOT_MATRIX && morphMode == CapsuleMorphMode.TRAY)
         pillBadgeView?.apply {
             val badgePx = ui.dp(geometry.badgeSizeDp)
@@ -1423,7 +1423,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         }
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(ui.button("收起") { setExpanded(!expanded) }.apply {
-            contentDescription = "Rurea  ·  收起"
+            contentDescription = "Rurea  ·  " + uiText("收起")
             setTextColor(ui.accent)
         })
         content.addView(header)
@@ -1457,13 +1457,13 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         if (preview.isAttachedToWindow) preview.setImageBitmap(thumbnail)
                     }
                 }
-                row.addView(ui.label(item.label+" · "+title, 12f).apply {
+                row.addView(ui.label(uiText(item.label)+" · "+title, 12f, raw = true).apply {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(ui.button("×") { if (!dispatching) { tray.remove(item); update() } }.apply {
                     setTextColor(ui.danger)
-                    contentDescription = "移除 "+item.label+" · "+title
+                    contentDescription = uiText("移除") + " " + item.label + " · " + title
                 })
                 content.addView(row)
             }
@@ -1476,7 +1476,7 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         "总结要点" -> openQuickCard(com.dshpocket.agent.core.FloatingQuickCardKind.SUMMARY)
                         "提炼待办" -> openQuickCard(com.dshpocket.agent.core.FloatingQuickCardKind.TODO)
                     }
-                }.apply { setTextColor(ui.accent); textSize = 13f }, LinearLayout.LayoutParams(0, -2, 1f))
+                }.apply { setTextColor(ui.accent); textSize = 13f * UiPreferences.textScale }, LinearLayout.LayoutParams(0, -2, 1f))
                 content.addView(row)
             }
         }

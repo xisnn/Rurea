@@ -2,7 +2,8 @@ import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Switch, Text, tr } from '../i18n/native';
 import { HIG_GROUP_RADIUS, HIG_INSET_MARGIN } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { settingsText } from '../core/settingsStrings';
@@ -180,7 +181,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
     </CollapsibleDrawer>
     {filtered.map((app, index) => <View key={app.packageName} style={[styles.row, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tv.colors.border }]}>
       <View style={styles.info}>
-        <Text style={{ color: tv.colors.text, fontSize: 14.5, fontWeight: '600' }}>{app.name}{app.recommended ? ' · 建议禁用' : ''}</Text>
+        <Text raw style={{ color: tv.colors.text, fontSize: 14.5, fontWeight: '600' }}>{app.name}{app.recommended ? ` · ${tr('建议禁用')}` : ''}</Text>
         {advancedOpen ? (
           <Text style={[styles.package, { color: tv.colors.textSecondary }]} numberOfLines={1}>{app.packageName}</Text>
         ) : null}

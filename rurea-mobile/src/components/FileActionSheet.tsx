@@ -14,7 +14,8 @@
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionModal as Modal, SheetPanel, SheetContentScrollView, SheetScrim } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -74,7 +75,7 @@ export function FileActionSheet({
           onStartShouldSetResponder={() => true}
         >
           <View style={styles.grabber} />
-          <Text style={styles.title} numberOfLines={2}>
+          <Text raw style={styles.title} numberOfLines={2}>
             {title}
           </Text>
 

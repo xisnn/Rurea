@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { DialogQueue, type DialogRequest, type DialogState, type ShowDialog } from '../core/dialogQueue';
 import { useTheme } from '../design/theme';
 import { layout, radius, space } from '../design/tokens';

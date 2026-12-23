@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { useDialog } from '../components/RureaDialog';
@@ -292,7 +293,7 @@ export function AgentSandboxScreen({ active = true }: { active?: boolean }) {
         <View style={styles.card}>
           {logs.length === 0 ? <Text style={styles.hint}>暂无执行记录</Text> : logs.slice(0, 3).map((item, index, arr) => (
             <View key={item.id ?? `${item.command}-${index}`} style={[styles.recentRow, index === arr.length - 1 && styles.recentRowLast]}>
-              <Text style={styles.logCommand} numberOfLines={1}>{item.command}</Text>
+              <Text raw style={styles.logCommand} numberOfLines={1}>{item.command}</Text>
               <Text style={styles.value}>{item.errorCode ?? (item.exitCode === 0 ? '完成' : '未完成')}</Text>
             </View>
           ))}
@@ -462,7 +463,7 @@ export function AgentSandboxScreen({ active = true }: { active?: boolean }) {
                   : `退出码 ${item.exitCode}`;
               return (
                 <View key={item.id ?? `${item.command}-${index}`} style={styles.log}>
-                  <Text style={styles.logCommand} numberOfLines={2}>
+                  <Text raw style={styles.logCommand} numberOfLines={2}>
                     $ {item.command}
                   </Text>
                   <View style={styles.logMetaRow}>

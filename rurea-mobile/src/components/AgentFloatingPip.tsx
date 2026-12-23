@@ -11,15 +11,8 @@
  * - 全面适配 Rurea / Hotaru 双品牌 × 浅/暖/暗主题 × Reduce Motion。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  Easing,
-  PanResponder,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { AgentTouchFeedbackOverlay } from './AgentTouchFeedbackOverlay';
@@ -848,20 +841,18 @@ export function AgentFloatingPip({
               {...panResponder.panHandlers}
               style={styles.viewportFill}
               accessibilityRole="button"
-              accessibilityLabel={
-                attention
+              accessibilityLabel={tr(attention
                   ? '后台屏等你处理，轻点查看待处理卡片'
                   : isExpanded
                     ? '副屏放大画面，双指捏合缩放或拖动吸附'
-                    : '副屏小窗，轻点展开或拖动吸附到四角'
-              }
+                    : '副屏小窗，轻点展开或拖动吸附到四角')}
             >
               {frame ? (
                 <StableFrameImage
                   frame={frame}
                   style={[styles.viewportImage, { borderRadius: innerRadius }]}
                   resizeMode="contain"
-                  accessibilityLabel="后台副屏实时预览"
+                  accessibilityLabel={tr('后台副屏实时预览')}
                   onLoad={(event) => {
                     const src = event?.nativeEvent?.source;
                     if (src && src.width > 0 && src.height > 0) {

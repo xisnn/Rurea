@@ -216,7 +216,7 @@ internal fun AgentRuntime.executeRun(
             lock.unlock()
         }
         if (recordThread) {
-            val shownGoal = if (unattended) "定时任务 · ${scheduledStarted?.title}\n$cleanGoal" else cleanGoal
+            val shownGoal = if (unattended) uiText("定时任务") + " · ${scheduledStarted?.title}\n$cleanGoal" else cleanGoal
             thread.appendToSession(targetSessionId, "user", shownGoal, attachments, runId = id, steerStatus = if (forwarded) "forwarded" else null, clockLabel = clockLabel, excludeFromMemory = privateInput, modelContext = modelContext.takeUnless { privateInput })
             emitThreadChanged()
         }
@@ -471,7 +471,7 @@ internal fun AgentRuntime.executeRun(
                     }
                     val steerClock = if (claimed.second.isEmpty()) null else localTimeLabel()
                     if (recordThread) claimed.first?.let {
-                        thread.appendToSession(targetSessionId, "assistant", redactRunText(it) + "\n（被插话打断）", excludeFromMemory = ledger.isPrivateRun())
+                        thread.appendToSession(targetSessionId, "assistant", redactRunText(it) + "\n" + uiText("（被插话打断）"), excludeFromMemory = ledger.isPrivateRun())
                     }
                     val steered = claimed.second.map { task ->
                         val (appendix, images) = attachmentStore.buildModelPayload(task.attachments)
@@ -578,7 +578,7 @@ internal fun AgentRuntime.executeRun(
             } else {
                 runResult.phase.name.lowercase()
             }
-            finalText = if (stopped && stopReason == "stopped-by-user") stopSummary.build(currentStep) else runResult.finalText
+            finalText = if (stopped && stopReason == "stopped-by-user") uiText(stopSummary.build(currentStep)) else runResult.finalText
             if (batchSummary != null && finalText != null) finalText = listOf(finalText, batchSummary).joinToString("\n\n")
             lastError = if (abortedInFlight) recordedStopReason else runResult.error
             lastRetryNotice = null
@@ -612,7 +612,7 @@ internal fun AgentRuntime.executeRun(
                 }
             }
             if (recordThread && targetSessionId != null) {
-                val answer = if (stoppedByUser) stopSummary.build(currentStep) else result?.finalText
+                val answer = if (stoppedByUser) uiText(stopSummary.build(currentStep)) else result?.finalText
                     ?: if (interruptedByStop) {
                         val stopTag = when (recordedStopReason) {
                             "run-deadline-exceeded" -> "已超时自动停止（30 分钟上限）"
@@ -621,16 +621,16 @@ internal fun AgentRuntime.executeRun(
                             else -> "已中断"
                         }
                         val partial = interruptedPartial
-                        if (!partial.isNullOrBlank()) "$partial\n\n（$stopTag）" else "任务$stopTag"
+                        if (!partial.isNullOrBlank()) "$partial\n\n" + uiText("（$stopTag）") else uiText("任务$stopTag")
                     } else {
                         val cpLines = runCatching { runs.snapshot(id)?.checkpoint?.summaryLines }.getOrNull().orEmpty()
                         val trail = if (cpLines.isNotEmpty()) {
-                            "\n\n已完成步骤记录：\n" + cpLines.takeLast(8).joinToString("\n") { "- $it" }
+                            "\n\n" + uiText("已完成步骤记录：") + "\n" + cpLines.takeLast(8).joinToString("\n") { "- $it" }
                         } else {
                             ""
                         }
-                        result?.let { "任务未完成：${it.error ?: it.phase.name.lowercase()}$trail" }
-                            ?: "任务失败：${lastError ?: "未知错误"}$trail"
+                        result?.let { uiText("任务未完成：${it.error ?: it.phase.name.lowercase()}") + trail }
+                            ?: uiText("任务失败：${lastError ?: "未知错误"}") + trail
                     }
                 val documents = lock.withLock {
                     if (result?.phase == RunPhase.COMPLETED && !interruptedByStop && !stopped) liveDeliverables
@@ -638,16 +638,16 @@ internal fun AgentRuntime.executeRun(
                 }
                 val progress = if (ledger.stopReason() != null) ledger.summary().replace(Regex(" ?\\([A-Z]+(?:_[A-Z]+)+\\)"), "")
                     else ledger.itemSummary() ?: batchSummary
-                val safeAnswer = redactRunText(listOfNotNull(answer, progress).joinToString("\n\n"))
+                val safeAnswer = redactRunText(listOfNotNull(answer, progress?.let(::uiText)).joinToString("\n\n"))
                 val unsent = lock.withLock { com.dshpocket.agent.core.UnsentMessages.note(droppedMessages) }
-                thread.appendToSession(targetSessionId, "assistant", listOfNotNull(safeAnswer, unsent).joinToString("\n\n"), deliverables = documents, runId = id, miniApps = miniAppCards.values.toList(), excludeFromMemory = ledger.isPrivateRun())
+                thread.appendToSession(targetSessionId, "assistant", listOfNotNull(safeAnswer, unsent?.let(::uiFirstLine)).joinToString("\n\n"), deliverables = documents, runId = id, miniApps = miniAppCards.values.toList(), excludeFromMemory = ledger.isPrivateRun())
                 emitThreadChanged()
                 if (unsent != null) lock.withLock {
                     droppedMessages.clear()
                     saveUnsentMessages(steerInbox.pending() + steerInbox.queued())
                 }
                 thread.parentOf(targetSessionId)?.let { parent ->
-                    thread.appendToSession(parent, "assistant", "后台任务 · " + safeAnswer.take(520), deliverables = documents, runId = id, childId = targetSessionId)
+                    thread.appendToSession(parent, "assistant", uiText("后台任务") + " · " + safeAnswer.take(520), deliverables = documents, runId = id, childId = targetSessionId)
                     process.lanes[parent]?.emitThreadChanged()
                 }
                 writtenScheduleSummary = runs.snapshot(id)?.resultText ?: FileRunStore.PRIVATE_TURN
@@ -663,7 +663,7 @@ internal fun AgentRuntime.executeRun(
                 else -> ScheduledOutcome.FAILED
             }
             runCatching {
-                schedules.finish(plan, outcome, quiet?.second ?: writtenScheduleSummary ?: "定时任务结果保存失败",
+                schedules.finish(plan, outcome, quiet?.second ?: writtenScheduleSummary ?: uiText("定时任务结果保存失败"),
                     notify = quiet == null && writtenScheduleSummary != null && outcome != ScheduledOutcome.INTERRUPTED)
             }.onFailure { Log.e("DshAgentRuntime", "Scheduled result could not be saved", it) }
         }

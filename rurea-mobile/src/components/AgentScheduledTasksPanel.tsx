@@ -3,7 +3,8 @@ import { useDialog } from './RureaDialog';
 import { RemovableRows } from './RemovableRows';
 import { switchColors } from '../design/switchColors';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Switch, Text, View, type ScrollView } from 'react-native';
+import { StyleSheet, View, type ScrollView } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { HIG_ACTION_ROW } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { agentClient, type AgentScheduledCondition, type AgentScheduledTask, type AgentTaskSchedule } from '../core/agent';
@@ -127,14 +128,14 @@ export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
       return <View key={task.id} style={styles.card} testID={'scheduled-task-' + task.id}>
         <View style={styles.row}>
           <View style={styles.flex}>
-            <Text style={styles.title}>{task.title}</Text>
+            <Text raw style={styles.title}>{task.title}</Text>
             <Text style={styles.secondary}>{kinds[task.kind]} · {scheduleLabel(task.schedule)}</Text>
           </View>
           <Switch accessibilityLabel={'启用 ' + task.title} value={task.enabled} {...switchColors(theme.colors, task.enabled)}
             disabled={busy || (!task.enabled && expiredOnce)}
             onValueChange={value => void modify(value ? 'resume' : 'pause', task)} />
         </View>
-        {!!task.goal && <Text style={styles.secondary} numberOfLines={3}>{task.goal}</Text>}
+        {!!task.goal && <Text raw style={styles.secondary} numberOfLines={3}>{task.goal}</Text>}
         <Text style={styles.secondary}>{task.nextRunAt ? '下次运行 ' + dateInput(task.nextRunAt) : expiredOnce ? '一次性窗口已结束' : '已暂停'}</Text>
         {condition && <Text style={styles.secondary}>
           {'条件 · ' + (condition.workspacePath || condition.publicUrl) + (condition.jsonField ? ' · ' + condition.jsonField : '') +
@@ -146,7 +147,7 @@ export function AgentScheduledTasksPanel({ visible }: { visible: boolean }) {
           {task.lastRunAt ? ' · ' + dateInput(task.lastRunAt) : ''}
           {task.lastObservedValue !== null ? ' · 观察值 ' + task.lastObservedValue.slice(0, 96) : ''}
         </Text>}
-        {task.lastSummary && <Text style={styles.secondary} numberOfLines={5}>{task.lastSummary}</Text>}
+        {task.lastSummary && <Text raw style={styles.secondary} numberOfLines={5}>{task.lastSummary}</Text>}
         <View style={styles.options}>
           {action('立即运行', () => void modify('runNow', task), busy || busyTask)}
           {action('编辑', () => setEditor({ task }), busy || busyTask)}

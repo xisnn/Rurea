@@ -15,6 +15,8 @@
 /** 页内条目的定位标识。 */
 export const FOCUS_KEYS = {
   // 外观与品牌
+  TEXT_SIZE: 'text_size',
+  LANGUAGE: 'language',
   THEME: 'theme',
   BRAND: 'brand',
   HAPTICS: 'haptics',

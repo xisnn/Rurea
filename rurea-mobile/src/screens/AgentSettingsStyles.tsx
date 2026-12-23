@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { useFocusHighlight } from '../components/SettingsRows';
 import type { FocusKey } from '../core/settingsFocus';

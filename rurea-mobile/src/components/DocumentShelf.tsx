@@ -17,13 +17,13 @@ import {
   PanResponder,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   Platform,
   requireNativeComponent,
   type GestureResponderEvent,
   type ViewProps,
 } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { registerShelfLayout } from '../core/useDocumentViewer';
 import { docKindOf, type DocKind } from '../core/docx';
@@ -385,7 +385,7 @@ export function DocumentShelf({
         pointerEvents={open ? 'auto' : 'none'}
         accessibilityElementsHidden={!open}
         importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-        accessibilityLabel={`小书架，已收纳 ${count} 份文档`}
+        accessibilityLabel={tr(`小书架，已收纳 ${count} 份文档`)}
         style={[
           styles.shelf,
           { width: baseRect.width, height: baseRect.height, opacity: unfold },
@@ -417,12 +417,12 @@ export function DocumentShelf({
                 ]}
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={`书架文档 ${entry.name}`}
+                accessibilityLabel={tr(`书架文档 ${entry.name}`)}
                 onAccessibilityTap={() => {
                   onOpen(entry, bookRectInShelf({ ...baseRect, y: finalY }, index, scrollY.current));
                   setOpen(false);
                 }}
-                accessibilityHint="轻点打开，长按后上下滑动可在多本之间选择"
+                accessibilityHint={tr('轻点打开，长按后上下滑动可在多本之间选择')}
               >
                 <FilePageGlyph
                   kind={docKindOf(entry.name)}
@@ -446,7 +446,7 @@ export function DocumentShelf({
         accessible={!open}
         importantForAccessibility={open ? 'no-hide-descendants' : 'yes'}
         accessibilityRole="button"
-        accessibilityLabel={`展开小书架，已收纳 ${count} 份文档`}
+        accessibilityLabel={tr(`展开小书架，已收纳 ${count} 份文档`)}
         accessibilityState={{ expanded: open }}
         onAccessibilityTap={() => {
           endPeek();
@@ -483,7 +483,7 @@ export function DocumentShelf({
           accessibilityLiveRegion="polite"
         >
           <View style={styles.bubble}>
-            <Text style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
+            <Text raw style={styles.bubbleText} numberOfLines={1} ellipsizeMode="middle">
               {hover.name}
             </Text>
           </View>

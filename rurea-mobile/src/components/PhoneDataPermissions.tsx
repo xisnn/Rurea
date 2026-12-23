@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
-import {Linking, PermissionsAndroid, Platform, Text, View, type Permission} from 'react-native';
+import { Linking, PermissionsAndroid, Platform, View, type Permission } from 'react-native';
+import { Text } from '../i18n/native';
 import type {PhoneCapabilities} from '../core/agent';
 import {useTheme} from '../design/theme';
 import {MotionPressable} from './MotionPressable';

@@ -6,7 +6,8 @@ import { RemovableRows } from '../components/RemovableRows';
  * 闲时/一键整理与 2400 字额度视图。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -270,7 +271,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
         {review ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>记忆整理</Text>
-            <Text style={styles.hint}>
+            <Text raw={review.pending.length > 0} style={styles.hint}>
               {review.pending.length ? review.pending.join('\n') : '当前没有待整理条目'}
             </Text>
             {review.last.length > 0 ? (
@@ -405,7 +406,7 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
               );
             })}
           </View>
-          {!!scopeProject && <Text style={styles.hint}>范围 · {scopeProject}</Text>}
+          {!!scopeProject && <Text raw style={styles.hint}>{tr('范围')} · {scopeProject}</Text>}
           <TextInput
             style={styles.input}
             value={key}
@@ -547,8 +548,8 @@ export function AgentMemoryScreen({ active = true }: { active?: boolean }) {
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.entryKey}>{entry.key}</Text>
-                  <Text style={styles.entryValue} numberOfLines={4}>{entry.value}</Text>
+                  <Text raw style={styles.entryKey}>{entry.key}</Text>
+                  <Text raw style={styles.entryValue} numberOfLines={4}>{entry.value}</Text>
                 </Pressable>
                 <View style={styles.rowActions}>
                   <Pressable

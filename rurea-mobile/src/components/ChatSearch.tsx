@@ -1,5 +1,7 @@
+import { isDefaultTitle } from '../core/agentPersistence';
 import React, {useEffect, useMemo, useState} from 'react';
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import {agentClient, type ChatHit} from '../core/agent';
 import {useTheme} from '../design/theme';
 import {MotionPressable as Pressable} from './MotionPressable';
@@ -92,10 +94,10 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
                   onPress={() => onHit(hit)}
                   style={[styles.hitRow, idx > 0 ? styles.hitSep : null]}
                 >
-                  <Text numberOfLines={1} style={styles.hitTitle}>
+                  <Text raw={!isDefaultTitle(hit.title)} numberOfLines={1} style={styles.hitTitle}>
                     {hit.title}
                   </Text>
-                  <Text numberOfLines={2} style={styles.hitSnippet}>
+                  <Text raw numberOfLines={2} style={styles.hitSnippet}>
                     {hit.snippet}
                   </Text>
                 </Pressable>

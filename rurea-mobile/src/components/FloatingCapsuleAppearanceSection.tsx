@@ -1,13 +1,6 @@
 import React, { useMemo } from 'react';
-import {
-  Image,
-  Platform,
-  requireNativeComponent,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { Image, Platform, requireNativeComponent, StyleSheet, View } from 'react-native';
+import { Switch, Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import {
   CAPSULE_SIZE_OPTIONS,

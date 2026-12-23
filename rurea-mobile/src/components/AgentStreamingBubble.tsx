@@ -5,7 +5,8 @@
  * - 完成落盘前的 `settling` 过渡态与 `AssistantBubble` 视觉齐平，消除完成瞬间闪烁。
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { StyleSheet, View, type TextStyle } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { MarkdownView } from './MarkdownView';

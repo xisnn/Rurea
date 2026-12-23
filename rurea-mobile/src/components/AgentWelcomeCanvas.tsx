@@ -11,15 +11,8 @@
  * - 完整遵循 Reduce Motion 与无障碍辅助操作。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  PanResponder,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 import { BuddyAvatar } from './BuddyAvatar';
 import { MotionPressable as Pressable } from './MotionPressable';
@@ -693,7 +686,9 @@ export function AgentWelcomeCanvas({
     extrapolate: 'clamp',
   });
 
-  const handleCardAction = (prompt: string) => {
+  const handleCardAction = (suggestion: string) => {
+    // 发出去的话跟着界面语言走，回答也就用同一种语言。
+    const prompt = tr(suggestion);
     if (onSendSuggestion) {
       onSendSuggestion(prompt);
     } else {
@@ -782,7 +777,7 @@ export function AgentWelcomeCanvas({
                   variant="hero"
                   unconfigured={!configured}
                   onTap={handleAvatarTap}
-                  accessibilityLabel={`与 ${displayName} 互动`}
+                  accessibilityLabel={tr(`与 ${displayName} 互动`)}
                   imageAccessibilityLabel={`${displayName} 头像`}
                 />
               )}
@@ -1007,7 +1002,7 @@ export function AgentWelcomeCanvas({
                     {RUREA_STARTER_PROMPTS.map((item, idx) => (
                       <Pressable
                         key={item.id}
-                        onPress={() => onSelectPrompt(item.goal)}
+                        onPress={() => onSelectPrompt(tr(item.goal))}
                         feedback="scale"
                         haptic="tap"
                         accessibilityRole="button"

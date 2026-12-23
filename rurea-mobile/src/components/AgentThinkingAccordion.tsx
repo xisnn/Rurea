@@ -5,7 +5,8 @@
  * - 零外露调试符号，全部遵循主题语义色与等宽字体。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
@@ -74,7 +75,7 @@ export function AgentThinkingAccordion({
           </>}>
           <View style={styles.body}>
             <ScrollView nestedScrollEnabled style={styles.bodyScroll}>
-              <Text selectable style={styles.bodyText}>
+              <Text raw={!!cleanText} selectable style={styles.bodyText}>
                 {cleanText || '正在整理推理思路…'}
               </Text>
             </ScrollView>

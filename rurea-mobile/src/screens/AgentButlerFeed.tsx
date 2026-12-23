@@ -1,5 +1,13 @@
 import React, { useCallback, useMemo, useRef } from 'react';
-import { Platform, ScrollView, Text, View, type GestureResponderHandlers, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import {
+  Platform,
+  ScrollView,
+  View,
+  type GestureResponderHandlers,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { Text, tr } from '../i18n/native';
 
 function loadGestureDetector(): React.ComponentType<{ gesture: unknown; children: React.ReactNode }> | null {
   try {
@@ -463,7 +471,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
                 }}
                 style={styles.userBubble}
               >
-                <Text style={styles.userText}>{message.text}</Text>
+                <Text raw style={styles.userText}>{message.text}</Text>
               </Pressable>
               <Text style={styles.bubbleSaveText}>插话已收到 · 正在加入当前轮</Text>
             </View>
@@ -853,8 +861,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
               unconfigured={!configured}
               avatarValue={activeSession?.buddyId ? activeBuddySession?.avatar : undefined}
               onTap={onOpenSessionInfo}
-              accessibilityLabel={`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName}，查看当前对话信息`}
-              accessibilityHint="轻触查看当前对话信息"
+              accessibilityLabel={tr(`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName}，查看当前对话信息`)}
+              accessibilityHint={tr('轻触查看当前对话信息')}
               imageAccessibilityLabel={`${activeSession?.buddyId ? activeBuddySession?.title ?? displayName : displayName} 头像`}
             />
           </View>

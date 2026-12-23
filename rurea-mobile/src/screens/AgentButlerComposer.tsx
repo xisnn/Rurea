@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Platform, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { AccessibilityReconnectNotice } from '../components/AccessibilityReconnectNotice';
 import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundRecoveryNotice';

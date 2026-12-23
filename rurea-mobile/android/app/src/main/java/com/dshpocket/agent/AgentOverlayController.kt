@@ -257,10 +257,11 @@ class AgentOverlayController(
         statusHaloView?.alpha = if (shouldPulse && pulseTick % 2 == 1) 0.62f else 1f
 
         statusText?.text = buildCapsuleTitle(palette, stateLabel)
-        pauseButton?.text = if (paused) "继续" else "暂停"
+        pauseButton?.text = uiText(if (paused) "继续" else "暂停")
         val canTogglePause = handoff == null && approval == null
         pauseButton?.isEnabled = canTogglePause
         pauseButton?.alpha = if (canTogglePause) 1f else 0.42f
+        fitStatusWidth()
 
         // 走到这里一定是后台（前台已在上方提前返回），审批 / 接管卡片正常浮出。
         if (approval != null) {
@@ -270,6 +271,19 @@ class AgentOverlayController(
         } else {
             dismissCard()
         }
+    }
+
+    /** 系统只给「宽度自适应」的浮层三百多 dp；英文或大字号更宽，要自己报出宽度。 */
+    private fun fitStatusWidth() {
+        val view = statusView ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val unlimited = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        view.measure(unlimited, unlimited)
+        val width = view.measuredWidth.coerceAtMost(app.resources.displayMetrics.widthPixels - dp(16))
+        view.requestLayout()
+        if (params.width == width) return
+        params.width = width
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun buildCapsuleTitle(palette: OverlayPalette, stateLabel: String): CharSequence {
@@ -285,7 +299,7 @@ class AgentOverlayController(
         sb.setSpan(ForegroundColorSpan(palette.textTertiary), sepStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
         val stateStart = sb.length
-        sb.append(stateLabel)
+        sb.append(uiText(stateLabel))
         sb.setSpan(ForegroundColorSpan(palette.textSecondary), stateStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return sb
     }
@@ -310,11 +324,11 @@ class AgentOverlayController(
         if (signature != lastSignature) {
             val rawToolName = approval.optString("toolName")
             val humanTool = ToolTitles.of(rawToolName)
-            cardTitle?.text = "需要你确认 · $humanTool"
+            cardTitle?.text = uiText("需要你确认 · $humanTool")
             val reason = approval.optString("reason")
             val arguments = approval.optJSONObject("arguments")
             cardBody?.text = buildString {
-                if (reason.isNotBlank()) append(reason).append('\n')
+                if (reason.isNotBlank()) append(uiText(reason)).append('\n')
                 val diff = approval.optJSONObject("fileDiff")
                 if (diff != null) {
                     append(diff.optString("path"))
@@ -324,29 +338,29 @@ class AgentOverlayController(
                         val row = lines.getJSONObject(index)
                         append('\n').append(when (row.optString("kind")) { "add" -> "+ "; "del" -> "− "; else -> "  " }).append(row.optString("text").take(90))
                     }
-                    if (diff.has("note") || lines.length() > 5) append("\n").append(diff.optString("note", "更多改动请打开 Rurea"))
+                    if (diff.has("note") || lines.length() > 5) append("\n").append(uiText(diff.optString("note", "更多改动请打开 Rurea")))
                 } else if (rawToolName == "phone_calendar_create" && arguments != null) {
                     val format = java.text.DateFormat.getDateTimeInstance()
-                    append("标题：").append(arguments.optString("title")).append('\n')
-                    append("开始：").append(format.format(java.util.Date(arguments.getLong("startMs")))).append('\n')
-                    append("结束：").append(format.format(java.util.Date(arguments.getLong("endMs")))).append('\n')
-                    append("地点：").append(arguments.optString("location").ifBlank { "未指定" })
+                    append(uiText("标题：")).append(arguments.optString("title")).append('\n')
+                    append(uiText("开始：")).append(format.format(java.util.Date(arguments.getLong("startMs")))).append('\n')
+                    append(uiText("结束：")).append(format.format(java.util.Date(arguments.getLong("endMs")))).append('\n')
+                    append(uiText("地点：")).append(arguments.optString("location").ifBlank { uiText("未指定") })
                 } else if (arguments != null && arguments.length() > 0) {
                     ApprovalWording.lines(rawToolName, arguments.keys().asSequence().associateWith(arguments::opt))
-                        .joinTo(this, "\n")
+                        .joinTo(this, "\n", transform = ::uiLabelled)
                 }
                 if (digest.isNotBlank()) {
                     if (isNotEmpty()) append('\n')
-                    append("校验摘要 ").append(digest.take(12)).append("…")
+                    append(uiText("校验摘要")).append(' ').append(digest.take(12)).append("…")
                 }
                 if (expired) {
-                    append("\n审批已超时失效，本次操作不会执行。")
+                    append('\n').append(uiText("审批已超时失效，本次操作不会执行。"))
                 } else if (remainingSec >= 0L) {
                     val mins = remainingSec / 60L
                     val secs = remainingSec % 60L
-                    append("\n剩余 %d:%02d 后自动拒绝".format(mins, secs))
+                    append('\n').append(uiText("剩余 %d:%02d 后自动拒绝".format(mins, secs)))
                 }
-                if (backgroundLost) append("\n后台屏已断开，允许后不会执行工具。")
+                if (backgroundLost) append('\n').append(uiText("后台屏已断开，允许后不会执行工具。"))
             }
             allowButton?.visibility = View.VISIBLE
             rejectButton?.visibility = View.VISIBLE
@@ -366,8 +380,8 @@ class AgentOverlayController(
         allowButton?.isEnabled = !allowDisabled
         allowButton?.alpha = if (allowDisabled) 0.5f else 1f
         allowButton?.contentDescription = when {
-            expired -> "允许一次，审批已超时失效，已禁用"
-            backgroundLost -> "允许一次，后台屏已断开，已禁用"
+            expired -> uiText("允许一次，审批已超时失效，已禁用")
+            backgroundLost -> uiText("允许一次，后台屏已断开，已禁用")
             else -> null
         }
         retryApprovalButton?.visibility = if (backgroundLost) View.VISIBLE else View.GONE
@@ -388,20 +402,22 @@ class AgentOverlayController(
             allowButton?.visibility = View.GONE
             rejectButton?.visibility = View.GONE
             retryApprovalButton?.visibility = View.GONE
-            cardTitle?.text = if (handedOver) "目标 App 已搬到主屏" else "需要你接管手机"
-            val reason = handoff.optString("reason").take(260)
+            cardTitle?.text = uiText(if (handedOver) "目标 App 已搬到主屏" else "需要你接管手机")
+            val reason = uiText(handoff.optString("reason").take(260))
             val problemLine = when (problem) {
                 "MOVE_TO_MAIN_UNSUPPORTED" -> "\n此系统不支持跨屏搬运。可「暂停副屏去主屏处理」或「重置副屏」。"
                 "MOVE_TO_MAIN_FAILED" -> "\n搬到主屏失败，可重试「我来处理」或「重置副屏」。"
                 "MOVE_BACK_FAILED" -> "\n搬回副屏失败，可重试「处理好了」或点「我自己做完了」。"
                 "TASK_GONE" -> "\n目标任务已不在，可直接继续或重置副屏。"
                 else -> ""
-            }
-            cardBody?.text = if (handedOver) {
-                "请在主屏亲自操作目标 App，完成后点「处理好了」搬回副屏续跑。\n" + reason + problemLine
-            } else {
-                reason + problemLine + if (background) "\n点「我来处理」把副屏任务搬到主屏亲自操作。" else ""
-            }
+            }.trim().let(::uiText)
+            val tip = when {
+                handedOver -> "请在主屏亲自操作目标 App，完成后点「处理好了」搬回副屏续跑。"
+                background -> "点「我来处理」把副屏任务搬到主屏亲自操作。"
+                else -> null
+            }?.let(::uiText)
+            cardBody?.text = (if (handedOver) listOf(tip, reason, problemLine) else listOf(reason, problemLine, tip))
+                .filterNot { it.isNullOrBlank() }.joinToString("\n")
             resumeHandoffButton?.visibility = if (!background) View.VISIBLE else View.GONE
             takeOverButton?.visibility = if (background && !handedOver) View.VISIBLE else View.GONE
             skipButton?.visibility = if (background && !handedOver) View.VISIBLE else View.GONE
@@ -475,7 +491,7 @@ class AgentOverlayController(
 
         statusText = TextView(app).apply {
             text = buildCapsuleTitle(palette, "运行中")
-            textSize = 12f
+            textSize = 12f * UiPreferences.textScale
             typeface = Typeface.SERIF
             includeFontPadding = false
             gravity = Gravity.CENTER_VERTICAL
@@ -484,7 +500,8 @@ class AgentOverlayController(
             setPadding(dp(capsule.gapDp), 0, 0, 0)
         }
         brandSection.addView(statusText, LinearLayout.LayoutParams(WRAP, WRAP))
-        root.addView(brandSection, LinearLayout.LayoutParams(WRAP, WRAP))
+        // 放不下时只让状态文字缩短，右边的按钮始终完整。
+        root.addView(brandSection, LinearLayout.LayoutParams(WRAP, WRAP, 1f))
 
         pauseButton = smallButton("暂停", palette.controlFill, palette.controlText, compact = true) {
             val paused = runtime.snapshot().optBoolean("paused", false)
@@ -537,7 +554,7 @@ class AgentOverlayController(
 
         cardTitle = TextView(app).apply {
             setTextColor(palette.text)
-            textSize = 14f
+            textSize = 14f * UiPreferences.textScale
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8), 0, 0, 0)
         }
@@ -545,7 +562,7 @@ class AgentOverlayController(
 
         cardBody = TextView(app).apply {
             setTextColor(palette.textSecondary)
-            textSize = 12f
+            textSize = 12f * UiPreferences.textScale
             setLineSpacing(dp(2).toFloat(), 1f)
             setPadding(0, dp(8), 0, dp(14))
         }
@@ -719,8 +736,8 @@ class AgentOverlayController(
         val heightDp = if (compact) 24 else 32
         val optics = CapsuleOptics.compute(heightDp = heightDp, kind = CapsuleOptics.LayoutKind.TEXT_ONLY)
         return Button(app).apply {
-            text = label
-            textSize = if (compact) 11f else 12f
+            text = uiText(label)
+            textSize = (if (compact) 11f else 12f) * UiPreferences.textScale
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(textColor)
             includeFontPadding = false
@@ -751,11 +768,12 @@ class AgentOverlayController(
             cornerRadius = dp(radiusDp).toFloat()
         }
 
+    /** 语言和字号也算进 key：改了就和换主题一样重建悬浮窗。 */
     private fun currentPalette(): OverlayPalette = when (resolveThemeMode(app)) {
         "dark" -> DARK_PALETTE
         "light" -> LIGHT_PALETTE
         else -> WARM_PALETTE
-    }
+    }.let { it.copy(key = "${it.key}/${com.dshpocket.agent.core.UiText.language}/${UiPreferences.textScale}") }
 
     private fun statusBarHeightPx(): Int {
         val resId = app.resources.getIdentifier("status_bar_height", "dimen", "android")

@@ -128,6 +128,7 @@ function fixture({ uiThread = false } = {}) {
     vm.runInNewContext(code+extra,{exports,require(name){
       if(name==='react')return {...react,default:react};
       if(name==='react-native')return native;
+      if(name==='../i18n/native')return {...native,tr:text=>text,useUiLabels:props=>props};
       if(ui&&name in ui.modules)return ui.modules[name];
       if(name==='../design/haptics')return {haptic() {}};
       if(name==='../nav/NavigationPane')return {useNavigationInput:()=>()=>env.acceptsNavigationInput};

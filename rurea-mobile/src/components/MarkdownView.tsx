@@ -22,7 +22,8 @@
  */
 
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 
 import { useTheme } from '../design/theme';
@@ -158,7 +159,7 @@ const BlockView = wrapMemo(function BlockView({
         ? block.level <= 2 ? typography.replyHeading : typography.replySubheading
         : block.level === 1 ? typography.heading : block.level === 2 ? styles.subheading : styles.smallHeading;
       return (
-        <Text
+        <Text raw
           accessibilityRole="header"
           style={[styles.heading, size]}
           {...textProps}
@@ -169,7 +170,7 @@ const BlockView = wrapMemo(function BlockView({
     }
     case 'paragraph':
       return (
-        <Text style={styles.body} {...textProps}>
+        <Text raw style={styles.body} {...textProps}>
           {inlineText(block.inlines, styles)}
         </Text>
       );
@@ -179,12 +180,12 @@ const BlockView = wrapMemo(function BlockView({
           {/* 标题栏：左边语言名，右边一键复制。
               复制按钮是无描边的次要动作，保留独立触摸区域（见 CopyTextButton） */}
           <View style={styles.codeHead}>
-            <Text style={styles.codeLang} numberOfLines={1}>
+            <Text raw style={styles.codeLang} numberOfLines={1}>
               {block.lang ?? 'code'}
             </Text>
             <CopyTextButton text={block.text} accessibilityLabel="复制代码" />
           </View>
-          <Text style={styles.codeText} selectable>
+          <Text raw style={styles.codeText} selectable>
             {block.text}
           </Text>
         </View>
@@ -194,8 +195,8 @@ const BlockView = wrapMemo(function BlockView({
         <View style={styles.list}>
           {block.itemInlines.map((inlines, i) => (
             <View key={i} style={styles.listRow}>
-              <Text style={styles.bullet}>{block.ordered ? `${i + 1}.` : '•'}</Text>
-              <Text style={styles.listText} {...textProps}>
+              <Text raw style={styles.bullet}>{block.ordered ? `${i + 1}.` : '•'}</Text>
+              <Text raw style={styles.listText} {...textProps}>
                 {inlineText(inlines, styles)}
               </Text>
             </View>
@@ -205,7 +206,7 @@ const BlockView = wrapMemo(function BlockView({
     case 'quote':
       return (
         <View style={styles.quote}>
-          <Text style={styles.quoteText} {...textProps}>
+          <Text raw style={styles.quoteText} {...textProps}>
             {inlineText(block.inlines, styles)}
           </Text>
         </View>
@@ -217,7 +218,7 @@ const BlockView = wrapMemo(function BlockView({
         <View style={styles.table}>
           <View style={[styles.tr, styles.thead]}>
             {block.header.map((c, i) => (
-              <Text key={i} style={[styles.th, styles.td]} numberOfLines={3} {...textProps}>
+              <Text raw key={i} style={[styles.th, styles.td]} numberOfLines={3} {...textProps}>
                 {c}
               </Text>
             ))}
@@ -225,7 +226,7 @@ const BlockView = wrapMemo(function BlockView({
           {block.rows.map((r, ri) => (
             <View key={ri} style={styles.tr}>
               {block.header.map((_, ci) => (
-                <Text key={ci} style={styles.td} numberOfLines={4} {...textProps}>
+                <Text raw key={ci} style={styles.td} numberOfLines={4} {...textProps}>
                   {r[ci] ?? ''}
                 </Text>
               ))}
@@ -247,35 +248,35 @@ function inlineText(
     switch (p.kind) {
       case 'bold':
         return (
-          <Text key={i} style={styles.bold}>
+          <Text raw key={i} style={styles.bold}>
             {p.text}
           </Text>
         );
       case 'italic':
         return (
-          <Text key={i} style={styles.italic}>
+          <Text raw key={i} style={styles.italic}>
             {p.text}
           </Text>
         );
       case 'code':
         return (
-          <Text key={i} style={styles.inlineCode}>
+          <Text raw key={i} style={styles.inlineCode}>
             {p.text}
           </Text>
         );
       case 'link':
         // 不打开外链（避免引入 Linking 的权限问题），只做视觉区分
         return (
-          <Text key={i} style={styles.link}>
+          <Text raw key={i} style={styles.link}>
             {p.text}
           </Text>
         );
       case 'image':
         // 图片语法但路径不是本地文件（外链 / 解析不了）。
         // 不显示感叹号，只显示 alt 文字，避免出现「!标题」这种残片。
-        return <Text key={i}>{p.text}</Text>;
+        return <Text raw key={i}>{p.text}</Text>;
       default:
-        return <Text key={i}>{p.text}</Text>;
+        return <Text raw key={i}>{p.text}</Text>;
     }
   });
 }

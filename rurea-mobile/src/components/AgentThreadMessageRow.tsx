@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import type {MiniAppSummary} from '../core/miniApps';
 import { DataBriefCard } from './DataBriefCard';
@@ -172,7 +173,7 @@ export const AgentUserBubble = React.memo(function AgentUserBubble({
       {message.attachments?.length ? <AgentMessageAttachments attachments={message.attachments} /> : null}
       {hasText ? (
         <View {...hold} style={styles.userBubble}>
-          <Text style={styles.userText} selectable>{message.text}</Text>
+          <Text raw style={styles.userText} selectable>{message.text}</Text>
         </View>
       ) : null}
       {message.steerStatus ? <Text style={styles.bubbleSaveText}>
@@ -197,7 +198,7 @@ export const QueuedMessageRow = React.memo(function QueuedMessageRow({task, styl
   };
   return <View style={styles.userRow}>
     {task.attachments?.length ? <AgentMessageAttachments attachments={task.attachments} /> : null}
-    {task.goal ? <View style={styles.userBubble}><Text selectable style={styles.userText}>{task.goal}</Text></View> : null}
+    {task.goal ? <View style={styles.userBubble}><Text raw selectable style={styles.userText}>{task.goal}</Text></View> : null}
     {task.scheduled ? <View style={styles.queuePill}><Text style={styles.queueStatus}>定时任务 · 已排队</Text></View> : (
       <CollapsibleDrawer open={open} onToggle={() => setOpen(previous => !previous)}
         accessibilityLabel="排队消息操作" header={<Text style={[styles.queueStatus, { flex: 1 }]}>已排队 · 下一轮</Text>}
@@ -246,7 +247,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
               <BuddyAvatar value={buddy.avatar} size={28}/>
             </Pressable>
           ) : <Image source={avatar.source} style={styles.historyAvatar} resizeMode="cover" fadeDuration={0} />}
-          <Text style={styles.assistantLabel}>{displayName}</Text>
+          <Text raw style={styles.assistantLabel}>{displayName}</Text>
         </View>
         {hasText ? <View {...hold}><MarkdownView text={text} inset={false} reply /></View> : null}
         {message.childId && <Pressable accessibilityRole="button" accessibilityLabel="查看后台任务详情" onPress={() => onChild?.(message.childId!)} style={styles.bubbleSaveBtn}><Text style={styles.smallActionText}>查看任务详情 ›</Text></Pressable>}
@@ -261,8 +262,8 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
               )}
             </View>
             <View style={styles.miniAppMeta}>
-              <Text style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>
-              {app.description ? <Text style={styles.menuDesc} numberOfLines={2}>{app.description}</Text> : null}
+              <Text raw style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>
+              {app.description ? <Text raw style={styles.menuDesc} numberOfLines={2}>{app.description}</Text> : null}
             </View>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="打开小工具" feedback="button" onPress={() => onOpenMiniApp?.(app)}

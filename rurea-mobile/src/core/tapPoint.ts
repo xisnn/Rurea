@@ -32,19 +32,28 @@ export function consumeTapPoint(): { x: number; y: number } | null {
   return point;
 }
 
-const touchListeners = new Set<(point: { x: number; y: number }) => void>();
+type TouchListener = (point: { x: number; y: number }) => void;
+
+function touchChannel() {
+  const listeners = new Set<TouchListener>();
+  return {
+    note(event: GestureResponderEvent): void {
+      if (listeners.size === 0) return;
+      const { pageX: x, pageY: y } = event.nativeEvent;
+      listeners.forEach((listener) => listener({ x, y }));
+    },
+    subscribe(listener: TouchListener): () => void {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
 
 /** 聊天页根视图在 onTouchStart 里调用；只旁听，不拦截任何触摸。 */
-export function noteTouchStart(event: GestureResponderEvent): void {
-  if (touchListeners.size === 0) return;
-  const { pageX: x, pageY: y } = event.nativeEvent;
-  touchListeners.forEach((listener) => listener({ x, y }));
-}
+export const { note: noteTouchStart, subscribe: subscribeTouchStart } = touchChannel();
 
-export function subscribeTouchStart(listener: (point: { x: number; y: number }) => void): () => void {
-  touchListeners.add(listener);
-  return () => { touchListeners.delete(listener); };
-}
+/** 设置页自己的一份：聊天页就在它后面，两边共用会把看不见的头像动画一直叫醒。 */
+export const { note: noteSettingsTouch, subscribe: subscribeSettingsTouch } = touchChannel();
 
 /** 点击位置 → 展开起点矩形（以点击处为中心的 48dp 小方块）。 */
 export function tapPointToRect(point: { x: number; y: number } | null): ShelfRect | null {

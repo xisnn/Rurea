@@ -134,6 +134,7 @@ function fixture({ uiThread = false } = {}) {
       require: (id) => {
         if (id === '../core/gesturePhysics') return load('../src/core/gesturePhysics.ts');
         if (id === '../rurea/capsuleOptics') return load('../src/rurea/capsuleOptics.ts');
+        if (id.endsWith('/i18n/native')) return { ...modules['react-native'], tr: text => text, useUiLabels: props => props };
         return modules[id] ?? require(id);
       },
     });

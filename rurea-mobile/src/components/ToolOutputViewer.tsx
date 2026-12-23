@@ -10,7 +10,8 @@
  * 视觉全部走主题 token，深色/浅色一致；不新增依赖。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 import { MotionModal as Modal } from './MotionModal';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -148,7 +149,7 @@ function TextBody({
   }
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.code} selectable>
+      <Text raw style={styles.code} selectable>
         {content}
       </Text>
     </ScrollView>
@@ -190,7 +191,7 @@ function DiffRow({ line, styles }: { line: DiffLine; styles: ReturnType<typeof m
       <Text style={styles.diffPrefix} selectable={false}>
         {prefix}
       </Text>
-      <Text style={styles.diffText} selectable>
+      <Text raw style={styles.diffText} selectable>
         {line.text || ' '}
       </Text>
     </View>

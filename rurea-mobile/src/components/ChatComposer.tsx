@@ -1,7 +1,18 @@
 /** Controlled input surface; ChatScreen owns drafts, staging and send state. */
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Image,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Text, useAppTextScale } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useTheme } from '../design/theme';
 import { MotionCollapse } from './MotionCollapse';
@@ -135,7 +146,9 @@ export function ChatComposer({
   const fadeLeft = railOverflows && railScrollX > 2;
   const fadeRight = railOverflows && railScrollX < railContentWidth - railViewportWidth - 2;
   const surfaceBg = brandSend ? tv.colors.surfaceElevated : tv.colors.bgRaised;
-  const {fontScale} = useWindowDimensions();
+  const systemFontScale = useWindowDimensions().fontScale;
+  // 系统字号再叠加 App 自己的字号档位。
+  const fontScale = systemFontScale * useAppTextScale();
   const [surfaceWidth, setSurfaceWidth] = useState(0);
   const [wrapped, setWrapped] = useState<{length: number; width: number; scale: number} | null>(null);
   // Latch a measured wrap until the draft gets shorter. Measuring the wider
@@ -236,7 +249,7 @@ export function ChatComposer({
                 <View key={attachment.id} style={styles.fileCard}>
                   <FileTypeBadge name={attachment.name} compact />
                   <View style={styles.fileBody}>
-                    <Text style={styles.fileName} numberOfLines={1} ellipsizeMode="tail">{displayName}</Text>
+                    <Text raw style={styles.fileName} numberOfLines={1} ellipsizeMode="tail">{displayName}</Text>
                     {metaLine ? (
                       <Text style={styles.fileSize} numberOfLines={1} ellipsizeMode="tail">{metaLine}</Text>
                     ) : null}

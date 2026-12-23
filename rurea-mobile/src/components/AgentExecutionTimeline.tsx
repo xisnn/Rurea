@@ -5,7 +5,8 @@
  * - 运行中显示陶土色安静脉冲与实时工具动作，正常完成后默认收起（出错时自动展开）。
  */
 import React, { useMemo, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
+import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useDialog } from './RureaDialog';
@@ -141,7 +142,7 @@ export function AgentExecutionTimeline({
                           {step.argsPreview ? (
                             <View style={styles.disclosureSection}>
                               <Text style={styles.disclosureLabel}>入参</Text>
-                              <Text style={styles.disclosureCode} selectable>
+                              <Text raw style={styles.disclosureCode} selectable>
                                 {step.argsPreview}
                               </Text>
                             </View>
@@ -163,7 +164,7 @@ export function AgentExecutionTimeline({
                                   </Text>
                                 </Pressable>
                               </View>
-                              <Text style={styles.disclosureCode} selectable>
+                              <Text raw style={styles.disclosureCode} selectable>
                                 {step.fullOutput}
                               </Text>
                             </View>

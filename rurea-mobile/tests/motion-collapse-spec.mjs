@@ -52,6 +52,7 @@ function load(name, modules, extra = '') {
   } }).outputText;
   const exports = {};
   vm.runInNewContext(code + extra, { exports, require(name) {
+    if (name === '../i18n/native') return { ...modules['react-native'], tr: text => text };
     assert.ok(name in modules, 'Unexpected import: ' + name);
     return modules[name];
   } });

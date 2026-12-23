@@ -10,10 +10,10 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Text } from '../i18n/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MotionModal as Modal } from './MotionModal';
@@ -124,7 +124,7 @@ function PdfViewer({ visible, file, onClose, actions, workspace, targetPath }: O
       <View style={styles.root}>
         <View style={[styles.topBar, { paddingTop: topInset + 8 }]}>
           <View style={styles.titleWrap}>
-            <Text style={styles.title} numberOfLines={1} ellipsizeMode="middle">
+            <Text raw style={styles.title} numberOfLines={1} ellipsizeMode="middle">
               {targetName}
             </Text>
             <Text style={styles.sub} accessibilityLiveRegion="polite">{detail}</Text>

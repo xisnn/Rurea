@@ -304,6 +304,11 @@ export function formatStorageNotice(
   return null;
 }
 
+/** 还没起名的对话：标题是界面文案，跟着界面语言走；起过名的原样显示。 */
+export function isDefaultTitle(title: string | null | undefined): boolean {
+  return !title || title === '新对话' || title === '默认对话';
+}
+
 export function truncateSessionTitle(title: string, maxChars = 16): string {
   const clean = title.trim() || '默认对话';
   if (clean.length <= maxChars) return clean;
