@@ -58,6 +58,7 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 1. Use **Mobile Workbench** (built-in rootless Linux sandbox) to run scripts, transform local files, and assemble deliverables directly on your phone.
 2. Trigger reusable `SKILL.md` workflows — explore the [built-in skills](rurea-mobile/android/app/src/main/assets/skills) for structured notes, cross-platform comparisons, and video/post digests, or import your own `SKILL.md` / ZIP packs.
 3. Generate PowerPoint, Word, Excel, or PDF files and inspect rendered pages plus speaker notes directly inside Rurea before saving or sharing.
+4. Say "make me a picker for tonight's dinner" in chat and Rurea builds a **mini app** on the spot. Open it and use it right away — no Accessibility or ADB permission needed.
 
 ### Level 3 — 5-Minute Full Autonomy (Android 11+ / API 30+)
 
@@ -86,8 +87,9 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 - **Floating Capsule Reply Drafting**: Reads the current chat on screen, identifies the contact and relationship preset, drafts 3 tone options in an isolated lightweight channel without polluting your main thread, and fills the input box on tap without ever auto-sending.
 - **System Assistant Collaboration**: On compatible Xiaomi devices, `assistant_search` queries Super XiaoAi via the virtual display and waits for the final response body before returning it to the conversation.
 
-### Sandbox, Playbooks, Quick Pass & Skills
+### Mini Apps, Sandbox, Playbooks, Quick Pass & Skills
 
+- **Mini Apps Made in Chat**: Describe what you want (a picker, an expense log, a countdown) and Rurea writes a mini app you can open right on your phone. Keep asking for changes and your data stays; if a change goes wrong, restore an earlier version. Find them all under **Mini apps** in the sidebar, or add one to your home screen. Mini apps run offline by default; one that needs the web or AI must state why and get your permission first.
 - **Rootless Linux Sandbox**: Execute scripts and process workspace files on-device without Root, then preview generated Office & PDF documents in-app before exporting.
 - **Playbooks & Quick Pass**: Save and edit per-app automation steps in **Playbooks**; handle repetitive onboarding popups and skip buttons via local **Quick Pass** rules (optionally scoped to active tasks only) to save tokens and latency.
 - **Open `SKILL.md` Ecosystem**: Progressive-disclosure (`on-demand`) skill files in plain Markdown + YAML frontmatter. Browse [built-in skills](rurea-mobile/android/app/src/main/assets/skills) or import custom `.md` / `.zip` packs.
