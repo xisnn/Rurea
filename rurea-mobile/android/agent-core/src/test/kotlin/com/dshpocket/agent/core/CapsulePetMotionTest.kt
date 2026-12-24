@@ -209,6 +209,95 @@ class CapsulePetMotionTest {
     }
 
     @Test
+    fun itFlicksFromSideToSideAndHoldsEachPose() {
+        for (style in listOf(CapsuleStyle.PEEK_HOTARU, CapsuleStyle.PEEK_RUREA)) {
+            val stage = Stage(style)
+            stage.run(1_000)
+            stage.pet.sway(stage.now)
+            val start = stage.now
+            var arrived = 0L
+            var furthest = 0f
+            var latest = 0f
+            var held = 0
+            var resting = 0f
+            var other = 0f
+            stage.run(3_400) {
+                val at = stage.now - start
+                if (arrived == 0L && it.tilt < -7f) arrived = at
+                if (at < 600) furthest = minOf(furthest, it.tilt)
+                if (at in 100..250) latest = maxOf(latest, it.ornament)
+                if (at in 400..640) { held++; resting = it.tilt; assertEquals("$style moves at $at ms", -8f, it.tilt, 1.8f) }
+                if (at in 700..1_250) other = maxOf(other, it.tilt)
+                if (at in 200..2_150) assertTrue("$style looks at $at ms", it.blink > 0.95f)
+            }
+            assertTrue("$style takes $arrived ms", arrived in 80L..230L)
+            assertTrue("$style leans to $furthest, rests at $resting, then $other", furthest < resting - 0.6f && other > 5.5f)
+            assertTrue("$style is not seen holding", held > 5)
+            assertTrue("$style ornament at $latest", latest > 5f)
+            val after = stage.pet.advance(stage.now)
+            assertEquals(0f, after.tilt, 1.5f)
+            assertEquals(0f, after.blink, 0.01f)
+        }
+    }
+
+    @Test
+    fun theCatDropsItsEarsAndPricksThemUpAwake() {
+        val stage = Stage()
+        stage.run(1_000)
+        stage.pet.sway(stage.now)
+        val start = stage.now
+        stage.run(3_400) {
+            val at = stage.now - start
+            if (at in 350..1_150) assertTrue("ears ${it.ear} ${it.farEar} at $at", it.ear < -25f && it.farEar > 50f && it.blink > 0.95f)
+            if (at in 1_480..1_650) assertTrue("ears ${it.ear} at $at, eyes ${it.blink}", it.ear > 3f)
+        }
+        assertEquals(0f, stage.pet.advance(stage.now).farEar, 1f)
+    }
+
+    @Test
+    fun whatItDoesByItselfFitsTheWindowInEverySize() {
+        for (style in styles) for (size in CapsuleSize.entries) {
+            val picture = ImageIO.read(File("../app/src/main/assets/capsule/${style.wire}_active.png"))
+            val rig = requireNotNull(CapsulePetRigs.of(style, CapsulePeekPose.ACTIVE))
+            val window = CapsuleMetrics.compute(style, size, peekPose = CapsulePeekPose.ACTIVE)
+            val height = window.visualHeightDp.toFloat()
+            val width = height * rig.aspect
+            val unit = height / PET_DESIGN_HEIGHT_DP
+            val margin = (window.windowHeightDp - height) / 2f
+            val mesh = CapsulePetMesh(rig, lifted = false)
+            val stage = Stage(style)
+            var out = 0f
+            var top = 0f
+            var bottom = height
+            stage.run(1_000)
+            // Rocking first, then a look around: long enough for both to come up several times.
+            repeat(4) {
+                stage.pet.sway(stage.now)
+                stage.run(12_000) { frame ->
+                    mesh.deform(frame, width, height, unit)
+                    for (row in 0..CapsulePetMesh.ROWS) for (column in 0..CapsulePetMesh.COLUMNS) {
+                        val px = (column * picture.width / CapsulePetMesh.COLUMNS).coerceAtMost(picture.width - 1)
+                        val py = (row * picture.height / CapsulePetMesh.ROWS).coerceAtMost(picture.height - 1)
+                        // Wisps of hair that are hardly there do not count.
+                        if (picture.getRGB(px, py) ushr 24 < 128) continue
+                        val i = (row * (CapsulePetMesh.COLUMNS + 1) + column) * 2
+                        out = maxOf(out, width - mesh.points[i])
+                        top = minOf(top, mesh.points[i + 1])
+                        bottom = maxOf(bottom, mesh.points[i + 1])
+                    }
+                    for (spark in stage.pet.sparks) if (spark.alpha > 0.05f) {
+                        val reach = spark.size * spark.pop * unit
+                        assertTrue("$style $size ${spark.kind} at ${spark.out}", spark.out * unit + reach <= window.windowWidthDp + 0.5f)
+                        assertTrue("$style $size ${spark.kind} at ${spark.y}", abs(spark.y) * unit + reach <= window.windowHeightDp / 2f + 0.5f)
+                    }
+                }
+            }
+            assertTrue("$style $size reaches ${out}dp of ${window.windowWidthDp}", out <= window.windowWidthDp)
+            assertTrue("$style $size reaches from $top to $bottom of $height, margin $margin", top >= -margin && bottom <= height + margin)
+        }
+    }
+
+    @Test
     fun aPetLeftAloneAlmostStopsDrawing() {
         for (pose in listOf(CapsulePeekPose.ACTIVE, CapsulePeekPose.ALERT, CapsulePeekPose.IDLE)) {
             val stage = Stage(pose = pose)
