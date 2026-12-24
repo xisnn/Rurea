@@ -7,6 +7,7 @@ import React, { useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/native';
 
+import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useTheme } from '../design/theme';
 import { typography } from '../design/typography';
@@ -96,7 +97,7 @@ export function AgentHealthChecklistCard({
   const readyCount = items.filter((item) => item.ok).length;
 
   return (
-    <View style={styles.card}>
+    <HandCard style={styles.card}>
       <View style={styles.header}>
         <View style={styles.headerMain}>
           <Text style={styles.title}>本机独立运行自检</Text>
@@ -127,7 +128,7 @@ export function AgentHealthChecklistCard({
           focusKey={focusKeys?.[item.key]}
         />
       ))}
-    </View>
+    </HandCard>
   );
 }
 

@@ -8,9 +8,12 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HAND_CLEAR, useHand, type HandLook } from '../design/handLook';
 import { useTheme } from '../design/theme';
-import { typography } from '../design/typography';
+import { handFace, typography } from '../design/typography';
 import { useNav } from '../nav/NavHost';
+import { InkMark, InkPaper } from './Ink';
+import { LineIcon } from './LineIcon';
 
 export function Header({
   title,
@@ -34,7 +37,8 @@ export function Header({
   const insets = useSafeAreaInsets();
   const nav = useNav();
   const back = showBack ?? (onBack ? true : nav.canGoBack);
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHand();
+  const styles = useMemo(() => makeStyles(tv, hand), [hand, tv]);
   const goBack = onBack ?? nav.pop;
 
   return (
@@ -49,11 +53,12 @@ export function Header({
             style={styles.backBtn}
             hitSlop={12}
           >
-            <Text style={styles.backIcon}>‹</Text>
+            {hand ? <LineIcon name="back" size={24} color={hand.brand} /> : <Text style={styles.backIcon}>‹</Text>}
           </Pressable>
         ) : null}
 
         <View style={styles.titleGroup}>
+          {hand ? <InkMark seed={2} style={styles.mark} /> : null}
           <Text fit accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]} numberOfLines={1}>
             {title}
           </Text>
@@ -67,11 +72,17 @@ export function Header({
 
         {right ? <View style={styles.right}>{right}</View> : null}
       </View>
+      {/* 往上滚的内容在标题下面淡进纸里，不用一条线切开。 */}
+      {hand ? <InkPaper fade style={styles.fade} /> : null}
     </View>
   );
 }
 
-function makeStyles(tv: ReturnType<typeof useTheme>) {
+/** 标题下面那段渐隐的高度；页面内容要让出 `HAND_HEADER_ROOM`，停在顶上时才不会被盖住。 */
+const FADE = 16;
+export const HAND_HEADER_ROOM = 18;
+
+function makeStyles(tv: ReturnType<typeof useTheme>, hand: HandLook | null) {
   const { colors, layout, radius, space, type } = tv;
   return StyleSheet.create({
     wrap: {
@@ -79,7 +90,10 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingBottom: space.sm,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
+      ...(hand ? { backgroundColor: HAND_CLEAR, borderBottomWidth: 0, paddingBottom: 0, zIndex: 1 } : null),
     },
+    fade: { position: 'absolute', left: 0, right: 0, bottom: -FADE, height: FADE },
+    mark: { left: -5, right: -6, bottom: 1, height: 12 },
     row: {
       minHeight: layout.controlHeight,
       flexDirection: 'row',
@@ -96,8 +110,9 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       justifyContent: 'center',
     },
     backIcon: { color: colors.brand, fontSize: 30, marginTop: -4 },
-    titleGroup: { flex: 1, minWidth: 0 },
-    title: { ...typography.heading, color: colors.text },
+    // 手绘时标题只占自己那么宽，笔痕才跟得上字。
+    titleGroup: hand ? { flexShrink: 1, minWidth: 0, marginRight: 'auto' } : { flex: 1, minWidth: 0 },
+    title: { ...typography.heading, color: colors.text, ...(hand ? { ...handFace, color: hand.ink, fontSize: 22 } : null) },
     titleCompact: { ...typography.reading },
     subtitle: { color: colors.textSecondary, fontSize: type.xs, marginTop: 1 },
     right: { maxWidth: '48%', flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },

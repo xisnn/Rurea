@@ -21,8 +21,10 @@ import {
   HIG_ROW_VALUE_SIZE,
   higConcentricRadius,
 } from '../design/higLayout';
+import { HAND_CLEAR, useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
+import { InkLine, InkRound, inkSeed } from '../components/Ink';
 import { LineIcon } from '../components/LineIcon';
 import type { LineIconName } from '../design/lineIcons';
 
@@ -48,9 +50,14 @@ export function SettingsInsetRow({
   styles: SettingsStyles;
 }) {
   const { colors } = useTheme();
+  const hand = useHand();
   return (
     <>
-      {divider ? <View style={styles.insetIconDivider} /> : null}
+      {divider ? (
+        <View style={[styles.insetIconDivider, hand && handStyles.clear]}>
+          {hand ? <InkLine seed={8} color={hand.rule} style={handStyles.rule} /> : null}
+        </View>
+      ) : null}
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -58,18 +65,24 @@ export function SettingsInsetRow({
         accessibilityLabel={accessibilityLabel ?? title}
         style={styles.groupRow}
       >
-        <View style={styles.groupIconTile}>
-          <LineIcon name={icon} size={19} color={colors.brand} />
+        <View style={[styles.groupIconTile, hand && handStyles.clear]}>
+          {hand ? <InkRound seed={inkSeed(icon)} stroke={0} slip={0} lifted={false} inset={1} fill={hand.wash} /> : null}
+          <LineIcon name={icon} size={19} color={hand?.ink ?? colors.brand} />
         </View>
         <Text style={styles.groupTitle} numberOfLines={1}>{title}</Text>
         {value ? (
           <Text style={styles.groupValue} numberOfLines={1}>{value}</Text>
         ) : null}
-        <Text style={styles.groupChevron} accessible={false}>›</Text>
+        {hand ? <LineIcon name="forward" size={14} color={hand.soft} /> : <Text style={styles.groupChevron} accessible={false}>›</Text>}
       </Pressable>
     </>
   );
 }
+
+const handStyles = StyleSheet.create({
+  clear: { backgroundColor: HAND_CLEAR },
+  rule: { position: 'absolute', left: 0, right: 12, top: -1.75 },
+});
 
 export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
   const C = tv.colors;

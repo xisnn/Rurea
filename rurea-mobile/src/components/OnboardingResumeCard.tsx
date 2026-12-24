@@ -2,9 +2,11 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text, tr } from '../i18n/native';
 import { resumeCardStep, steps, type OnboardingState, type OnboardingStep } from '../core/onboarding';
+import { useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 import { layout, radius, space } from '../design/tokens';
 import { typography } from '../design/typography';
+import { InkBox } from './Ink';
 import { MotionPressable as Pressable } from './MotionPressable';
 
 const nextStepCopy: Record<OnboardingStep, string> = {
@@ -17,10 +19,12 @@ export function OnboardingResumeCard({ state, onContinue, onDismiss }: {
   state: OnboardingState; onContinue: (step: OnboardingStep) => void; onDismiss: () => void;
 }) {
   const { colors: c } = useTheme();
+  const hand = useHand();
   const next = resumeCardStep(state);
   if (!next || state.cardDismissed) return null;
   return (
-    <View style={[styles.card, { borderColor: c.borderStrong, backgroundColor: c.bg }]} accessibilityLiveRegion="polite">
+    <View style={[styles.card, hand ? styles.bare : { borderColor: c.borderStrong, backgroundColor: c.bg }]} accessibilityLiveRegion="polite">
+      {hand ? <InkBox seed={18} radius={18} stroke={1.5} /> : null}
       <View style={styles.headRow}>
         <Text style={[styles.kicker, { color: c.brand }]}>继续配置</Text>
         {state.chatOnly ? <Text style={[styles.chatOnlyTag, { color: c.textSecondary }]}>当前只聊天 · 手机操作未就绪</Text> : null}
@@ -50,6 +54,7 @@ export function OnboardingResumeCard({ state, onContinue, onDismiss }: {
 
 const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, padding: space.lg, gap: space.sm, marginHorizontal: layout.screenPadding, marginBottom: space.md },
+  bare: { borderWidth: 0 },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   kicker: { ...typography.meta, fontWeight: '600' },
   chatOnlyTag: { fontSize: 12 },

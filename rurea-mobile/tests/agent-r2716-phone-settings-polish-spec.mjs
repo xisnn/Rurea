@@ -474,9 +474,10 @@ test('home approval capsule keeps its intrinsic width and checklist reveals all 
   const h = componentHarness('components/SettingsRows.tsx', 'SettingsRow', {
     title: '安全与审批', trailing: 'capsule', capsule: { label: '均衡模式', tone: 'neutral' },
   });
-  const capsule = h.find(n => n.type === 'View' && n.children[0]?.children?.includes('均衡模式'));
+  const words = n => n.children.find(child => child?.children?.includes('均衡模式'));
+  const capsule = h.find(n => n.type === 'View' && words(n));
   assert.equal(flattenStyle(capsule.props.style).flexShrink, 0);
-  assert.equal(capsule.children[0].props.numberOfLines, 1);
+  assert.equal(words(capsule).props.numberOfLines, 1);
   const phone = componentHarness('components/PhoneHealthChecklist.tsx', 'PhoneHealthChecklist', {
     modelConfigured: false, phone: null, onAction() {},
   });

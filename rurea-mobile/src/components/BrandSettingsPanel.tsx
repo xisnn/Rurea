@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore 
 import { Image, StyleSheet, View } from 'react-native';
 import { Switch, Text } from '../i18n/native';
 
+import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { SectionLabel } from './ui';
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
@@ -158,7 +159,7 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
   return (
     <>
       <SectionLabel text="官方品牌主题" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         {focus.overlay}
         <View style={{ gap: space.sm + 2 }}>
           {brandIds.map(brand => {
@@ -207,10 +208,10 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
         <Text style={styles.hint}>
           即时切换头像、配色和通话背景，桌面图标保持不变。
         </Text>
-      </View>
+      </HandCard>
 
       <SectionLabel text="自定义名称" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <TextInput
           value={draft}
           onChangeText={value => setDraft(Array.from(value).slice(0, CUSTOM_NAME_MAX).join(''))}
@@ -241,10 +242,10 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
         <Text style={styles.hint}>
           当前显示名：{displayName}（最多 {CUSTOM_NAME_MAX} 字）。
         </Text>
-      </View>
+      </HandCard>
 
       <SectionLabel text="自定义头像图片" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <View style={styles.previewRow}>
           <Image accessible={false} source={previewAvatar} style={styles.previewAvatar} />
           <View style={{ flex: 1, gap: 3 }}>
@@ -276,10 +277,10 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
             <Text style={[styles.actionText, { color: C.onBrand }]}>选择图片</Text>
           </Pressable>
         </View>
-      </View>
+      </HandCard>
 
       <SectionLabel text="聊天显示" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <View style={styles.toggleRow}>
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={styles.capTitle}>聊天页悬浮人物头像</Text>
@@ -331,10 +332,10 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
             }}
           />
         </View>
-      </View>
+      </HandCard>
 
       <SectionLabel text="发送到桌面" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <Text style={styles.capTitle}>用自定义图片和名字生成专属桌面入口</Text>
         <Text style={[styles.capSub, { marginTop: 4 }]}>
           自定义名称「{displayName}」或自选头像可发送为专属桌面入口。
@@ -352,7 +353,7 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
             <Text style={[styles.actionText, { color: C.onBrand }]}>发送专属图标到桌面</Text>
           </Pressable>
         </View>
-      </View>
+      </HandCard>
     </>
   );
 }

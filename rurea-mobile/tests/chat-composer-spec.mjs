@@ -47,6 +47,7 @@ function harness(patch = {}) {
     './ThemedTextInput': { ThemedTextInput: 'TextInput' },
     './MotionCollapse': { MotionCollapse: 'MotionCollapse' },
     './LineIcon': { LineIcon: 'LineIcon' },
+    '../design/handLook': { useHand: () => null }, '../design/typography': { handFace: {} }, './Ink': { InkBox: 'InkBox', InkIcon: 'InkIcon', InkRound: 'InkRound' },
     './MotionPressable': { MotionPressable: 'Pressable' },
     './FileTypeBadge': { FileTypeBadge: 'FileTypeBadge' },
     '../core/voiceCall': load('core/voiceCall.ts', {}),

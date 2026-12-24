@@ -230,6 +230,8 @@ const EXPECTED = {
   'CapsulePetMotionTest.kt': 18,
   // 聊天页头像：手绘外圈与状态记号、简笔画平时只眨眼、答完才蹦、静止时停止重画。
   'ChatAvatarMotionTest.kt': 17,
+  // 手绘风格：框、圆、图标、梅枝、远山和纸纹都在自己的范围里，同一个种子每次画得一样。
+  'InkScenesTest.kt': 19,
   // 伙伴主动搭话：只看还新鲜的对话，问候要对得上现在的时间。
   'BuddyGreetingTest.kt': 8,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。

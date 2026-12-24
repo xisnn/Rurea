@@ -66,6 +66,7 @@ export const SETTINGS_STRINGS = {
   'item.textSize': '字号',
   'item.language': '语言',
   'item.theme': '外观主题',
+  'item.interfaceLook': '界面风格',
   'item.brand': '品牌与标识',
   'item.haptics': '交互触感反馈',
   'item.hapticIntensity': '震感档位',
@@ -119,6 +120,7 @@ export const SETTINGS_STRINGS = {
   'lowrisk.capsule.title': '全局悬浮胶囊',
   'search.alias.floatingCapsule': '悬浮球',
   'search.alias.textSize': '字体大小',
+  'search.alias.interfaceLook': '手绘 简笔画 画风 纸',
   // 看不懂现在的界面语言时，也能搜到。
   'search.alias.language': 'Language 言語 语言 English 日本語 中文',
   'lowrisk.group.footnote': '这两项随时可以改回，不影响任务能否执行。',

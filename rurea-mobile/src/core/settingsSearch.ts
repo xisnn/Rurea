@@ -126,6 +126,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
     [PREFERENCE, PAGE_APPEARANCE], undefined, ['search.alias.textSize']),
   pageItem('appearance_language', 'appearance', FOCUS_KEYS.LANGUAGE, 'item.language',
     [PREFERENCE, PAGE_APPEARANCE], undefined, ['search.alias.language']),
+  pageItem('appearance_look', 'appearance', FOCUS_KEYS.INTERFACE_LOOK, 'item.interfaceLook',
+    [PREFERENCE, PAGE_APPEARANCE], undefined, ['search.alias.interfaceLook']),
   pageItem('appearance_theme', 'appearance', 'theme', 'item.theme', [PREFERENCE, PAGE_APPEARANCE]),
   pageItem('appearance_brand', 'appearance', 'brand', 'item.brand', [PREFERENCE, PAGE_APPEARANCE]),
   pageItem('appearance_haptics', 'appearance', 'haptics', 'item.haptics', [PREFERENCE, PAGE_APPEARANCE]),

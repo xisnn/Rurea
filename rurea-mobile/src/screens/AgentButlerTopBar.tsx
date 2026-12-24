@@ -12,6 +12,8 @@ import type { AgentSessionSummary, AgentSnapshot } from '../core/agent';
 import { truncateSessionTitle } from '../core/agentPersistence';
 import { haptic } from '../design/haptics';
 import { useTheme } from '../design/theme';
+import { useHand } from '../design/handLook';
+import { InkMark, InkRound } from '../components/Ink';
 import { LineIcon } from '../components/LineIcon';
 
 export interface AgentButlerTopBarProps {
@@ -54,6 +56,7 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
   onStop,
 }: AgentButlerTopBarProps) {
   const tv = useTheme();
+  const hand = useHand();
   const [titleDraft, setTitleDraft] = useState('');
   const previousSessionId = useRef(activeSession?.id);
 
@@ -99,7 +102,8 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
           accessibilityLabel="打开侧边栏"
           style={styles.iconBtn}
         >
-          <LineIcon name="menu" size={20} color={tv.colors.text} />
+          <InkRound seed={3} />
+          <LineIcon name="menu" size={hand ? 22 : 20} color={hand?.ink ?? tv.colors.text} />
           {backgroundConnected ? <View style={styles.bgHeaderDot} /> : null}
         </Pressable>
 
@@ -143,6 +147,7 @@ export const AgentButlerTopBar = React.memo(function AgentButlerTopBar({
               accessibilityHint="长按查看会话详情与缓存用量"
               style={styles.sessionTitleHit}
             >
+              {activeSession ? <InkMark seed={2} style={{ left: 2, right: 0, top: '50%', height: 12, marginTop: 1 }} /> : null}
               <Text raw={!isDefaultTitle(activeSession?.title)} style={styles.sessionTitle} numberOfLines={1} ellipsizeMode="tail">
                 {activeSession ? truncateSessionTitle(activeSession.title, 14) : ''}
               </Text>

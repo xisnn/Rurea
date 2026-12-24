@@ -18,6 +18,7 @@ import { setTextSize, setUiLanguage, UI_LANGUAGES, type TextSize, type UiLanguag
 import { Landscape, landscapeHeight } from './Landscape';
 import { LETTERS_OUT_MS, LetterBlurWarmUp, LetterSwap } from './LetterSwap';
 import { LineIcon } from './LineIcon';
+import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { useFocusHighlight } from './SettingsRows';
 import { SlideSegmented } from './SlideSegmented';
@@ -69,7 +70,7 @@ export function LanguageTextPanel() {
 
   const current = UI_LANGUAGES.find(item => item.id === language)!;
   return (
-    <View style={styles.card} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
+    <HandCard over style={styles.card} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
       <View style={[styles.preview, { paddingBottom: landscapeHeight(width || 340) + tv.space.md }]}>
         <View style={styles.bubble}>
           <LetterSwap text={tr('明天要带伞吗？')} leaving={leaving} style={styles.ask} />
@@ -106,7 +107,7 @@ export function LanguageTextPanel() {
         </Pressable>
       </View>
       <LanguageMenu open={menuOpen} language={language} onChoose={choose} onClose={() => setMenuOpen(false)} />
-    </View>
+    </HandCard>
   );
 }
 

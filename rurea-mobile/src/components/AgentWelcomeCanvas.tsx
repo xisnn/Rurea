@@ -15,6 +15,8 @@ import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'reac
 import { Text, tr } from '../i18n/native';
 
 import { BuddyAvatar, useBuddyAvatar } from './BuddyAvatar';
+import { InkBox, InkMark, InkRound, inkSeed, InkStar } from './Ink';
+import { LineIcon } from './LineIcon';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { OpticalCapsule } from './OpticalCapsule';
 import { RemovableRows } from './RemovableRows';
@@ -22,8 +24,9 @@ import { RureaLiveAvatar } from './RureaLiveAvatar';
 import { HIG_GROUP_RADIUS, HIG_INSET_MARGIN } from '../design/higLayout';
 import { haptic } from '../design/haptics';
 import { continuity, MOTION, useMotionPreference } from '../design/motion';
+import { HAND_CLEAR, useHand, type HandLook } from '../design/handLook';
 import { useTheme } from '../design/theme';
-import { typography } from '../design/typography';
+import { handFace, typography } from '../design/typography';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
 import type {
   AgentSessionSummary,
@@ -330,7 +333,8 @@ export function AgentWelcomeCanvas({
   /** 伙伴用的是会动的简笔画头像 */
   const buddySketch = Boolean(useBuddyAvatar(buddySession?.buddyId ? buddySession.avatar : undefined)?.sketch);
   const reduceMotion = useMotionPreference();
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHand();
+  const styles = useMemo(() => makeStyles(tv, hand), [hand, tv]);
   const [whisperState, setWhisperState] = useState<{ index: number; text: string | null; visible: boolean }>({
     index: -1,
     text: null,
@@ -698,6 +702,8 @@ export function AgentWelcomeCanvas({
     }
   };
 
+  const peekInk = (seed: number) => (hand ? <InkBox seed={seed} radius={18} stroke={1.2} lifted={false} slip={0} line={hand.soft} /> : null);
+  const iconInk = hand ? <InkRound seed={16} stroke={1.1} slip={1.4} lifted={false} fill={hand.wash} /> : null;
   const avatarRetreated = expanded;
   const topCard = memoryCards[0];
   const topCardTitle =
@@ -709,7 +715,9 @@ export function AgentWelcomeCanvas({
       ? welcomeCache?.collapsedPreview || topCard?.reason || ''
       : topCard?.reason || '';
 
-  const greetingNode = buddyGreeting ? (
+  const greetingNode = hand && !buddyGreeting ? (
+    <HandGreeting text={tr(`${greeting(hour)}，我是 ${displayName}`)} name={displayName} styles={styles} />
+  ) : buddyGreeting ? (
     <Text style={styles.title}>{buddyGreeting}</Text>
   ) : (
     <Text style={styles.title}>{greeting(hour)}，我是 {displayName}</Text>
@@ -789,6 +797,7 @@ export function AgentWelcomeCanvas({
 
           {!isBuddy && !avatarRetreated && whisperState.visible && whisperState.text ? (
             <View style={styles.whisperPill} accessibilityLiveRegion="polite">
+              {hand ? <InkBox seed={12} radius={14} stroke={1.1} over={9} slip={2} lifted={false} line={hand.soft} fill={hand.wash} /> : null}
               <View style={styles.whisperDot} />
               <Text style={styles.whisperText}>{whisperState.text}</Text>
             </View>
@@ -852,7 +861,7 @@ export function AgentWelcomeCanvas({
                         : [{ translateY: topPeekTranslateY }, { scaleX: topPeekScaleX }],
                     },
                   ]}
-                />
+                >{peekInk(31)}</Animated.View>
               ) : null}
               {hasMemoryDeck && memoryCards.length > 2 ? (
                 <Animated.View
@@ -867,7 +876,7 @@ export function AgentWelcomeCanvas({
                         : [{ translateY: bottomPeek2TranslateY }, { scaleX: bottomPeek2ScaleX }],
                     },
                   ]}
-                />
+                >{peekInk(32)}</Animated.View>
               ) : null}
               {hasMemoryDeck && memoryCards.length > 1 ? (
                 <Animated.View
@@ -882,7 +891,7 @@ export function AgentWelcomeCanvas({
                         : [{ translateY: bottomPeek1TranslateY }, { scaleX: bottomPeek1ScaleX }],
                     },
                   ]}
-                />
+                >{peekInk(33)}</Animated.View>
               ) : null}
 
               {hasMemoryDeck && topCard ? (
@@ -902,7 +911,9 @@ export function AgentWelcomeCanvas({
                     accessibilityHint="向上滑动或轻点展开更多建议，左右滑动可忽略此条"
                     style={styles.collapsedCard}
                   >
+                    {hand ? <InkBox seed={15} radius={18} stroke={1.7} over={17} /> : null}
                     <View style={styles.collapsedIconBox} accessible={false}>
+                      {iconInk}
                       <Text style={styles.collapsedIcon}>{topCard.icon ?? '❖'}</Text>
                     </View>
                     <View style={styles.collapsedMain}>
@@ -913,6 +924,7 @@ export function AgentWelcomeCanvas({
                         {topCardPreview}
                       </Text>
                     </View>
+                    {hand ? <LineIcon name="forward" size={15} color={hand.soft} /> : null}
                   </Pressable>
                 </SwipeableWelcomeCard>
               ) : (
@@ -926,8 +938,10 @@ export function AgentWelcomeCanvas({
                   accessibilityHint="轻点展开四条可以直接开始的任务"
                   style={styles.collapsedCard}
                 >
+                  {hand ? <InkBox seed={15} radius={18} stroke={1.7} over={17} /> : null}
                   <View style={styles.collapsedIconBox} accessible={false}>
-                    <Text style={styles.collapsedIcon}>✦</Text>
+                    {iconInk}
+                    {hand ? <InkStar size={17} color={hand.brand} /> : <Text style={styles.collapsedIcon}>✦</Text>}
                   </View>
                   <View style={styles.collapsedMain}>
                     <Text style={styles.collapsedTitle} numberOfLines={1}>
@@ -937,6 +951,7 @@ export function AgentWelcomeCanvas({
                       展开看看四条可以直接开始的任务
                     </Text>
                   </View>
+                  {hand ? <LineIcon name="forward" size={15} color={hand.soft} /> : null}
                 </Pressable>
               )}
             </Animated.View>
@@ -968,11 +983,13 @@ export function AgentWelcomeCanvas({
                       onDismiss={handleDismissCard}
                     >
                       <View style={styles.memoryCard}>
+                        {hand ? <InkBox seed={inkSeed(card.id)} radius={18} stroke={1.5} /> : null}
                         <View style={styles.memoryCardHead}>
                           <Text style={styles.memoryCardTitle} numberOfLines={1}>
                             {card.title}
                           </Text>
                           <View style={styles.memoryIconBadge} accessible={false}>
+                            {iconInk}
                             <Text style={styles.memoryIconGlyph}>{card.icon}</Text>
                           </View>
                         </View>
@@ -1012,9 +1029,10 @@ export function AgentWelcomeCanvas({
                         accessibilityLabel={`尝试任务：${item.title}`}
                         style={({ pressed }: { pressed: boolean }) => [
                           styles.promptCard,
-                          pressed ? { backgroundColor: tv.colors.bgCard, borderColor: tv.colors.borderStrong } : null,
+                          pressed && !hand ? { backgroundColor: tv.colors.bgCard, borderColor: tv.colors.borderStrong } : null,
                         ]}
                       >
+                        {hand ? <InkBox seed={41 + idx} radius={16} stroke={1.4} over={12} slip={2.4} /> : null}
                         <View style={styles.promptTitleRow}>
                           <View
                             style={[
@@ -1025,7 +1043,7 @@ export function AgentWelcomeCanvas({
                           <Text style={styles.promptTitle} numberOfLines={1}>
                             {item.title}
                           </Text>
-                          <Text style={styles.promptArrow} accessible={false}>↗</Text>
+                          {hand ? null : <Text style={styles.promptArrow} accessible={false}>↗</Text>}
                         </View>
                         <Text style={styles.promptSub} numberOfLines={2}>
                           {item.subtitle}
@@ -1043,8 +1061,30 @@ export function AgentWelcomeCanvas({
   );
 }
 
-function makeStyles(tv: ReturnType<typeof useTheme>) {
+/** 手绘风格的问候：整句换成手写字，名字下面垫一道笔痕。名字在句中的位置跟着语言走；一行放不下时按词换行。 */
+function HandGreeting({ text, name, styles }: { text: string; name: string; styles: ReturnType<typeof makeStyles> }) {
+  const at = text.lastIndexOf(name);
+  const words = (part: string) => part.split(/\s+/).filter(Boolean).map((word, i) => <Text raw key={i} style={styles.title}>{word}</Text>);
+  return (
+    <View accessible accessibilityLabel={text} style={styles.handGreeting}>
+      {words(at < 0 ? text : text.slice(0, at))}
+      {at < 0 ? null : (
+        <View>
+          <InkMark seed={6} style={styles.handNameMark} />
+          <Text raw style={[styles.title, styles.handName]}>{name}</Text>
+        </View>
+      )}
+      {at < 0 ? null : words(text.slice(at + name.length))}
+    </View>
+  );
+}
+
+function makeStyles(tv: ReturnType<typeof useTheme>, hand: HandLook | null) {
   const C = tv.colors;
+  /** 底色和边框由 Ink 画的那些块 */
+  const bare = hand ? { backgroundColor: HAND_CLEAR, borderWidth: 0, shadowOpacity: 0 } : null;
+  /** 手写字比同字号的宋体小一圈，放大一点才一样高 */
+  const written = (size: number) => (hand ? { ...handFace, fontSize: size } : null);
   const paperShadow = (shadowOpacity: number, shadowRadius: number, height: number) =>
     Platform.OS === 'ios' && !tv.isDark
       ? { shadowColor: '#2E243B', shadowOpacity, shadowRadius, shadowOffset: { width: 0, height } }
@@ -1079,6 +1119,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       letterSpacing: 0.2,
       marginBottom: tv.space.sm + 2,
       marginLeft: 4,
+      ...(hand ? { ...written(13.5), color: hand.soft } : null),
     },
     avatarSlot: {
       width: '100%',
@@ -1104,6 +1145,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.borderStrong,
       marginBottom: tv.space.sm,
+      ...bare,
     },
     whisperDot: {
       width: 6,
@@ -1115,6 +1157,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       ...capsuleTextStyle(12),
       color: C.text,
       fontWeight: '500',
+      ...written(13.5),
     },
     greetingStatic: {
       alignItems: 'center',
@@ -1129,7 +1172,11 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       color: C.text,
       ...typography.display,
       textAlign: 'center',
+      ...(hand ? { ...written(33), color: hand.ink } : null),
     },
+    handGreeting: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-end', columnGap: 9 },
+    handName: { color: hand?.brand },
+    handNameMark: { left: -6, right: -10, bottom: 4, height: 15 },
     heroSub: {
       color: C.textTertiary,
       ...typography.meta,
@@ -1164,6 +1211,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.borderStrong,
       ...paperShadow(0.035, 6, -1),
+      ...(hand ? { ...bare, height: 48 } : null),
     },
     // 下缘第一层背卡露出
     deckPeekBottom1: {
@@ -1177,6 +1225,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.borderStrong,
       ...paperShadow(0.04, 8, 2),
+      ...(hand ? { ...bare, height: 48 } : null),
     },
     // 下缘第二层更深折页露出（3 张卡时强化叠层景深）
     deckPeekBottom2: {
@@ -1189,6 +1238,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       backgroundColor: stackDeepBg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
+      ...(hand ? { ...bare, height: 44 } : null),
     },
     collapsedCard: {
       minHeight: 74,
@@ -1202,6 +1252,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
       ...paperShadow(0.055, 12, 3),
+      ...bare,
     },
     collapsedIconBox: {
       width: 36,
@@ -1212,6 +1263,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderColor: mistChipBorder,
       alignItems: 'center',
       justifyContent: 'center',
+      ...bare,
     },
     collapsedIcon: {
       color: mistCapsuleInk,
@@ -1229,6 +1281,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       color: C.text,
       fontSize: 15.5,
       fontWeight: '600',
+      ...(hand ? { ...written(17.5), color: hand.ink } : null),
     },
     collapsedPreview: {
       color: C.textSecondary,
@@ -1250,6 +1303,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderColor: C.border,
       gap: 10,
       ...paperShadow(0.045, 10, 3),
+      ...bare,
     },
     memoryCardHead: {
       flexDirection: 'row',
@@ -1263,6 +1317,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       fontSize: 16,
       fontWeight: '600',
       letterSpacing: 0.15,
+      ...(hand ? { ...written(17.5), color: hand.ink } : null),
     },
     memoryIconBadge: {
       width: 28,
@@ -1273,6 +1328,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderColor: mistChipBorder,
       alignItems: 'center',
       justifyContent: 'center',
+      ...bare,
     },
     memoryIconGlyph: {
       color: mistCapsuleInk,
@@ -1292,6 +1348,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       backgroundColor: mistCapsuleBg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: mistCapsuleBorder,
+      ...(hand ? { backgroundColor: hand.wash, borderWidth: 1, borderColor: hand.soft } : null),
     },
     memoryCardCtaText: {
       color: mistCapsuleInk,
@@ -1304,6 +1361,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       letterSpacing: 0.2,
       marginBottom: tv.space.sm + 2,
       marginLeft: 4,
+      ...(hand ? { ...written(14.5), color: hand.soft } : null),
     },
     promptGrid: {
       flexDirection: 'row',
@@ -1320,6 +1378,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
       gap: 6,
+      ...bare,
     },
     promptTitleRow: {
       flexDirection: 'row',
@@ -1336,6 +1395,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       color: C.text,
       fontSize: tv.type.sm,
       fontWeight: '600',
+      ...(hand ? { ...written(14.5), color: hand.ink } : null),
     },
     promptArrow: {
       color: C.textTertiary,

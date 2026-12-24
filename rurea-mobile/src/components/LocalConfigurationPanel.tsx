@@ -15,6 +15,7 @@ import { backupSummary } from '../core/backupSummary';
 import { localConfiguration as config } from '../core/localConfiguration';
 import type { AgentDeliverable } from '../core/agent';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { HandCard } from './HandCard';
 import { MotionPressable } from './MotionPressable';
 import { ThemedTextInput } from './ThemedTextInput';
 import { useDialog } from './RureaDialog';
@@ -147,7 +148,7 @@ export function LocalConfigurationPanel({
   return (
     <>
       {showPause ? (
-      <View
+      <HandCard
         style={[
           groupCard,
           {
@@ -191,10 +192,10 @@ export function LocalConfigurationPanel({
             }
           }}
         />
-      </View>
+      </HandCard>
       ) : null}
 
-      <View style={groupCard}>
+      <HandCard style={groupCard}>
         <CollapsibleDrawer title="产出文件库" open={section === 'files'} disabled={busy} overlay={filesFocus.overlay}
           onToggle={() => {
             setSection(section === 'files' ? null : 'files');
@@ -302,7 +303,7 @@ export function LocalConfigurationPanel({
             </View>
           </View>
         </CollapsibleDrawer>
-      </View>
+      </HandCard>
     </>
   );
 }

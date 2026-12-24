@@ -48,6 +48,7 @@ class MainApplication : Application(), ReactApplication {
     ShareInbox.initialize(this)
     if (mainProcess) {
       ReactFontManager.getInstance().addCustomFont(this, "Rurea Reading", R.font.rurea_reading)
+      ReactFontManager.getInstance().addCustomFont(this, "Rurea Hand", R.font.rurea_hand)
       runCatching { com.dshpocket.agent.RureaBrowserManager.finishPendingDeletions(this) }
         .onFailure { android.util.Log.w("RureaBrowser", "Profile cleanup pending") }
     }

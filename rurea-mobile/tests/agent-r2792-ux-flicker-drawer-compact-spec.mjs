@@ -178,6 +178,9 @@ function createAnimatedHookHarness({ reduced = false, width = 411, height = 890,
       useTheme: () => ({ colors: { bg: '#131118', brand: '#A496C4', border: '#2D273A' }, type: {}, weight: {} }),
       useThemeOptional: () => ({ colors: { bg: '#131118', brand: '#A496C4' } }),
     },
+    '../design/handLook': { HAND_CLEAR: '#FFFFFF00', HandScope: 'HandScope', useHandLook: () => null },
+    './HandDecor': { HandPetals: 'HandPetals' },
+    './Ink': { HandRing: 'HandRing', InkBox: 'InkBox', InkLine: 'InkLine', InkMark: 'InkMark', InkPanel: 'InkPanel', InkRound: 'InkRound', inkSeed: () => 1 },
     './ChatSearch': { ChatSearch: 'ChatSearch' },
     './BuddyAvatar': { BuddyAvatar: 'BuddyAvatar' },
     './MotionModal': { MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim' },
@@ -268,6 +271,7 @@ test('floating avatar uses a theme-adaptive vertical gradient fade mask while ke
   // Verify pure gradient builder adapts across xuan-paper light, dark night, and Hotaru sakura backgrounds.
   const styleMod = loadSource('components/AgentButlerStyles.ts', {
     'react-native': { Platform: { OS: 'android' }, StyleSheet: { create: (x) => x, hairlineWidth: 1 } },
+    '../design/handLook': { HAND_CLEAR: '#FFFFFF00' },
   });
   assert.ok(
     styleMod.FLOATING_AVATAR_FEATHER_TAIL >= 24 && styleMod.FLOATING_AVATAR_FEATHER_TAIL <= 32,

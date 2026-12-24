@@ -7,6 +7,7 @@ import { DataBriefCard } from './DataBriefCard';
 import { AgentDeliverableList } from './AgentDeliverableCard';
 import { AgentMessageAttachments } from './AgentMessageAttachments';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
+import { HandRing, InkBox, inkSeed } from './Ink';
 import { LineIcon } from './LineIcon';
 import { MarkdownView } from './MarkdownView';
 import type { MessageMenuTarget } from './MessageMenu';
@@ -19,6 +20,7 @@ import { type AgentDeliverable, type AgentQueuedTask, type AgentThreadMessage } 
 
 import { sketchPaperFor } from '../core/brandArt';
 import { useBrandAvatar, useDisplayName } from '../core/useBrand';
+import { useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 
 import {BuddyAvatar} from './BuddyAvatar';
@@ -160,6 +162,12 @@ function MessageActions({ text, copyLabel, alignEnd, styles, onDelete }: {
   );
 }
 
+/** 手绘风格里用户气泡的底：一层错开的淡彩、一笔画完的框和一个小尖。 */
+export function BubbleInk({ text }: { text: string }) {
+  const hand = useHand();
+  return hand ? <InkBox seed={inkSeed(text)} radius={15} lifted={false} tail fill={hand.bubble} /> : null;
+}
+
 export const AgentUserBubble = React.memo(function AgentUserBubble({
   index,
   message,
@@ -175,6 +183,7 @@ export const AgentUserBubble = React.memo(function AgentUserBubble({
       {message.attachments?.length ? <AgentMessageAttachments attachments={message.attachments} /> : null}
       {hasText ? (
         <View {...hold} style={styles.userBubble}>
+          <BubbleInk text={message.text} />
           <Text raw style={styles.userText} selectable>{message.text}</Text>
         </View>
       ) : null}
@@ -200,7 +209,7 @@ export const QueuedMessageRow = React.memo(function QueuedMessageRow({task, styl
   };
   return <View style={styles.userRow}>
     {task.attachments?.length ? <AgentMessageAttachments attachments={task.attachments} /> : null}
-    {task.goal ? <View style={styles.userBubble}><Text raw selectable style={styles.userText}>{task.goal}</Text></View> : null}
+    {task.goal ? <View style={styles.userBubble}><BubbleInk text={task.goal} /><Text raw selectable style={styles.userText}>{task.goal}</Text></View> : null}
     {task.scheduled ? <View style={styles.queuePill}><Text style={styles.queueStatus}>定时任务 · 已排队</Text></View> : (
       <CollapsibleDrawer open={open} onToggle={() => setOpen(previous => !previous)}
         accessibilityLabel="排队消息操作" header={<Text style={[styles.queueStatus, { flex: 1 }]}>已排队 · 下一轮</Text>}
@@ -248,9 +257,9 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
               onPress={onBuddyAvatar}
               disabled={!onBuddyAvatar}
             >
-              <BuddyAvatar value={buddy.avatar} size={28}/>
+              <HandRing><BuddyAvatar value={buddy.avatar} size={28}/></HandRing>
             </Pressable>
-          ) : <Image source={avatar.small} style={[styles.historyAvatar, paper && { backgroundColor: paper[1] }]} resizeMode="cover" fadeDuration={0} />}
+          ) : <HandRing><Image source={avatar.small} style={[styles.historyAvatar, paper && { backgroundColor: paper[1] }]} resizeMode="cover" fadeDuration={0} /></HandRing>}
           <Text raw style={styles.assistantLabel}>{displayName}</Text>
         </View>
         {hasText ? <View {...hold}><MarkdownView text={text} inset={false} reply /></View> : null}

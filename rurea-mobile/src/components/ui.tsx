@@ -8,7 +8,9 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/native';
 import { HIG_INSET_MARGIN, HIG_SECTION_HEADER_SIZE } from '../design/higLayout';
+import { useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
+import { handFace } from '../design/typography';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
 
 /** Shared measured collapse; omitted `open` preserves initially open callers. */
@@ -216,6 +218,7 @@ export function Divider({ style }: { style?: object }) {
 /** 带标题的分组外上方轻标题（Apple HIG Inset Grouped：13sp 轻置卡片外上方，去横线噪音） */
 export function SectionLabel({ text, right }: { text: string; right?: string }) {
   const t = useTheme();
+  const hand = useHand();
   return (
     <View
       style={{
@@ -235,6 +238,7 @@ export function SectionLabel({ text, right }: { text: string; right?: string }) 
           lineHeight: 19,
           fontWeight: t.weight.medium,
           letterSpacing: 0.2,
+          ...(hand ? { ...handFace, color: hand.soft, fontSize: HIG_SECTION_HEADER_SIZE + 2 } : null),
         }}
       >
         {text}
