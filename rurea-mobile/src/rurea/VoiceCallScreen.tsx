@@ -9,6 +9,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type ImageSourcePropType,
 } from 'react-native';
 import { Text } from '../i18n/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -65,14 +66,19 @@ function BackgroundSheet({visible, selection, onClose, onSelect, onImport, onRes
   if (!visible) return null;
   // Lazy loading keeps the call screen's lightweight tree usable in JS-only hosts.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const {MotionModal: Modal, SheetPanel, SheetScrim} = require('../components/MotionModal') as typeof import('../components/MotionModal');
+  const {MotionModal: Modal, SheetContentScrollView, SheetPanel, SheetScrim} = require('../components/MotionModal') as typeof import('../components/MotionModal');
   const activeScene = getRureaSceneMode(selection);
-  const active = selection.kind === 'custom' ? 'custom' : selection.brand === 'hotaru' ? 'hotaru' : selection.renderMode ?? 'live2d';
-  const choices = [
-    {id: 'live2d', title: brandNames.rurea, detail: '实时 2.5D', label: 'Rurea · 2.5D 实时立绘', image: require('./assets/call-rurea-v2.jpg')},
-    {id: 'static', title: brandNames.rurea, detail: '经典静图', label: 'Rurea · 经典静图', image: brandArt.rurea.callBackground},
-    {id: 'hotaru', title: brandNames.hotaru, detail: '樱粉立绘', label: brandNames.hotaru, image: brandArt.hotaru.callBackground},
-  ] as const;
+  const activeMode = selection.kind === 'custom' ? 'custom' : selection.renderMode ?? (selection.brand === 'rurea' ? 'live2d' : 'static');
+  const isActive = (choice: CallBackgroundSelection) =>
+    choice.kind === 'builtin' && selection.kind === 'builtin' && choice.brand === selection.brand && (choice.renderMode ?? 'static') === activeMode;
+  const rows: {title: string; detail: string; label: string; image: ImageSourcePropType; value: CallBackgroundSelection}[][] = [[
+    {title: brandNames.rurea, detail: '实时 2.5D', label: 'Rurea · 2.5D 实时立绘', image: require('./assets/call-rurea-v2.jpg'), value: {kind: 'builtin', brand: 'rurea', renderMode: 'live2d', scene: activeScene}},
+    {title: brandNames.rurea, detail: '经典静图', label: 'Rurea · 经典静图', image: brandArt.rurea.callBackground, value: {kind: 'builtin', brand: 'rurea', renderMode: 'static', scene: activeScene}},
+    {title: brandNames.rurea, detail: '简笔画', label: 'Rurea · 简笔画', image: require('./assets/call-rurea-sketch.jpg'), value: {kind: 'builtin', brand: 'rurea', renderMode: 'sketch', scene: activeScene}},
+  ], [
+    {title: brandNames.hotaru, detail: '樱粉立绘', label: 'Hotaru · 樱粉立绘', image: brandArt.hotaru.callBackground, value: {kind: 'builtin', brand: 'hotaru'}},
+    {title: brandNames.hotaru, detail: '简笔画', label: 'Hotaru · 简笔画', image: require('./assets/call-hotaru-sketch.jpg'), value: {kind: 'builtin', brand: 'hotaru', renderMode: 'sketch'}},
+  ]];
   return <Modal transparent visible={visible} animationType="fade" sheet statusBarTranslucent onRequestClose={onClose}>
     <View style={styles.sheetRoot}>
       <Pressable accessibilityRole="button" accessibilityLabel="关闭通话背景选择" feedback="none" onPress={onClose} style={StyleSheet.absoluteFill}>
@@ -87,20 +93,25 @@ function BackgroundSheet({visible, selection, onClose, onSelect, onImport, onRes
           </Pressable>
         </View>
         <Text style={[styles.sheetHint, {color: colors.textSecondary}]}>选择立绘或导入图片，切换不打断通话</Text>
-        <View style={styles.backgroundChoices}>
-          {choices.map(({id, title, detail, label, image}) => (
-            <Pressable key={id} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected: active === id}}
-              feedback="button" onPress={() => onSelect(id === 'hotaru' ? {kind: 'builtin', brand: 'hotaru'} : {kind: 'builtin', brand: 'rurea', renderMode: id, scene: activeScene})}
-              style={[styles.backgroundChoice, {borderColor: active === id ? colors.brand : colors.border, backgroundColor: active === id ? colors.brandWash : colors.bgRaised}]}>
-              <Image source={image} resizeMode="cover" style={styles.backgroundPreview} />
-              <View style={styles.backgroundChoiceLabel}>
-                <Text style={[styles.backgroundName, {color: colors.text}]}>{title}</Text>
-                <Text style={{fontSize: 12, color: active === id ? colors.brand : colors.textSecondary}}>{detail}</Text>
-              </View>
-            </Pressable>
-          ))}
+        <SheetContentScrollView style={styles.sheetBody} showsVerticalScrollIndicator={false}>
+        <View style={styles.backgroundRows}>
+          {rows.map((row, index) => <View key={index} style={styles.backgroundChoices}>
+            {row.map(({title, detail, label, image, value}) => {
+              const chosen = isActive(value);
+              return <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected: chosen}}
+                feedback="button" onPress={() => onSelect(value)}
+                style={[styles.backgroundChoice, {borderColor: chosen ? colors.brand : colors.border, backgroundColor: chosen ? colors.brandWash : colors.bgRaised}]}>
+                <Image source={image} resizeMode="cover" style={styles.backgroundPreview} />
+                <View style={styles.backgroundChoiceLabel}>
+                  <Text style={[styles.backgroundName, {color: colors.text}]}>{title}</Text>
+                  <Text style={{fontSize: 12, color: chosen ? colors.brand : colors.textSecondary}}>{detail}</Text>
+                </View>
+              </Pressable>;
+            })}
+            {row.length < rows[0].length && <View style={styles.backgroundGap} />}
+          </View>)}
         </View>
-        {active === 'live2d' && <View style={styles.sceneSection}>
+        {activeMode === 'live2d' && <View style={styles.sceneSection}>
           <Text style={[styles.sceneSectionTitle, {color: colors.textSecondary}]}>Rurea 自然场景</Text>
           <View style={styles.sceneChoices}>
             {RUREA_SCENE_OPTIONS.map(option => {
@@ -134,6 +145,7 @@ function BackgroundSheet({visible, selection, onClose, onSelect, onImport, onRes
           </Pressable>
         </View>}
         {!!error && <Text style={[styles.sheetError, {color: colors.danger}]}>{error}</Text>}
+        </SheetContentScrollView>
       </SheetPanel>
     </View>
   </Modal>;
@@ -357,6 +369,9 @@ export function VoiceCallScreen({focused}: {focused: boolean}) {
     });
   }
 
+  const interruptible = call.state === 'Speaking' || call.state === 'Thinking';
+  // The sketch smiles back at a tap, also while there is nothing to interrupt.
+  const playful = active && background.kind === 'builtin' && background.renderMode === 'sketch';
   const hotaru = (background.kind === 'builtin' ? background.brand : brand) === 'hotaru';
   const darkChrome = resolveVoiceCallDarkChrome({
     isDark,
@@ -446,8 +461,8 @@ export function VoiceCallScreen({focused}: {focused: boolean}) {
       </View>
       <BackgroundSheet visible={backgroundSheetOpen} selection={background} onClose={() => setBackgroundSheetOpen(false)} onSelect={chooseBackground} onImport={() => void importBackground()} onReset={resetBackgroundToDefault} importing={backgroundImporting} error={backgroundError} />
     </View>
-    <Pressable accessibilityRole="button" accessible={call.state === 'Speaking' || call.state === 'Thinking'} accessibilityLabel="打断播报" disabled={call.state !== 'Speaking' && call.state !== 'Thinking'}
-      onPress={() => { setInterruptSeq(seq => seq + 1); void callCommand('interrupt'); }} feedback="none" style={styles.portraitTarget} />
+    <Pressable accessibilityRole="button" accessible={interruptible} accessibilityLabel="打断播报" disabled={!interruptible && !playful}
+      onPress={() => { setInterruptSeq(seq => seq + 1); if (interruptible) void callCommand('interrupt'); }} feedback="none" style={styles.portraitTarget} />
     <View style={[styles.footer, {paddingBottom: Math.max(20, insets.bottom + 10), experimental_backgroundImage: fog}]} pointerEvents="box-none">
       {call.state === 'Error' ? <View style={[styles.caption, {backgroundColor: paper, borderColor: paperBorder}]}>
         <Text style={[styles.subtitle, {color: ink}]}>{call.status}</Text>
@@ -501,14 +516,15 @@ const styles = StyleSheet.create({
   packLink: {minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center'},
   recoveryBtn: {flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12},
   sheetRoot: {flex: 1, justifyContent: 'flex-end'},
-  sheetPanel: {borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 20, paddingTop: 10, minHeight: 300},
+  sheetPanel: {borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 20, paddingTop: 10, minHeight: 300, maxHeight: '90%'},
+  sheetBody: {flexGrow: 0, flexShrink: 1},
   sheetHandle: {width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(128,128,128,0.45)', alignSelf: 'center', marginBottom: 12},
   sheetTitleRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   sheetTitle: {fontSize: 20, fontWeight: '700'}, sheetClose: {minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center'},
   sheetCloseText: {fontSize: 30, lineHeight: 32, fontWeight: '300'}, sheetHint: {fontSize: 13, marginBottom: 14},
-  backgroundChoices: {flexDirection: 'row', gap: 8},
-  backgroundChoice: {flex: 1, borderRadius: 16, borderWidth: 2, overflow: 'hidden'}, backgroundPreview: {width: '100%', height: 124},
-  backgroundChoiceLabel: {minHeight: 52, gap: 2, alignItems: 'center', justifyContent: 'center'},
+  backgroundRows: {gap: 8}, backgroundChoices: {flexDirection: 'row', gap: 8}, backgroundGap: {flex: 1, borderWidth: 2, borderColor: 'transparent'},
+  backgroundChoice: {flex: 1, borderRadius: 16, borderWidth: 2, overflow: 'hidden'}, backgroundPreview: {width: '100%', height: 104},
+  backgroundChoiceLabel: {minHeight: 48, gap: 2, alignItems: 'center', justifyContent: 'center'},
   backgroundName: {fontSize: 14, fontWeight: '600'},
   sceneSection: {marginTop: 14, gap: 8},
   sceneSectionTitle: {fontSize: 12, fontWeight: '600'},

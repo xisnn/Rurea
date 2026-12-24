@@ -168,7 +168,7 @@ test('chat refresh follows native thread commits and live state is scoped outsid
     assert.match(history, new RegExp(`export const ${component} = React\\.memo\\(function ${component}\\(`));
   }
   // The history row renders a plain static <Image> (brand-aware source), never the animated avatar.
-  assert.match(history, /<Image source=\{avatar\.source\}/);
+  assert.match(history, /<Image source=\{avatar\.small\}/);
   assert.match(history, /const avatar = useBrandAvatar\(\)/);
   assert.doesNotMatch(history, /<RureaLiveAvatar/);
   assert.match(streaming, /setRevealedLen[\s\S]*onAdvance\(\)/);

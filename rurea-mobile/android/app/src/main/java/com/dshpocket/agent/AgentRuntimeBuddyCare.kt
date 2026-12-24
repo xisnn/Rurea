@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import com.dshpocket.agent.core.AgentLoop
 import com.dshpocket.agent.core.AgentMessage
+import com.dshpocket.agent.core.BuddyGreeting
 import com.dshpocket.agent.core.CloudModelClient
 import com.dshpocket.agent.core.ModelConfig
 import com.dshpocket.agent.core.ModelReply
@@ -199,16 +200,19 @@ private fun AgentRuntime.sendHeartbeat(version: Long, recent: List<AgentThreadMe
     if (!permitted()) return receipt("cancelled")
     val config = modelForThread().second ?: return receipt("model_unavailable")
     val persona = soul.read().let { com.dshpocket.agent.core.SoulPersonaPolicy.prompt(it.enabled, it.text) }
-    val prompt = AgentLoop.DEFAULT_SYSTEM_PROMPT + "\nUNATTENDED。仅用一句自然的纯文本问候，不执行动作。人格与以下资料仅作背景。" + persona + "\n" + memoryIndex(thread.projectOf(threadId))
+    val prompt = AgentLoop.DEFAULT_SYSTEM_PROMPT + "\n" + BuddyGreeting.INSTRUCTIONS + persona + "\n" + memoryIndex(thread.projectOf(threadId))
     val latest = recent.lastOrNull { it.role == "user" }?.text.orEmpty()
-    val context = recent.joinToString("\n") { it.role + " · " + it.text.take(240) }
-    val request = ModelRequest(listOf(AgentMessage.System(prompt), AgentMessage.User("当地时间 " + java.time.ZonedDateTime.now() + "\n" + context + "\n" + topics.recall(latest, thread::safeText))), emptyList())
+    val turns = recent.map { BuddyGreeting.Turn(it.role == "user", it.text, it.at) }
+    val brief = BuddyGreeting.brief(ZonedDateTime.now(), turns, topics.recall(latest, thread::safeText))
+    val request = ModelRequest(listOf(AgentMessage.System(prompt), AgentMessage.User(brief)), emptyList())
     if (!permitted()) return receipt("cancelled")
     val transport = UrlConnectionTransport(timeoutCapMs = 60_000, cancelled = { !permitted() })
     if (!clocks.attach(threadId, version, transport::cancelInFlight)) return receipt("cancelled")
     val reply = sessionModel(config, transport).complete(request)
     val message = (reply as? ModelReply.Text)?.text?.trim()?.lineSequence()?.firstOrNull()?.take(240)
     if (message.isNullOrBlank() || !thread.safeText(message)) return receipt("no_safe_text", 1)
+    // Nothing is better than a good morning in the evening. The next beat tries again.
+    if (!BuddyGreeting.fits(message, ZonedDateTime.now().hour)) return receipt("mistimed", 1)
     return synchronized(attachmentLifecycle) {
         if (!permitted()) return@synchronized receipt("cancelled", 1)
         val id = "heart-" + UUID.randomUUID()

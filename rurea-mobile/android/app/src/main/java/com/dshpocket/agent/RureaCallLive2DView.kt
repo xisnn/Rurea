@@ -38,9 +38,10 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lightweight, strictly-offline Android WebView host for Rurea's zero-SDK WebGL2 2.5D portrait.
+ * Lightweight, strictly-offline Android WebView host for the moving call portraits: Rurea's zero-SDK
+ * WebGL2 2.5D one, and the sketch of either girl. Both pages speak the same bridge.
  *
- * Serves bundled assets from `assets/rurea-webgl2/` over `WebViewAssetLoader`
+ * Serves bundled assets from `assets/rurea-webgl2/` or `assets/rurea-sketch/` over `WebViewAssetLoader`
  * (`https://appassets.androidplatform.net/assets/rurea-webgl2/...`) so ES modules,
  * `fetch('./models/rurea-v2/rig.json')`, and WebP textures load with zero `file://` CORS issues
  * while every external origin is hard-blocked with HTTP 403.
@@ -50,6 +51,9 @@ class RureaCallLive2DViewManager : SimpleViewManager<RureaCallLive2DView>() {
 
     override fun createViewInstance(context: ThemedReactContext): RureaCallLive2DView =
         RureaCallLive2DView(context)
+
+    @ReactProp(name = "portrait")
+    fun setPortrait(view: RureaCallLive2DView, portrait: String?) = view.setPortrait(portrait)
 
     @ReactProp(name = "callState")
     fun setCallState(view: RureaCallLive2DView, mode: String?) = view.setCallState(mode)
@@ -109,6 +113,7 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
     private var bridgeReady = false
     private var messageId = 0
 
+    private var page = portraitPage(null)
     private var desiredCallState: String = "idle"
     private var desiredBackgroundMode: String = "courtyard"
     private var desiredPaused: Boolean = false
@@ -138,6 +143,11 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
         if (!loaded && alive.get()) {
             post { ensureLoaded() }
         }
+    }
+
+    /** Decides which page is loaded, so it only counts before that. JS mounts a new view for another one. */
+    fun setPortrait(name: String?) {
+        if (!loaded) page = portraitPage(name)
     }
 
     fun setCallState(mode: String?) {
@@ -261,7 +271,7 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
                     if (uri.scheme == "https" && uri.host == ASSET_DOMAIN && uri.path == "/favicon.ico") {
                         return WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                     }
-                    if (!isAllowedAssetUri(uri)) {
+                    if (!isAllowedAssetUri(uri, page)) {
                         Log.w(TAG, "blocked non-local request: $uri")
                         return forbiddenOffline()
                     }
@@ -310,8 +320,8 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
             }, "ReactNativeWebView")
 
             addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            val entryUrl = "https://$ASSET_DOMAIN${ASSET_PREFIX}index.html?embed=1&bg=$desiredBackgroundMode"
-            Log.i(TAG, "loading offline WebGL2 bundle: $entryUrl")
+            val entryUrl = "https://$ASSET_DOMAIN${page.folder}index.html?embed=1&bg=$desiredBackgroundMode${page.query}"
+            Log.i(TAG, "loading offline portrait: $entryUrl")
             web.loadUrl(entryUrl)
         } catch (error: Throwable) {
             Log.w(TAG, "failed to create WebView: ${error.message}")
@@ -429,10 +439,11 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
         )
     }
 
+    internal data class PortraitPage(val folder: String, val query: String)
+
     companion object {
         private const val TAG = "RureaCallLive2D"
         internal const val ASSET_DOMAIN = "appassets.androidplatform.net"
-        internal const val ASSET_PREFIX = "/assets/rurea-webgl2/"
 
         private val VALID_CALL_MODES = setOf("idle", "listening", "thinking", "speaking", "interrupted")
         private val VALID_SCENE_MODES = setOf("courtyard", "daylight", "auto")
@@ -443,11 +454,19 @@ class RureaCallLive2DView(private val react: ThemedReactContext) : FrameLayout(r
         internal fun normalizeSceneMode(mode: String?): String =
             mode?.takeIf { it in VALID_SCENE_MODES } ?: "courtyard"
 
-        internal fun isAllowedAssetUri(uri: Uri): Boolean {
+        private val SKETCH = Regex("sketch-([a-z]+)")
+
+        /** `sketch-<who>` is the sketch of that girl. Anything else is the 2.5D portrait. */
+        internal fun portraitPage(name: String?): PortraitPage {
+            val who = name?.let(SKETCH::matchEntire)?.groupValues?.get(1)
+            return if (who == null) PortraitPage("/assets/rurea-webgl2/", "") else PortraitPage("/assets/rurea-sketch/", "&who=$who")
+        }
+
+        internal fun isAllowedAssetUri(uri: Uri, page: PortraitPage): Boolean {
             if (uri.scheme != "https" || uri.host != ASSET_DOMAIN) return false
             val path = uri.path ?: return false
             if (path.contains("..")) return false
-            return path.startsWith(ASSET_PREFIX)
+            return path.startsWith(page.folder)
         }
 
         internal fun resolveMimeType(path: String?, current: String?): String {

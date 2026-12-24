@@ -434,8 +434,8 @@ test('R27.19 idle compact avatar hides the online dot and keeps active and setup
   const avatar = componentHarness('components/RureaLiveAvatar.tsx', 'RureaLiveAvatar', {
     variant: 'compact', reduceMotionOverride: true, statusDotColor: mark, onTap: () => { taps++; },
   }, {
-    '../core/useBrand': { useBrandAvatar: () => ({ source: 1, live: 1, blink: null }), useDisplayName: () => 'Rurea' },
-    './BuddyAvatar': { avatars: {}, BuddyAvatar: 'Image', resolveBuddyAvatarSource: () => undefined },
+    '../core/useBrand': { useBrandAvatar: () => ({ source: 1, small: 1, live: 1, blink: null, sketch: null }), useBrandIdentity: () => ({ brand: 'rurea' }), useDisplayName: () => 'Rurea' },
+    './BuddyAvatar': { avatars: {}, BuddyAvatar: 'Image', useBuddyAvatar: () => null },
   });
   const dot = () => avatar.find(node => flattenStyle(node.props.style).backgroundColor === mark);
   assert.equal(dot(), undefined);

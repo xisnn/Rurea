@@ -17,8 +17,11 @@ export const RUREA_SCENE_OPTIONS: readonly {
   { mode: 'auto', label: '随昼夜自动', hint: '06:30–17:30 日间' },
 ];
 
+/** Without a mode each girl keeps her default: the 2.5D portrait for Rurea, the painting for Hotaru. */
+export type CallRenderMode = 'live2d' | 'static' | 'sketch';
+
 export type CallBackgroundSelection =
-  | { kind: 'builtin'; brand: BrandId; renderMode?: 'live2d' | 'static'; scene?: RureaSceneMode }
+  | { kind: 'builtin'; brand: BrandId; renderMode?: CallRenderMode; scene?: RureaSceneMode }
   | { kind: 'custom'; uri: string; name: string };
 
 export function isRureaSceneMode(value: unknown): value is RureaSceneMode {
@@ -87,7 +90,7 @@ function isSelection(value: unknown): value is CallBackgroundSelection {
   const item = value as Record<string, unknown>;
   if (item.kind === 'builtin') {
     return isBrandId(item.brand) &&
-      (item.renderMode === undefined || item.renderMode === 'static' || item.renderMode === 'live2d') &&
+      (item.renderMode === undefined || item.renderMode === 'static' || item.renderMode === 'live2d' || item.renderMode === 'sketch') &&
       (item.scene === undefined || isRureaSceneMode(item.scene));
   }
   return (

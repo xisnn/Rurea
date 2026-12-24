@@ -15,6 +15,14 @@ const RUREA_AVATAR_LIVE = require('../rurea/assets/rurea-avatar-live.webp');
 const RUREA_AVATAR_BLINK = require('../rurea/assets/rurea-avatar-blink.png');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const HOTARU_AVATAR = require('../rurea/assets/hotaru-avatar.jpg');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const RUREA_AVATAR_SKETCH = require('../rurea/assets/rurea-avatar-sketch.webp');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const HOTARU_AVATAR_SKETCH = require('../rurea/assets/hotaru-avatar-sketch.webp');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const RUREA_AVATAR_SKETCH_SMALL = require('../rurea/assets/rurea-avatar-sketch-small.webp');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const HOTARU_AVATAR_SKETCH_SMALL = require('../rurea/assets/hotaru-avatar-sketch-small.webp');
 
 export interface BrandArt {
   /** 静态头像（Reduce Motion 与 compact 头像用） */
@@ -23,6 +31,14 @@ export interface BrandArt {
   avatarLive: ImageSourcePropType;
   /** 眨眼叠层；Hotaru 无眨眼帧，置 null 表示不叠加 */
   avatarBlink: ImageSourcePropType | null;
+  /** 简笔画头像的静止图（透明底），与会动的那张取景相同 */
+  avatarSketch: ImageSourcePropType;
+  /** 消息旁那种小头像用：只留脸，也缩得更小，线条才不会变成杂点 */
+  avatarSketchSmall: ImageSourcePropType;
+  /** 垫在简笔画后面的底色，由上到下；深色主题里像一轮月亮，托住深色头发 */
+  sketchPaper: Record<'light' | 'dark', readonly [string, string]>;
+  /** 头像旁边小花的颜色 */
+  flower: Record<'light' | 'dark', string>;
   /** 全屏语音通话立绘（768×1376 画幅） */
   callBackground: ImageSourcePropType;
   /** 该品牌是否使用「眨眼叠层 + 呼吸立绘」的专属动效 */
@@ -34,6 +50,10 @@ export const brandArt: Record<BrandId, BrandArt> = {
     avatar: RUREA_AVATAR,
     avatarLive: RUREA_AVATAR_LIVE,
     avatarBlink: RUREA_AVATAR_BLINK,
+    avatarSketch: RUREA_AVATAR_SKETCH,
+    avatarSketchSmall: RUREA_AVATAR_SKETCH_SMALL,
+    sketchPaper: { light: ['#FFFDFB', '#E9E1F8'], dark: ['#D9CFEE', '#BDAEDC'] },
+    flower: { light: '#B3A0EA', dark: '#A894DE' },
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     callBackground: require('../rurea/assets/rurea-voice-call-bg.jpg'),
     hasBlink: true,
@@ -42,11 +62,20 @@ export const brandArt: Record<BrandId, BrandArt> = {
     avatar: HOTARU_AVATAR,
     avatarLive: HOTARU_AVATAR,
     avatarBlink: null,
+    avatarSketch: HOTARU_AVATAR_SKETCH,
+    avatarSketchSmall: HOTARU_AVATAR_SKETCH_SMALL,
+    sketchPaper: { light: ['#FFFDFB', '#FBE3EA'], dark: ['#F0D8E1', '#D9AFC0'] },
+    flower: { light: '#F29AB6', dark: '#E58FAC' },
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     callBackground: require('../rurea/assets/hotaru-voice-call-bg.jpg'),
     hasBlink: false,
   },
 };
+
+/** 垫在简笔画头像后面的底色；不是简笔画时为 null */
+export function sketchPaperFor(sketch: BrandId | null, isDark: boolean): readonly [string, string] | null {
+  return sketch ? brandArt[sketch].sketchPaper[isDark ? 'dark' : 'light'] : null;
+}
 
 /** 用户自选头像的本地 URI 包装成 Image source */
 export function customIconSource(uri: string | null | undefined): ImageSourcePropType | null {

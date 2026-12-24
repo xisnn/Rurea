@@ -93,6 +93,91 @@ test('the chat avatar rests when nobody touches the page, and wakes at a touch o
   assert.equal(faces(), moving, 'it never rests while a task runs');
 });
 
+test('the sketch avatar is a choice: off by default, kept, and never in place of a picture somebody picked', async () => {
+  const pref = loadSource('core/chatAvatarPreference.ts');
+  assert.equal(pref.getSketchAvatarSnapshot(), false);
+  await pref.setSketchAvatarEnabled(true);
+  const restarted = loadSource('core/chatAvatarPreference.ts');
+  assert.equal(await restarted.hydrateSketchAvatar(), true);
+
+  const identity = { brand: 'rurea', customName: null, customIcon: null };
+  const art = loadSource('core/brandArt.ts');
+  const avatar = (props = {}, sketch = true) => componentHarness('components/RureaLiveAvatar.tsx', 'RureaLiveAvatar', { variant: 'hero', reduceMotionOverride: false, ...props }, {
+    './chatAvatarPreference': { subscribeSketchAvatar: () => () => {}, getSketchAvatarSnapshot: () => sketch },
+    './brand': { getBrandSnapshot: () => identity, subscribeBrand: () => () => {}, resolveDisplayName: () => 'Rurea' },
+    './brandArt': art, '../core/brandArt': art,
+    'react-native': { requireNativeComponent: name => name },
+  });
+  const stage = h => h.find(node => node.type === 'RureaAvatarStage').props;
+  const pictures = h => h.nodes().filter(node => node.type === 'Image').map(node => node.props.source);
+
+  for (const brand of ['rurea', 'hotaru']) {
+    identity.brand = brand;
+    assert.equal(stage(avatar()).sketch, brand);
+    assert.deepEqual(pictures(avatar()), [art.brandArt[brand].avatarSketch], 'the still sketch waits under the moving one');
+    assert.deepEqual(pictures(avatar({ variant: 'compact' })), [art.brandArt[brand].avatarSketchSmall], 'small avatars show a still face');
+    assert.equal(stage(avatar({}, false)).sketch, undefined);
+    assert.equal(pictures(avatar({}, false))[0], art.brandArt[brand].avatar);
+  }
+  identity.brand = 'rurea';
+  assert.equal(stage(avatar({ avatarValue: 'hotaru' })).sketch, 'hotaru', 'a companion with an official avatar follows, whatever the theme');
+  assert.deepEqual(pictures(avatar({ avatarValue: 'hotaru', variant: 'compact' })), [art.brandArt.hotaru.avatarSketchSmall]);
+  assert.equal(stage(avatar({ avatarValue: 'hotaru' }, false)).sketch, undefined);
+  assert.equal(pictures(avatar({ avatarValue: 'hotaru' }, false))[0], art.brandArt.hotaru.avatar);
+  assert.equal(stage(avatar({ avatarValue: 'moon' })).sketch, undefined, 'an old emoji avatar stays');
+  assert.equal(stage(avatar({ avatarValue: 'file:///cat.png' })).sketch, undefined, 'so does a picture picked for a companion');
+  identity.customIcon = 'file:///my.png';
+  assert.equal(stage(avatar()).sketch, undefined, 'and one the user picked');
+  assert.equal(stage(avatar({ avatarValue: 'hotaru' })).sketch, 'hotaru', 'which says nothing about the companion');
+
+  // The small round picture in lists, panels and beside replies.
+  const small = (value, size, sketch = true) => componentHarness('components/BuddyAvatar.tsx', 'BuddyAvatar', { value, size }, {
+    './chatAvatarPreference': { subscribeSketchAvatar: () => () => {}, getSketchAvatarSnapshot: () => sketch },
+    './brandArt': art, '../core/brandArt': art,
+  });
+  const image = h => h.nodes().find(node => node.type === 'Image')?.props;
+  assert.equal(image(small('hotaru', 28)).source, art.brandArt.hotaru.avatarSketchSmall);
+  assert.equal(image(small('rurea', 42)).source, art.brandArt.rurea.avatarSketch);
+  assert.equal(image(small('hotaru', 28)).style.backgroundColor, art.brandArt.hotaru.sketchPaper.light[1], 'the drawing is see-through and needs its paper');
+  assert.equal(image(small('hotaru', 28, false)).source, art.brandArt.hotaru.avatar);
+  assert.equal(image(small('file:///cat.png', 28)).source.uri, 'file:///cat.png');
+  assert.equal(image(small('moon', 28)), undefined);
+
+  const panel = read('components/BrandSettingsPanel.tsx');
+  assert.match(panel, /testID="chat-sketch-avatar"/);
+});
+
+test('the avatar shows what is going on, and each tap reaches the native stage', () => {
+  const { resolveAvatarMood } = loadSource('core/rureaAvatarMotion.ts');
+  const mood = (waiting, replying, running, completed = false) => resolveAvatarMood({ waiting, replying, running, completed });
+  assert.equal(mood(false, false, false), 'idle');
+  assert.equal(mood(false, false, true), 'thinking');
+  assert.equal(mood(false, true, true), 'replying');
+  assert.equal(mood(true, true, true), 'waiting', 'what the user has to answer comes first');
+  assert.equal(mood(false, false, false, true), 'done', 'only a finished answer is celebrated');
+  assert.equal(mood(false, true, false, true), 'replying', 'and not before the last words are there');
+  assert.match(read('screens/AgentButlerFeed.tsx'), /waiting: Boolean\(pending \|\| handoff\) \|\| phase === 'waiting_user',\s*replying: streamingBubble\.mode === 'streaming',\s*running,\s*completed: phase === 'completed',/);
+
+  let opened = 0;
+  const h = componentHarness('components/RureaLiveAvatar.tsx', 'RureaLiveAvatar', { variant: 'hero', mood: 'waiting', reduceMotionOverride: false, onTap: () => { opened += 1; } }, {
+    'react-native': { requireNativeComponent: name => name },
+  });
+  const stage = () => h.find(node => node.type === 'RureaAvatarStage').props;
+  assert.equal(stage().mood, 'waiting');
+  assert.equal(stage().ringColor, h.theme.colors.gold);
+  const before = stage().taps;
+  h.find(node => node.type === 'Pressable').props.onPress();
+  h.render();
+  assert.equal(stage().taps, before + 1);
+  assert.equal(opened, 1);
+  h.render({ mood: 'done' });
+  assert.equal(stage().ringColor, h.theme.colors.brand, 'finished looks like idle');
+  h.render({ mood: undefined, visible: false });
+  assert.deepEqual([stage().mood, stage().paused], ['idle', true], 'a covered page draws nothing');
+  h.render({ visible: true, reduceMotionOverride: true });
+  assert.deepEqual([stage().animated, stage().paused], [false, false]);
+});
+
 test('date and time texts: only real days, a sensible default, months starting on Monday', () => {
   const time = loadSource('core/dateTimeFields.ts');
   assert.equal(time.parseDateText('2026-02-30'), null);

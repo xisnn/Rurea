@@ -215,6 +215,7 @@ export function BuddyPanel({
         miss: '未掷中',
         sent: '已发到主线',
         no_safe_text: '没有可发送的纯文本',
+        mistimed: '问候和现在的时间对不上，没有发送',
         model_unavailable: '请先配置模型',
         cancelled: '已取消',
       };

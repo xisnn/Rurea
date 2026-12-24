@@ -269,6 +269,8 @@ internal class FloatingCapsulePetRenderer {
                     fill.alpha = alpha
                     star(canvas, x, y, spark.size * unit, spark.turn)
                 }
+                PetSpark.Kind.FLOWER -> flower(canvas, x, y, spark.size * unit * spark.pop, unit, alpha)
+                PetSpark.Kind.TICKS -> ticks(canvas, x, y, spark.size * unit * spark.pop, inward, unit, alpha)
                 PetSpark.Kind.SNORE -> {
                     text.textSize = spark.size * unit * (0.75f + 0.45f * spark.progress)
                     val left = x - text.textSize * 0.28f
@@ -287,6 +289,46 @@ internal class FloatingCapsulePetRenderer {
             }
         }
         fill.alpha = 255
+        line.alpha = 255
+    }
+
+    /** Five round petals with a light rim, readable on both light and dark apps. */
+    private fun flower(canvas: Canvas, x: Float, y: Float, s: Float, unit: Float, alpha: Int) {
+        path.rewind()
+        for (i in 0..4) {
+            val angle = i * 1.2566371f - 1.5707964f
+            path.addCircle(x + cos(angle) * s * 0.52f, y + sin(angle) * s * 0.52f, s * 0.42f, Path.Direction.CW)
+        }
+        line.color = Color.WHITE
+        line.alpha = alpha * 4 / 5
+        line.strokeWidth = unit * 0.9f
+        canvas.drawPath(path, line)
+        fill.color = ink.hearts
+        fill.alpha = alpha
+        canvas.drawPath(path, fill)
+        fill.color = Color.rgb(255, 243, 196)
+        fill.alpha = alpha
+        canvas.drawCircle(x, y, s * 0.24f, fill)
+    }
+
+    /** Three short strokes that point away from the head. */
+    private fun ticks(canvas: Canvas, x: Float, y: Float, s: Float, inward: Float, unit: Float, alpha: Int) {
+        path.rewind()
+        for (i in 0..2) {
+            val angle = 0.39f + i * 0.39f
+            val dx = inward * cos(angle) * s
+            val dy = -sin(angle) * s
+            path.moveTo(x + dx * 0.45f, y + dy * 0.45f)
+            path.lineTo(x + dx, y + dy)
+        }
+        line.color = Color.WHITE
+        line.alpha = alpha * 4 / 5
+        line.strokeWidth = unit * 1.2f
+        canvas.drawPath(path, line)
+        line.color = ink.hearts
+        line.alpha = alpha
+        line.strokeWidth = unit * 0.62f
+        canvas.drawPath(path, line)
     }
 
     private fun drawVoice(canvas: Canvas, pose: CapsulePeekPose, style: CapsuleStyle, voice: Float, edgeX: Float, inward: Float, centerY: Float, unit: Float) {

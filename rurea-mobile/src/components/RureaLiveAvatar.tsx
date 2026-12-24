@@ -1,14 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Animated, AppState, Easing, Image, Platform, requireNativeComponent, StyleSheet, View, type ColorValue, type ImageSourcePropType, type ViewProps } from 'react-native';
 
 import { MotionPressable } from './MotionPressable';
-import { RUREA_AVATAR_TIMING, resolveAvatarAuraTone } from '../core/rureaAvatarMotion';
+import { RUREA_AVATAR_TIMING, resolveAvatarAuraTone, type RureaAvatarMood } from '../core/rureaAvatarMotion';
+import { brandArt, sketchPaperFor } from '../core/brandArt';
 import { useTheme } from '../design/theme';
 import { useReduceMotion } from '../design/useReduceMotion';
-import { useBrandAvatar, useDisplayName } from '../core/useBrand';
+import { useBrandAvatar, useBrandIdentity, useDisplayName } from '../core/useBrand';
 import { subscribeTouchStart } from '../core/tapPoint';
 import { tr, useUiSettings } from '../i18n/native';
-import { avatars, BuddyAvatar, resolveBuddyAvatarSource } from './BuddyAvatar';
+import { avatars, BuddyAvatar, useBuddyAvatar } from './BuddyAvatar';
+
+interface AvatarStageProps extends ViewProps {
+  /** 要画会动的简笔画时是哪一位 */
+  sketch?: string;
+  mood: RureaAvatarMood;
+  /** 闲置一阵了：简笔画只剩眨眼，画好的头像停下 */
+  resting: boolean;
+  /** 页面被盖住：完全不画 */
+  paused: boolean;
+  animated: boolean;
+  /** 点过几次；每加一次就回应一下 */
+  taps: number;
+  /** 圆形头像的外径（含边框） */
+  disc: number;
+  ringColor: ColorValue;
+  accentColor: ColorValue;
+  washColor: ColorValue;
+  flowerColor: ColorValue;
+  paperTop?: ColorValue;
+  paperLow?: ColorValue;
+}
+
+/** 头像外圈的手绘动效由原生画（`RureaAvatarStageView`），动作在 `ChatAvatarMotion` 里算。 */
+const NativeAvatarStage =
+  Platform?.OS === 'android' && typeof requireNativeComponent === 'function'
+    ? requireNativeComponent<AvatarStageProps>('RureaAvatarStage')
+    : null;
+
+/** 小花、短线和省略号画在头像两侧，超出头像自己的方框这么多。 */
+const STAGE_BLEED = { x: 22, y: 2 };
 
 /** 闲置一阵后休息：碰一下聊天页、开始任务或回到前台就重新动起来。 */
 function useIdleRest(enabled: boolean, busy: boolean, resumeTick: number): boolean {
@@ -68,6 +99,8 @@ export interface RureaLiveAvatarProps {
   variant?: 'hero' | 'compact';
   size?: number;
   active?: boolean;
+  /** 大头像的样子。未传时按 `active` 取「正在想」或「平时」。 */
+  mood?: RureaAvatarMood;
   visible?: boolean;
   unconfigured?: boolean;
   statusDotColor?: string;
@@ -83,7 +116,8 @@ export interface RureaLiveAvatarProps {
 export function RureaLiveAvatar({
   variant = 'hero',
   size,
-  active = false,
+  active: activeProp = false,
+  mood = activeProp ? 'thinking' : 'idle',
   visible = true,
   unconfigured = false,
   statusDotColor,
@@ -94,15 +128,17 @@ export function RureaLiveAvatar({
   avatarValue,
   reduceMotionOverride,
 }: RureaLiveAvatarProps) {
-  const { colors: C } = useTheme();
+  const { colors: C, isDark } = useTheme();
+  const { brand } = useBrandIdentity();
+  const active = mood !== 'idle' && mood !== 'done';
   useUiSettings();
   const imageAccessibilityLabel = imageLabel && tr(imageLabel);
   const brandAvatar = useBrandAvatar();
-  const buddySource = resolveBuddyAvatarSource(avatarValue);
+  const buddyAvatar = useBuddyAvatar(avatarValue);
   const legacyBuddyAvatar = avatarValue && avatars[avatarValue] ? avatarValue : undefined;
-  const avatar = buddySource
-    ? {source: buddySource, live: buddySource, blink: null}
-    : brandAvatar;
+  const avatar = buddyAvatar ?? brandAvatar;
+  const sketch = legacyBuddyAvatar ? null : avatar.sketch;
+  const paper = sketchPaperFor(sketch, isDark);
   const displayName = useDisplayName();
   const systemReduceMotion = useReduceMotion();
   const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
@@ -112,8 +148,6 @@ export function RureaLiveAvatar({
   const stageSize = size ?? (isHero ? 96 : 22);
   const discSize = isHero ? Math.round(stageSize * 0.74) : stageSize;
   const frameSize = isHero ? discSize + 4 : discSize;
-  const orbitSize = stageSize - 8;
-  const haloSize = stageSize - 10;
 
   const tone = useMemo(
     () => resolveAvatarAuraTone(active ? 'active' : unconfigured ? 'unconfigured' : 'idle'),
@@ -123,15 +157,8 @@ export function RureaLiveAvatar({
   const haloColor = C[tone.haloRole];
   const compactDotSize = useMemo(() => Math.max(6, Math.round(stageSize * 0.36)), [stageSize]);
 
-  // Hero GPU animation drivers
-  const floatDriver = useRef(new Animated.Value(0)).current;
-  const orbitDriver = useRef(new Animated.Value(0)).current;
-  const sparkDriver = useRef(new Animated.Value(0)).current;
-  const petalDriver = useRef(new Animated.Value(0)).current;
-  const tapBounce = useRef(new Animated.Value(1)).current;
   const tapBlink = useRef(new Animated.Value(0)).current;
-  const tapRippleScale = useRef(new Animated.Value(0.88)).current;
-  const tapRippleOpacity = useRef(new Animated.Value(0)).current;
+  const [taps, setTaps] = useState(0);
 
   // Compact active aura driver
   const activePulse = useRef(new Animated.Value(0)).current;
@@ -152,152 +179,7 @@ export function RureaLiveAvatar({
   }, [shouldAnimate]);
 
   const resting = useIdleRest(isHero && shouldAnimate && visible, active, resumeTick);
-  /** 光环休息时停在哪；醒来从这里接着转，不跳回起点。 */
-  const orbitHeld = useRef(0);
-
-  // Hero 持续循环与 active 解耦：发消息/回复切换 running 时绝不中断旋转光环；每次启动前必须归零防卡死在 1。
-  useEffect(() => {
-    if (!isHero) return;
-    if (!shouldAnimate || !visible) {
-      floatDriver.stopAnimation?.();
-      orbitDriver.stopAnimation?.();
-      sparkDriver.stopAnimation?.();
-      petalDriver.stopAnimation?.();
-      floatDriver.setValue(0);
-      orbitDriver.setValue(0);
-      sparkDriver.setValue(0);
-      petalDriver.setValue(0);
-      orbitHeld.current = 0;
-      if (!shouldAnimate) {
-        tapBounce.setValue(1);
-        tapBlink.setValue(0);
-        tapRippleOpacity.setValue(0);
-      }
-      return;
-    }
-
-    let live = true;
-    const settle = (driver: Animated.Value, toValue: number, duration: number, easing = Easing.out(Easing.cubic)) =>
-      Animated.timing(driver, { toValue, duration, easing, useNativeDriver: true, isInteraction: false }).start();
-    if (resting) {
-      settle(floatDriver, 0, 900);
-      settle(sparkDriver, 0, 900);
-      // 光环顺着原方向滑一小段停住；花瓣按原速飘完这一程，终点本来就是透明的。
-      orbitDriver.stopAnimation((at) => {
-        if (!live) return;
-        orbitHeld.current = Math.min(1, at + 0.025);
-        settle(orbitDriver, orbitHeld.current, 1400);
-      });
-      petalDriver.stopAnimation((at) => {
-        if (live) settle(petalDriver, 1, RUREA_AVATAR_TIMING.petalCycleMs * (1 - at), Easing.linear);
-      });
-      return () => { live = false; };
-    }
-
-    floatDriver.stopAnimation?.();
-    orbitDriver.stopAnimation?.();
-    sparkDriver.stopAnimation?.();
-    petalDriver.stopAnimation?.();
-    floatDriver.setValue(0);
-    orbitDriver.setValue(0);
-    sparkDriver.setValue(0);
-    petalDriver.setValue(0);
-
-    const floatLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(floatDriver, {
-          toValue: 1,
-          duration: RUREA_AVATAR_TIMING.floatCycleMs / 2,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(floatDriver, {
-          toValue: 0,
-          duration: RUREA_AVATAR_TIMING.floatCycleMs / 2,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-      { resetBeforeIteration: true },
-    );
-
-    const orbitLoop = Animated.loop(
-      Animated.timing(orbitDriver, {
-        toValue: 1,
-        duration: RUREA_AVATAR_TIMING.orbitCycleMs,
-        easing: Easing.linear,
-        useNativeDriver: true,
-        isInteraction: false,
-      }),
-      { resetBeforeIteration: true },
-    );
-
-    const sparkLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(sparkDriver, {
-          toValue: 1,
-          duration: RUREA_AVATAR_TIMING.sparkCycleMs / 2,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(sparkDriver, {
-          toValue: 0,
-          duration: RUREA_AVATAR_TIMING.sparkCycleMs / 2,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-      { resetBeforeIteration: true },
-    );
-
-    const petalLoop = Animated.loop(
-      Animated.timing(petalDriver, {
-        toValue: 1,
-        duration: RUREA_AVATAR_TIMING.petalCycleMs,
-        easing: Easing.linear,
-        useNativeDriver: true,
-        isInteraction: false,
-      }),
-      { resetBeforeIteration: true },
-    );
-
-    const runningLoops = [floatLoop, sparkLoop, petalLoop];
-    for (const loop of runningLoops) loop.start();
-    // 从休息的角度接着转完这一圈，再进入整圈循环（360° 与 0° 重合，看不出接缝）。
-    const from = orbitHeld.current;
-    orbitHeld.current = 0;
-    let firstLap: Animated.CompositeAnimation | null = null;
-    if (from > 0) {
-      orbitDriver.setValue(from);
-      firstLap = Animated.timing(orbitDriver, {
-        toValue: 1,
-        duration: RUREA_AVATAR_TIMING.orbitCycleMs * (1 - from),
-        easing: Easing.linear,
-        useNativeDriver: true,
-        isInteraction: false,
-      });
-      firstLap.start(({ finished }) => {
-        if (!finished || !live) return;
-        orbitDriver.setValue(0);
-        orbitLoop.start();
-      });
-    } else {
-      orbitLoop.start();
-    }
-
-    return () => {
-      live = false;
-      firstLap?.stop();
-      orbitLoop.stop();
-      for (const loop of runningLoops) loop.stop();
-    };
-  }, [floatDriver, isHero, orbitDriver, petalDriver, resting, resumeTick, shouldAnimate, sparkDriver, tapBlink, tapBounce, tapRippleOpacity, visible]);
-
-  // Compact 头像脉动独立管理，与 Hero 旋转完全隔离
+  // 小头像的脉动；大头像外圈由原生画，不在这里
   useEffect(() => {
     if (isHero) return;
     if (!shouldAnimate || !visible || !active) {
@@ -326,42 +208,19 @@ export function RureaLiveAvatar({
 
   const handleHeroTap = () => {
     if (shouldAnimate) {
+      setTaps((count) => count + 1);
       tapBlink.setValue(0);
-      tapRippleScale.setValue(0.88);
-      tapRippleOpacity.setValue(0.62);
-      tapBounce.setValue(0.93);
-
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(tapBlink, {
-            toValue: 1,
-            duration: 75,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-          }),
-          Animated.timing(tapBlink, {
-            toValue: 0,
-            duration: Math.max(95, RUREA_AVATAR_TIMING.tapBlinkMs - 75),
-            easing: Easing.in(Easing.cubic),
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.spring(tapBounce, {
+      Animated.sequence([
+        Animated.timing(tapBlink, {
           toValue: 1,
-          friction: 5,
-          tension: 210,
-          useNativeDriver: true,
-        }),
-        Animated.timing(tapRippleScale, {
-          toValue: 1.4,
-          duration: RUREA_AVATAR_TIMING.tapRippleMs,
+          duration: 75,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-        Animated.timing(tapRippleOpacity, {
+        Animated.timing(tapBlink, {
           toValue: 0,
-          duration: RUREA_AVATAR_TIMING.tapRippleMs,
-          easing: Easing.out(Easing.cubic),
+          duration: Math.max(95, RUREA_AVATAR_TIMING.tapBlinkMs - 75),
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
       ]).start();
@@ -405,7 +264,7 @@ export function RureaLiveAvatar({
               width: stageSize,
               height: stageSize,
               borderRadius: stageSize / 2,
-              backgroundColor: C.brandWash,
+              backgroundColor: paper?.[1] ?? C.brandWash,
               borderColor: active ? C.gold : C.borderStrong,
             },
           ]}
@@ -414,7 +273,7 @@ export function RureaLiveAvatar({
             <BuddyAvatar value={legacyBuddyAvatar} size={stageSize} />
           ) : (
             <Image
-              source={avatar.source}
+              source={stageSize <= 34 ? avatar.small : avatar.source}
               style={{ width: stageSize, height: stageSize, borderRadius: stageSize / 2 }}
               resizeMode="cover"
               accessibilityLabel={imageAccessibilityLabel}
@@ -441,165 +300,48 @@ export function RureaLiveAvatar({
     );
   }
 
-  const floatY = floatDriver.interpolate({ inputRange: [0, 1], outputRange: [2.2, -3.4] });
-  const floatScale = floatDriver.interpolate({ inputRange: [0, 1], outputRange: [1, 1.018] });
-  const haloScale = floatDriver.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.07] });
-  const haloOpacity = floatDriver.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0.78] });
-  const orbitRotate = orbitDriver.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  const sparkScale = sparkDriver.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1.22] });
-  const sparkOpacity = sparkDriver.interpolate({ inputRange: [0, 1], outputRange: [0.76, 1] });
-  const starScale = sparkDriver.interpolate({ inputRange: [0, 1], outputRange: [1.15, 0.75] });
-  const starOpacity = sparkDriver.interpolate({ inputRange: [0, 1], outputRange: [0.95, 0.45] });
-  const petalX = petalDriver.interpolate({ inputRange: [0, 1], outputRange: [-18, 22] });
-  const petalY = petalDriver.interpolate({ inputRange: [0, 1], outputRange: [-14, 16] });
-  const petalRotate = petalDriver.interpolate({ inputRange: [0, 1], outputRange: ['-16deg', '28deg'] });
-  const petalOpacity = petalDriver.interpolate({
-    inputRange: [0, 0.18, 0.8, 1],
-    outputRange: [0, 0.88, 0.75, 0],
-  });
-
   const discStyle = { width: discSize, height: discSize, borderRadius: discSize / 2 };
+  const stageStyle = {
+    position: 'absolute' as const,
+    left: -STAGE_BLEED.x, right: -STAGE_BLEED.x, top: -STAGE_BLEED.y, bottom: -STAGE_BLEED.y,
+    alignItems: 'center' as const, justifyContent: 'center' as const,
+  };
 
-  const stageContent = (
-    <View style={[styles.heroStage, { width: stageSize, height: stageSize }]}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.heroHalo,
-          {
-            width: haloSize,
-            height: haloSize,
-            borderRadius: haloSize / 2,
-            backgroundColor: haloColor,
-            opacity: shouldAnimate ? haloOpacity : 0.46,
-            transform: shouldAnimate ? [{ scale: haloScale }] : undefined,
-          },
-        ]}
-      />
-
-      {shouldAnimate ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.tapRipple,
-            {
-              width: frameSize + 6,
-              height: frameSize + 6,
-              borderRadius: (frameSize + 6) / 2,
-              borderColor: C.gold,
-              opacity: tapRippleOpacity,
-              transform: [{ scale: tapRippleScale }],
-            },
-          ]}
-        />
-      ) : null}
-
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.orbitRing,
-          {
-            width: orbitSize,
-            height: orbitSize,
-            borderRadius: orbitSize / 2,
-            borderTopColor: ringColor,
-            borderRightColor: C.accentBright,
-            transform: shouldAnimate ? [{ rotate: orbitRotate }] : undefined,
-          },
-        ]}
-      >
-        <View style={[styles.orbitBeadPrimary, { backgroundColor: C.gold }]} />
-        <View style={[styles.orbitBeadSecondary, { backgroundColor: C.accentBright }]} />
-      </Animated.View>
-
-      <Animated.View style={shouldAnimate ? { transform: [{ scale: tapBounce }] } : undefined}>
-        <Animated.View
-          style={[
-            styles.heroFrame,
-            {
-              width: frameSize,
-              height: frameSize,
-              borderRadius: frameSize / 2,
-              backgroundColor: C.brandWash,
-              borderColor: ringColor,
-              transform: shouldAnimate ? [{ translateY: floatY }, { scale: floatScale }] : undefined,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.heroInner,
-              discStyle,
-              { backgroundColor: C.surfaceElevated },
-            ]}
+  // 原生外圈让它的唯一子视图跟着歪头、轻跳，所以这一层必须是真实视图，也不能自带 transform。
+  const face = (
+    <View
+      collapsable={false}
+      style={[
+        styles.heroFrame,
+        {
+          width: frameSize,
+          height: frameSize,
+          borderRadius: frameSize / 2,
+          backgroundColor: isDark ? C.text : C.surfaceElevated,
+        },
+      ]}
+    >
+      <View style={[styles.heroInner, discStyle, { backgroundColor: paper?.[1] ?? C.surfaceElevated }]}>
+        {legacyBuddyAvatar ? (
+          <BuddyAvatar value={legacyBuddyAvatar} size={discSize} />
+        ) : (
+          <LiveFace
+            still={avatar.source}
+            live={avatar.live}
+            moving={visible && shouldAnimate && !resting}
+            style={discStyle}
+            label={imageAccessibilityLabel}
+          />
+        )}
+        {shouldAnimate && avatar.blink ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFillObject, { opacity: tapBlink }]}
           >
-            {legacyBuddyAvatar ? (
-              <BuddyAvatar value={legacyBuddyAvatar} size={discSize} />
-            ) : (
-              <LiveFace
-                still={avatar.source}
-                live={avatar.live}
-                moving={visible && shouldAnimate && !resting}
-                style={discStyle}
-                label={imageAccessibilityLabel}
-              />
-            )}
-            {shouldAnimate && avatar.blink ? (
-              <Animated.View
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFillObject, { opacity: tapBlink }]}
-              >
-                <Image
-                  source={avatar.blink}
-                  style={discStyle}
-                  resizeMode="cover"
-                />
-              </Animated.View>
-            ) : null}
-          </View>
-        </Animated.View>
-      </Animated.View>
-
-      {shouldAnimate ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.sakuraPetal,
-            {
-              backgroundColor: C.sakura,
-              opacity: petalOpacity,
-              transform: [{ translateX: petalX }, { translateY: petalY }, { rotate: petalRotate }],
-            },
-          ]}
-        />
-      ) : null}
-
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.starSpark,
-          {
-            backgroundColor: C.gold,
-            opacity: shouldAnimate ? starOpacity : 0.72,
-            transform: shouldAnimate
-              ? [{ rotate: '45deg' }, { scale: starScale }]
-              : [{ rotate: '45deg' }],
-          },
-        ]}
-      />
-
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.fireflySpark,
-          {
-            backgroundColor: C.gold,
-            borderColor: C.bg,
-            opacity: shouldAnimate ? sparkOpacity : 0.92,
-            transform: shouldAnimate ? [{ scale: sparkScale }] : undefined,
-          },
-        ]}
-      />
+            <Image source={avatar.blink} style={discStyle} resizeMode="cover" />
+          </Animated.View>
+        ) : null}
+      </View>
     </View>
   );
 
@@ -609,9 +351,36 @@ export function RureaLiveAvatar({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? `与 ${displayName} 互动`}
       accessibilityHint={accessibilityHint ?? `轻触可让 ${displayName} 眨眼并显示问候`}
-      style={styles.heroPressable}
+      style={{ width: stageSize, height: stageSize }}
     >
-      {stageContent}
+      {NativeAvatarStage ? (
+        <NativeAvatarStage
+          style={stageStyle}
+          sketch={sketch ?? undefined}
+          mood={mood}
+          resting={resting}
+          paused={!visible}
+          animated={shouldAnimate}
+          taps={taps}
+          disc={frameSize}
+          ringColor={ringColor}
+          accentColor={C.gold}
+          washColor={haloColor}
+          flowerColor={brandArt[brand].flower[isDark ? 'dark' : 'light']}
+          paperTop={paper?.[0]}
+          paperLow={paper?.[1]}
+        >
+          {face}
+        </NativeAvatarStage>
+      ) : (
+        <View style={stageStyle}>
+          <View
+            pointerEvents="none"
+            style={[styles.plainRing, { width: frameSize + 8, height: frameSize + 8, borderRadius: (frameSize + 8) / 2, borderColor: ringColor, backgroundColor: haloColor }]}
+          />
+          {face}
+        </View>
+      )}
     </MotionPressable>
   );
 }
@@ -636,79 +405,16 @@ const styles = StyleSheet.create({
     bottom: -1,
     borderWidth: 1.5,
   },
-  heroPressable: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  heroHalo: {
-    position: 'absolute',
-  },
-  tapRipple: {
-    position: 'absolute',
-    borderWidth: 1.5,
-  },
-  orbitRing: {
+  plainRing: {
     position: 'absolute',
     borderWidth: 1.2,
-    borderColor: 'transparent',
-  },
-  orbitBeadPrimary: {
-    position: 'absolute',
-    top: 4,
-    right: 12,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  orbitBeadSecondary: {
-    position: 'absolute',
-    left: 10,
-    bottom: 8,
-    width: 3.5,
-    height: 3.5,
-    borderRadius: 1.75,
-    opacity: 0.72,
   },
   heroFrame: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.2,
   },
   heroInner: {
     overflow: 'hidden',
     position: 'relative',
-  },
-  sakuraPetal: {
-    position: 'absolute',
-    top: 22,
-    left: 20,
-    width: 7,
-    height: 4.5,
-    borderTopLeftRadius: 5,
-    borderTopRightRadius: 2,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 5,
-  },
-  starSpark: {
-    position: 'absolute',
-    top: 11,
-    right: 12,
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 1,
-  },
-  fireflySpark: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
-    borderWidth: 2,
   },
 });

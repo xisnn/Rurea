@@ -159,17 +159,22 @@ export function parseLive2DBridgeEvent(raw: string): Live2DBridgeEvent | null {
   return null;
 }
 
-export function shouldUseLive2DPortrait(opts: {
+/** The page the native view loads. */
+export type CallPortraitPage = 'live2d' | `sketch-${BrandId}`;
+
+/** The moving portrait of this choice, or null where the picture stays still. */
+export function callPortraitPage(opts: {
   platform?: string;
   hasNativeView: boolean;
   brand: BrandId;
   background?: CallBackgroundSelection;
   failed: boolean;
-}): boolean {
-  if (opts.platform !== 'android' || !opts.hasNativeView || opts.failed) return false;
-  if (opts.background?.kind === 'custom' || opts.background?.renderMode === 'static') return false;
+}): CallPortraitPage | null {
+  if (opts.platform !== 'android' || !opts.hasNativeView || opts.failed) return null;
+  if (opts.background?.kind === 'custom' || opts.background?.renderMode === 'static') return null;
   const portraitBrand = opts.background?.kind === 'builtin' ? opts.background.brand : opts.brand;
-  return portraitBrand === 'rurea';
+  if (opts.background?.renderMode === 'sketch') return `sketch-${portraitBrand}`;
+  return portraitBrand === 'rurea' ? 'live2d' : null;
 }
 
 export function resolveVoiceCallDarkChrome(opts: {
@@ -180,7 +185,9 @@ export function resolveVoiceCallDarkChrome(opts: {
   live2dFailed?: boolean;
   activeScene: ResolvedRureaScene | null;
 }): boolean {
-  if (!opts.live2dReady || opts.live2dFailed || !opts.activeScene || opts.background?.kind === 'custom' || opts.background?.renderMode === 'static') {
+  // The sketch has a day and a night paper of its own, chosen by the theme. Only the 2.5D scenes go their own way.
+  if (!opts.live2dReady || opts.live2dFailed || !opts.activeScene || opts.background?.kind === 'custom'
+    || opts.background?.renderMode === 'static' || opts.background?.renderMode === 'sketch') {
     return opts.isDark;
   }
   const portraitBrand = opts.background?.kind === 'builtin' ? opts.background.brand : opts.brand;

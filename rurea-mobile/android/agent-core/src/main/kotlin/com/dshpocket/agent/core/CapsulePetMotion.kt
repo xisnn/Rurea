@@ -66,13 +66,15 @@ class PetSpark internal constructor(
     private var age: Float = 0f,
     private val spin: Float = 0f,
 ) {
-    enum class Kind { HEART, STAR, SNORE }
+    enum class Kind { HEART, STAR, SNORE, FLOWER, TICKS }
 
     var turn = 0f
         private set
 
     /** 0..1 over its life; negative before it appears. */
     val progress: Float get() = age / life
+    /** Size of a drawing that pops up where it stays: a little too big for a moment, then 1. */
+    val pop: Float get() = flick(age)
     val alpha: Float get() = if (age < 0f) 0f else ramp(0f, 0.12f, progress) * (1f - ramp(0.62f, 1f, progress))
 
     internal fun step(dt: Float): Boolean {
@@ -94,7 +96,7 @@ class PetSpark internal constructor(
  * tells the view when the next frame is worth drawing. Not thread-safe: main thread only.
  */
 class CapsulePetMotion(private val random: Random = Random.Default) {
-    private enum class Act(val seconds: Float) { LOOK(2.8f), POKE(1.5f), STRETCH(3.5f), SULK(3.9f) }
+    private enum class Act(val seconds: Float) { LOOK(2.9f), SWAY(3f), POKE(1.5f), STRETCH(3.5f), SULK(3.9f) }
 
     val frame = PetFrame()
     private val activeSparks = ArrayList<PetSpark>()
@@ -127,6 +129,11 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
 
     private var act: Act? = null
     private var acting = 0f
+    private var swayed = false
+    /** Where the loose parts still hang while the head has already moved, in degrees. */
+    private var trail = 0f
+    private var trailSpeed = 0f
+    private var trailing = false
     private var listening = false
     private var listen = 0f
     private var heard = 0f
@@ -230,6 +237,39 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         start(Act.STRETCH, nowMs)
     }
 
+    /**
+     * The girls rock from side to side with smiling eyes. The cat lets its ears droop, dozes off and
+     * pricks them up again. Each pose is reached in a flick and then held.
+     */
+    internal fun sway(nowMs: Long) {
+        if (lifted || pose != CapsulePeekPose.ACTIVE) return
+        // Unlike a touch this does not keep it lively for longer.
+        resume(nowMs)
+        act = Act.SWAY
+        acting = 0f
+        swayed = true
+        if (style == CapsuleStyle.PEEK_CAT) {
+            doodle(PetSpark.Kind.TICKS, beside = 4f, y = -19f, delay = 1.3f)
+            doodle(PetSpark.Kind.STAR, beside = 8f, y = 4f, delay = 1.36f)
+        } else {
+            doodle(PetSpark.Kind.TICKS, beside = 3f, y = -20f, delay = 0.04f)
+            doodle(PetSpark.Kind.FLOWER, beside = 3f, y = -8f, delay = 0.7f)
+            doodle(PetSpark.Kind.FLOWER, beside = 6f, y = 7f, delay = 1.32f)
+        }
+    }
+
+    /** A small drawing next to the head that stays where it pops up, like the ones around a sketch. */
+    private fun doodle(kind: PetSpark.Kind, beside: Float, y: Float, delay: Float) {
+        val size = when (kind) {
+            PetSpark.Kind.TICKS -> 4.2f
+            PetSpark.Kind.STAR -> 3.2f
+            else -> between(2.8f, 3.4f)
+        }
+        // The window ends 6dp beside the widest pet.
+        val out = min(spriteWidth() + beside + between(-1f, 1f), DOODLE_REACH - size)
+        activeSparks += PetSpark(kind, out, y + between(-1.5f, 1.5f), 0f, 0f, 0f, size, 1.3f, age = -delay)
+    }
+
     fun lift(nowMs: Long) {
         resume(nowMs)
         lifted = true
@@ -242,6 +282,7 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         turns.clear()
         heading = 0f
         bend = 0f; bendSpeed = 0f
+        trail = 0f; trailSpeed = 0f; trailing = false
         stir(nowMs)
     }
 
@@ -305,7 +346,9 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         calmAt = nowMs + LIVELY_MS
         blinkAt = nowMs + later(1_200, 3_000)
         twitchAt = nowMs + later(3_000, 5_000)
-        lookAt = nowMs + later(6_000, 8_500)
+        // Soon enough to be seen before it gets sleepy, but after it has stretched.
+        lookAt = nowMs + later(4_000, 6_000)
+        swayed = false
     }
 
     private fun sleepFrom(nowMs: Long) {
@@ -361,7 +404,7 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
             frame.tilt += 5f * sin(clock * 6f) * min(1f, dizzy)
         }
         dizzy = max(0f, dizzy - dt)
-        if (lifted) dangle(dt, dragTiltDeg, facingLeft)
+        if (lifted) dangle(dt, dragTiltDeg, facingLeft) else follow(dt)
         activeSparks.removeAll { !it.step(dt) }
         return frame
     }
@@ -402,8 +445,15 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
             twitchAt = nowMs + if (lively) later(5_000, 10_000) else later(18_000, 30_000)
         }
         if (nowMs >= lookAt) {
-            if (free && pose == CapsulePeekPose.ACTIVE) { act = Act.LOOK; acting = 0f }
-            lookAt = nowMs + if (lively) later(9_000, 14_000) else later(30_000, 50_000)
+            if (free && pose == CapsulePeekPose.ACTIVE) {
+                if (!swayed || random.nextFloat() < 0.5f) {
+                    sway(nowMs)
+                } else {
+                    act = Act.LOOK
+                    acting = 0f
+                }
+            }
+            lookAt = nowMs + if (lively) later(6_000, 9_000) else later(45_000, 75_000)
         }
     }
 
@@ -455,11 +505,23 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         val t = acting
         when (current) {
             Act.LOOK -> {
-                frame.tilt += track(t, LOOK_TILT)
-                frame.x += track(t, LOOK_X)
-                frame.ear += track(t, LOOK_EAR)
-                frame.ornament += 10f * spring(t, 1.5f, 1f) * ramp(0f, 0.15f, t) * (1f - ramp(2.3f, 2.8f, t))
+                frame.tilt += snap(t, LOOK_TILT)
+                frame.x += snap(t, LOOK_X)
+                frame.ear += snap(t, LOOK_EAR)
                 closeEyes(track(t, LOOK_BLINK))
+            }
+            Act.SWAY -> if (style == CapsuleStyle.PEEK_CAT) {
+                frame.ear += snap(t, FLOP_EAR)
+                frame.farEar += snap(t, FLOP_FAR_EAR)
+                frame.tilt += snap(t, FLOP_TILT)
+                frame.x += snap(t, FLOP_X)
+                frame.reach += snap(t, FLOP_REACH)
+                closeEyes(track(t, FLOP_BLINK))
+            } else {
+                frame.tilt += snap(t, SWAY_TILT)
+                frame.x += snap(t, SWAY_X)
+                for (i in 0..2) frame.scaleY -= 0.05f * sin(((t - SWAY_TILT[i * 2]) / 0.22f).coerceIn(0f, 1f) * PI.toFloat())
+                closeEyes(track(t, SWAY_BLINK))
             }
             Act.POKE -> {
                 // The press itself is squashed by the view; this is what the pet does about it.
@@ -577,16 +639,44 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         frame.ear += bend * 0.5f * side
     }
 
+    /** Whatever hangs loose comes after the head, swings past it and settles. Hair ornaments hang straight down. */
+    private fun follow(dt: Float) {
+        var left = dt
+        while (left > 0f) {
+            val step = min(left, 0.01f)
+            trailSpeed += (150f * (frame.tilt - trail) - 6.5f * trailSpeed) * step
+            trail += trailSpeed * step
+            left -= step
+        }
+        val late = (trail - frame.tilt).coerceIn(-12f, 12f)
+        trailing = abs(late) > 0.2f || abs(trailSpeed) > 1.5f
+        frame.hair += late * 0.34f
+        frame.ornament += late * 1.9f - frame.tilt * 0.6f
+        frame.ear += late * 0.8f
+    }
+
+    /** Whether something it does by itself is in the middle of a flick, which needs every frame. */
+    private fun flicking(): Boolean {
+        val poses = when (act) {
+            Act.LOOK -> LOOK_TILT
+            Act.SWAY -> if (style == CapsuleStyle.PEEK_CAT) FLOP_TILT else SWAY_TILT
+            else -> return false
+        }
+        for (i in poses.indices step 2) if (acting >= poses[i] - 0.03f && acting < poses[i] + 0.3f) return true
+        return false
+    }
+
     private fun closeEyes(amount: Float) { frame.blink = max(frame.blink, amount) }
 
     /** Milliseconds until the next frame is worth drawing. */
     fun frameDelayMs(nowMs: Long): Long {
-        val touched = lifted || (act != null && act != Act.LOOK) || nextPose != null || listen > 0f || listening ||
+        val byItself = act == Act.LOOK || act == Act.SWAY
+        val touched = lifted || (act != null && !byItself) || flicking() || nextPose != null || listen > 0f || listening ||
             dizzy > 0f || emerging < EMERGE_SECONDS || landing < LANDING_SECONDS
         if (touched) return FAST_FRAME_MS
         // What it does by itself is slow enough for half the frames.
         val moving = act != null || blinking < BLINK_SECONDS || twitching < TWITCH_SECONDS ||
-            ambient > 0f || nowMs < calmAt || activeSparks.isNotEmpty()
+            ambient > 0f || nowMs < calmAt || activeSparks.isNotEmpty() || trailing
         if (moving) return if (asleep) SLEEP_FRAME_MS else CALM_FRAME_MS
         val next = when {
             asleep -> dreamAt
@@ -636,12 +726,12 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         private const val LANDING_SECONDS = 0.8f
         private const val BLINK_SECONDS = 0.2f
         private const val TWITCH_SECONDS = 1.2f
+        private const val DOODLE_REACH = 49f
 
         // Keyframes: time, value, time, value …
-        private val LOOK_TILT = floatArrayOf(0f, 0f, 0.35f, -8f, 1.1f, -8f, 1.5f, 6f, 2.2f, 6f, 2.7f, 0f)
-        private val LOOK_X = floatArrayOf(0f, 0f, 0.35f, -3.5f, 1.1f, -3.5f, 1.5f, 1.5f, 2.2f, 1.5f, 2.7f, 0f)
-        private val LOOK_EAR = floatArrayOf(0f, 0f, 0.2f, 9f, 0.6f, 0f, 1f, 0f, 1.35f, -9f, 1.8f, 0f)
-        private val LOOK_BLINK = floatArrayOf(1.15f, 0f, 1.25f, 1f, 1.32f, 1f, 1.45f, 0f)
+        private val LOOK_BLINK = floatArrayOf(1.18f, 0f, 1.26f, 1f, 1.32f, 1f, 1.42f, 0f)
+        private val SWAY_BLINK = floatArrayOf(0f, 0f, 0.09f, 1f, 2.2f, 1f, 2.32f, 0f)
+        private val FLOP_BLINK = floatArrayOf(0.02f, 0f, 0.12f, 1f, 1.2f, 1f, 1.3f, 0f)
         private val STRETCH_CURL = floatArrayOf(0.1f, 0f, 0.55f, 1f, 0.8f, 1f, 1.2f, 0f)
         private val STRETCH_REACH = floatArrayOf(0.8f, 0f, 1.5f, 1f, 2.2f, 1f, 2.38f, 0f)
         private val STRETCH_HOLD = floatArrayOf(1.35f, 0f, 1.65f, 1f, 2.1f, 1f, 2.2f, 0f)
@@ -653,6 +743,29 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
         private val SULK_X = floatArrayOf(0.7f, 0f, 0.95f, 40f, 1.9f, 40f, 2.3f, 17f, 3.1f, 17f, 3.45f, 0f)
         private val SULK_TILT = floatArrayOf(1.9f, 0f, 2.3f, -6f, 3.1f, -6f, 3.4f, 0f)
         private val SULK_BLINK = floatArrayOf(2.55f, 0f, 2.63f, 1f, 2.7f, 1f, 2.8f, 0f)
+
+        // Poses for [snap]: time, value, time, value …
+        private val LOOK_TILT = floatArrayOf(0.05f, -8f, 1.3f, 6f, 2.3f, 0f)
+        private val LOOK_X = floatArrayOf(0.05f, -3f, 1.3f, 1.5f, 2.3f, 0f)
+        private val LOOK_EAR = floatArrayOf(0.12f, 6f, 0.5f, 0f, 1.36f, -6f, 1.8f, 0f)
+        private val SWAY_TILT = floatArrayOf(0.04f, -8f, 0.66f, 6f, 1.28f, -8f, 2.15f, 0f)
+        private val SWAY_X = floatArrayOf(0.04f, -2.5f, 0.66f, 1f, 1.28f, -2.5f, 2.15f, 0f)
+        private val FLOP_EAR = floatArrayOf(0f, -36f, 1.25f, 10f, 1.75f, 0f)
+        private val FLOP_FAR_EAR = floatArrayOf(0.05f, 72f, 1.25f, -6f, 1.75f, 0f)
+        private val FLOP_TILT = floatArrayOf(0f, 3f, 1.25f, -8f, 2.3f, 0f)
+        private val FLOP_X = floatArrayOf(0f, 1f, 1.25f, -3f, 2.3f, 0f)
+        private val FLOP_REACH = floatArrayOf(0f, -2.5f, 1.25f, 1.2f, 1.6f, 0f)
+
+        /** Goes from pose to pose. Each one starts from wherever the last has got to, so nothing jumps. */
+        private fun snap(t: Float, poses: FloatArray): Float {
+            var value = 0f
+            var last = 0f
+            for (i in poses.indices step 2) {
+                value += (poses[i + 1] - last) * flick(t - poses[i])
+                last = poses[i + 1]
+            }
+            return value
+        }
 
         private fun track(t: Float, keys: FloatArray): Float {
             if (t <= keys[0]) return keys[1]
@@ -668,3 +781,10 @@ class CapsulePetMotion(private val random: Random = Random.Default) {
             exp(-damping * t) * cos(frequency * 2f * PI.toFloat() * t)
     }
 }
+
+/** From 0 to 1 in 0.15 seconds, a seventh too far, back and still. This is what makes a small movement look lively. */
+internal fun flick(t: Float): Float =
+    if (t <= 0f) 0f else 1f - exp(-FLICK_DAMPING * t) * (cos(FLICK_SPEED * t) + FLICK_DAMPING / FLICK_SPEED * sin(FLICK_SPEED * t))
+
+internal const val FLICK_DAMPING = 8.5f
+internal const val FLICK_SPEED = 14f

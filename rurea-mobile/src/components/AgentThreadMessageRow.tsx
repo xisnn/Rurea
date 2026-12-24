@@ -17,7 +17,9 @@ import { copyTextToClipboard } from './clipboard';
 import { useScreenReader } from '../design/useScreenReader';
 import { type AgentDeliverable, type AgentQueuedTask, type AgentThreadMessage } from '../core/agent';
 
+import { sketchPaperFor } from '../core/brandArt';
 import { useBrandAvatar, useDisplayName } from '../core/useBrand';
+import { useTheme } from '../design/theme';
 
 import {BuddyAvatar} from './BuddyAvatar';
 
@@ -228,6 +230,8 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
 }: HistoryRowProps) {
   const { text, deliverables } = message;
   const avatar = useBrandAvatar();
+  const { isDark } = useTheme();
+  const paper = sketchPaperFor(avatar.sketch, isDark);
   const brandName = useDisplayName();
   const displayName = buddy?.title ?? brandName;
   const handleDelete = useCallback(() => onDeleteMessage?.(index, message), [index, message, onDeleteMessage]);
@@ -246,7 +250,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
             >
               <BuddyAvatar value={buddy.avatar} size={28}/>
             </Pressable>
-          ) : <Image source={avatar.source} style={styles.historyAvatar} resizeMode="cover" fadeDuration={0} />}
+          ) : <Image source={avatar.small} style={[styles.historyAvatar, paper && { backgroundColor: paper[1] }]} resizeMode="cover" fadeDuration={0} />}
           <Text raw style={styles.assistantLabel}>{displayName}</Text>
         </View>
         {hasText ? <View {...hold}><MarkdownView text={text} inset={false} reply /></View> : null}

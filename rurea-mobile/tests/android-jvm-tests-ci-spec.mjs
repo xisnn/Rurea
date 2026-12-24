@@ -226,8 +226,12 @@ const EXPECTED = {
   'CapsuleDragPhysicsTest.kt': 6,
   // 桌宠全屏透明层拖拽：抓点缓动、帧率无关回正与弹簧滑回贴边运动学。
   'CapsuleDragMotionTest.kt': 9,
-  // 桌宠自己的动作：睡着与醒来、戳一下、甩晕与生闷气、听人说话、没人理时停止重画、贴边不露缝、伸懒腰不变脸也不被窗口裁掉。
-  'CapsulePetMotionTest.kt': 15,
+  // 桌宠自己的动作：睡着与醒来、戳一下、甩晕与生闷气、听人说话、没人理时停止重画、贴边不露缝、伸懒腰不变脸也不被窗口裁掉、甩一下停一下。
+  'CapsulePetMotionTest.kt': 18,
+  // 聊天页头像：手绘外圈与状态记号、简笔画平时只眨眼、答完才蹦、静止时停止重画。
+  'ChatAvatarMotionTest.kt': 17,
+  // 伙伴主动搭话：只看还新鲜的对话，问候要对得上现在的时间。
+  'BuddyGreetingTest.kt': 8,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、

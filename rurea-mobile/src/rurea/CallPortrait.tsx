@@ -26,7 +26,8 @@ import {
   LIVE2D_READY_TIMEOUT_MS,
   mapVoiceCallStateToLive2D,
   parseLive2DBridgeEvent,
-  shouldUseLive2DPortrait,
+  callPortraitPage,
+  type CallPortraitPage,
   type Live2DCallMode,
   type Live2DErrorEvent,
   type Live2DReadyEvent,
@@ -35,6 +36,11 @@ import {
 // Lossless crop of rurea-voice-call-bg-blink.jpg at (445,434), sized in source pixels.
 const closedEye = require('./assets/call-eyelid.png');
 const petals = [0.02, 0.17, 0.31, 0.52, 0.68];
+// The sketch's own paper (assets/rurea-sketch/portrait.js), shown while its page loads.
+const sketchPaper = {
+  rurea: {day: 'linear-gradient(to bottom, #fffdfb, #f3eefb)', night: 'linear-gradient(to bottom, #251d35, #181223)'},
+  hotaru: {day: 'linear-gradient(to bottom, #fffdfb, #fdeef2)', night: 'linear-gradient(to bottom, #2b1b28, #1c111a)'},
+};
 
 const NativeCallBackgroundView =
   Platform?.OS === 'android' && typeof requireNativeComponent === 'function'
@@ -44,6 +50,7 @@ const NativeCallBackgroundView =
 type BridgeMessage = {viewTag?: number; seq?: number; data?: string};
 
 type NativeCallLive2DProps = {
+  portrait: CallPortraitPage;
   callState: Live2DCallMode;
   backgroundMode: RureaSceneMode;
   paused: boolean;
@@ -122,7 +129,7 @@ export interface CallPortraitProps {
   onWebGLError?: (err: Live2DErrorEvent) => void;
 }
 
-// This layer owns the portrait frames, Rurea offline WebGL2 2.5D portrait, and custom backgrounds.
+// This layer owns the portrait frames, the offline moving portraits (Rurea in 2.5D, both girls as a sketch), and custom backgrounds.
 export const CallPortrait = memo(function CallPortrait({
   width,
   height,
@@ -155,18 +162,20 @@ export const CallPortrait = memo(function CallPortrait({
   const art = brandArt[portraitBrand];
   const customBackground = background?.kind === 'custom' ? {uri: background.uri} : null;
   const sceneMode = getRureaSceneMode(background);
-  const liveRequested = !backgroundPending && shouldUseLive2DPortrait({
+  const page = backgroundPending ? null : callPortraitPage({
     platform: Platform?.OS,
     hasNativeView: !!NativeCallLive2DView,
     brand,
     background,
     failed: false,
   });
-  const useLive2D = liveRequested && !glFailed;
+  const useLive2D = page !== null && !glFailed;
+  const sketch = useLive2D && page !== 'live2d';
   const effectivePaused = paused ?? !animate;
   const effectiveReduced = reducedMotion ?? !animate;
   const effectiveLive2DMode = live2dMode ?? mapVoiceCallStateToLive2D(callState ?? 'Idle');
-  const fallbackActive = !(useLive2D && glReady);
+  // The painting would flash up before a sketch, so blank paper waits for that one instead.
+  const fallbackActive = !(useLive2D && glReady) && !sketch;
   const fallbackAnimate = animate && fallbackActive;
 
   const hasBlink = !customBackground && art.hasBlink;
@@ -180,16 +189,22 @@ export const CallPortrait = memo(function CallPortrait({
     cycle.start(); return () => cycle.stop();
   }, [fallbackAnimate, pulse]);
 
-  useEffect(() => {
-    if (!liveRequested) {
-      glFailedRef.current = false;
-      setGlFailed(false);
-      lastMessage.current = {};
-      glReadyRef.current = false;
-      setGlReady(false);
-      onActiveSceneChange?.(null);
-    }
-  }, [liveRequested, onActiveSceneChange]);
+  // A new native view must not replay the taps that were meant for the one before it.
+  const tapsBefore = useRef({page, seq: 0});
+  if (tapsBefore.current.page !== page) tapsBefore.current = {page, seq: interruptSeq};
+
+  // Another portrait is another page in a new native view: whatever the last one reported is over.
+  const lastPage = useRef(page);
+  useLayoutEffect(() => {
+    if (page !== null && lastPage.current === page) return;
+    lastPage.current = page;
+    glFailedRef.current = false;
+    setGlFailed(false);
+    lastMessage.current = {};
+    glReadyRef.current = false;
+    setGlReady(false);
+    onActiveSceneChange?.(null);
+  }, [page, onActiveSceneChange]);
 
   useEffect(() => {
     if (!useLive2D || glReady) return;
@@ -208,7 +223,7 @@ export const CallPortrait = memo(function CallPortrait({
       });
     }, LIVE2D_READY_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [useLive2D, glReady, onActiveSceneChange, onWebGLError]);
+  }, [useLive2D, page, glReady, onActiveSceneChange, onWebGLError]);
 
   useEffect(() => {
     if (!useLive2D || !glReady || effectivePaused || !audioLevelSource) return;
@@ -279,6 +294,8 @@ export const CallPortrait = memo(function CallPortrait({
       ) : (
         <Image accessible={false} source={customBackground} resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} />
       )
+    ) : sketch ? (
+      <View style={[StyleSheet.absoluteFill, {experimental_backgroundImage: sketchPaper[portraitBrand][dark ? 'night' : 'day']}]} />
     ) : (
       <Image accessible={false} source={art.callBackground} resizeMode="stretch" fadeDuration={0} style={[styles.absolute, frame, {left, top}]} />
     )}
@@ -293,12 +310,14 @@ export const CallPortrait = memo(function CallPortrait({
     {useLive2D && NativeCallLive2DView ? (
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <NativeCallLive2DView
+          key={page}
           ref={live2dRef as never}
+          portrait={page}
           callState={effectiveLive2DMode}
-          backgroundMode={sceneMode}
+          backgroundMode={sketch ? (dark ? 'courtyard' : 'daylight') : sceneMode}
           paused={effectivePaused}
           reducedMotion={effectiveReduced}
-          interruptSeq={interruptSeq}
+          interruptSeq={interruptSeq - tapsBefore.current.seq}
           onBridgeMessage={({nativeEvent}) => nativeEvent && receive(nativeEvent)}
           style={StyleSheet.absoluteFill}
         />
