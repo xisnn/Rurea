@@ -46,24 +46,24 @@ test('1. ChatComposer supports showStopButton=false for AgentButlerScreen while 
   assert.ok(defaultStop.button('打断当前回复'));
 });
 
-// 2. 会话页顶部人物头像框持续旋转根治（归零重启 + AppState/visible 恢复 + 与 active 解耦 + Reduce Motion）
-test('2. RureaLiveAvatar resets loop drivers to 0 before restarting, handles AppState/visible resume, and decouples hero orbit from active', () => {
+// 2. 会话页顶部人物头像：外圈由原生按「下一帧何时需要」来画，回到前台自己恢复，状态变化不重建视图
+test('2. the big avatar hands its motion to the native stage, which wakes with the window and never restarts for a new mood', () => {
   const avatarSrc = read('src/components/RureaLiveAvatar.tsx');
-  assert.match(avatarSrc, /AppState\.addEventListener\('change'/);
+  assert.match(avatarSrc, /requireNativeComponent<AvatarStageProps>\('RureaAvatarStage'\)/);
   assert.match(avatarSrc, /visible\s*=\s*true/);
-  assert.match(avatarSrc, /orbitDriver\.setValue\(0\)/);
-  assert.match(avatarSrc, /floatDriver\.setValue\(0\)/);
-  assert.match(avatarSrc, /sparkDriver\.setValue\(0\)/);
-  assert.match(avatarSrc, /petalDriver\.setValue\(0\)/);
+  assert.match(avatarSrc, /resting=\{resting\}\s+paused=\{!visible\}/);
+  assert.match(avatarSrc, /animated=\{shouldAnimate\}/);
+  assert.doesNotMatch(avatarSrc, /<NativeAvatarStage[^>]*\bkey=/);
+  // 小头像的脉动仍在 JS 里：归零后再启动，回到前台重来。
+  assert.match(avatarSrc, /AppState\.addEventListener\('change'/);
+  assert.match(avatarSrc, /activePulse\.setValue\(0\)/);
   assert.match(avatarSrc, /resetBeforeIteration:\s*true/);
   assert.match(avatarSrc, /isInteraction:\s*false/);
-  // Hero 动画 useEffect 依赖不含 active，避免发送/完成切换 running 时中断光环旋转
-  const heroEffectBlock = avatarSrc.slice(
-    avatarSrc.indexOf('// Hero 持续循环'),
-    avatarSrc.indexOf('// Compact 头像脉动'),
-  );
-  assert.match(heroEffectBlock, /orbitDriver\.setValue\(0\)/);
-  assert.doesNotMatch(heroEffectBlock, /,\s*active\b|\[\s*active\b/);
+
+  const stage = kotlinClass('RureaAvatarStageView');
+  assert.match(stage, /override fun onVisibilityAggregated\(isVisible: Boolean\)[\s\S]*?restart\(\)/);
+  assert.match(stage, /override fun onDetachedFromWindow\(\)[\s\S]*?removeCallbacks\(tick\)/);
+  assert.match(kotlinClass('AgentModule'), /RureaAvatarStageViewManager\(\)/);
 
   const butlerFeedSrc = read('src/screens/AgentButlerFeed.tsx');
   assert.match(butlerFeedSrc, /<RureaLiveAvatar[\s\S]*?visible=\{visible\}/);

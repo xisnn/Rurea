@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import { Text, tr } from '../i18n/native';
 
-import { BuddyAvatar } from './BuddyAvatar';
+import { BuddyAvatar, useBuddyAvatar } from './BuddyAvatar';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { OpticalCapsule } from './OpticalCapsule';
 import { RemovableRows } from './RemovableRows';
@@ -327,6 +327,8 @@ export function AgentWelcomeCanvas({
 }) {
   const tv = useTheme();
   const displayName = useDisplayName();
+  /** 伙伴用的是会动的简笔画头像 */
+  const buddySketch = Boolean(useBuddyAvatar(buddySession?.buddyId ? buddySession.avatar : undefined)?.sketch);
   const reduceMotion = useMotionPreference();
   const styles = useMemo(() => makeStyles(tv), [tv]);
   const [whisperState, setWhisperState] = useState<{ index: number; text: string | null; visible: boolean }>({
@@ -555,7 +557,7 @@ export function AgentWelcomeCanvas({
   const isBuddy = Boolean(buddySession?.buddyId);
   const buddyGreeting = isBuddy ? welcomeCache?.greetings?.[slot] ?? null : null;
   const heroSubtitle = isBuddy && welcomeCache?.subtitle ? welcomeCache.subtitle : null;
-  const avatarSlotHeight = isBuddy
+  const avatarSlotHeight = isBuddy && !buddySketch
     ? WELCOME_BUDDY_AVATAR_SLOT_HEIGHT_PX
     : WELCOME_AVATAR_SLOT_HEIGHT_PX;
 
@@ -768,7 +770,7 @@ export function AgentWelcomeCanvas({
                   : null,
               ]}
             >
-              {isBuddy && buddySession ? (
+              {isBuddy && buddySession && !buddySketch ? (
                 <View style={styles.buddyAvatarRing}>
                   <BuddyAvatar value={buddySession.avatar} size={74} />
                 </View>
@@ -776,9 +778,10 @@ export function AgentWelcomeCanvas({
                 <RureaLiveAvatar
                   variant="hero"
                   unconfigured={!configured}
+                  avatarValue={buddySketch ? buddySession?.avatar : undefined}
                   onTap={handleAvatarTap}
-                  accessibilityLabel={tr(`与 ${displayName} 互动`)}
-                  imageAccessibilityLabel={`${displayName} 头像`}
+                  accessibilityLabel={tr(`与 ${buddySketch ? buddySession?.title ?? displayName : displayName} 互动`)}
+                  imageAccessibilityLabel={`${buddySketch ? buddySession?.title ?? displayName : displayName} 头像`}
                 />
               )}
             </Animated.View>

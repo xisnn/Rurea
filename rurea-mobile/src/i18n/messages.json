@@ -499,6 +499,8 @@
 ["聊天显示", "Chat display", "会話の表示"],
 ["聊天页悬浮人物头像", "Floating avatar in chats", "会話画面のフローティングアイコン"],
 ["在标题下方悬浮圆形头像，关闭后恢复全高消息区。", "Shows a round avatar below the title. Turn off to use the full height for messages.", "タイトルの下に丸いアイコンを表示します。オフにすると会話の表示が広がります。"],
+["简笔画头像", "Sketch avatar", "スケッチのアイコン"],
+["官方头像换成会动的简笔画，用官方头像的伙伴也一样；自己选的图片不变。", "Uses a moving sketch in place of the official avatars, also for companions that have one. Pictures you picked stay the same.", "公式アイコンを動くスケッチに変えます。公式アイコンのパートナーも変わり、自分で選んだ画像はそのままです。"],
 ["精简模式", "Simple mode", "シンプルモード"],
 ["隐藏思考过程与工具步骤，保留回复、文件、审批与人工接管。", "Hides thinking and tool steps; keeps replies, files, approvals and take-overs.", "思考過程とツールの手順を隠し、返信・ファイル・承認・操作の引き継ぎだけを表示します。"],
 ["用自定义图片和名字生成专属桌面入口", "Create your own home screen entry with a custom image and name", "好きな画像と名前でホーム画面の入り口を作る"],

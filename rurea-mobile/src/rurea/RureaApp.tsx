@@ -10,6 +10,7 @@ import { MotionProvider } from '../design/motion';
 import { themeLabels, type ThemeMode } from '../design/tokens';
 import { localConfiguration } from '../core/localConfiguration';
 import { hydrateBrand } from '../core/brand';
+import { hydrateSketchAvatar } from '../core/chatAvatarPreference';
 import { getUiSettings, hydrateUiSettings, subscribeUiSettings, TEXT_SCALE } from '../i18n/uiSettings';
 import { getOutpostAgentNative } from '../core/outpostBridge';
 import { agentClient } from '../core/agent';
@@ -44,6 +45,7 @@ function ThemeHydrator({ onReady }: { onReady: () => void }) {
     // before the splash dismisses so the first frame is already on-brand.
     Promise.all([
       hydrateBrand().catch(() => {}),
+      hydrateSketchAvatar().catch(() => {}),
       hydrateUiSettings().then(tellNativeUiSettings),
       AsyncStorage.getItem(THEME_KEY)
         .then((v) => {

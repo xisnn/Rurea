@@ -42,6 +42,7 @@ import { MessageMenu, type MessageMenuTarget } from '../components/MessageMenu';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { OnboardingResumeCard } from '../components/OnboardingResumeCard';
 import { RureaLiveAvatar } from '../components/RureaLiveAvatar';
+import { resolveAvatarMood } from '../core/rureaAvatarMotion';
 import { BrowserTakeoverCard } from './BrowserScreen';
 import type {
   AgentApproval,
@@ -854,9 +855,15 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             }}
           >
             <RureaLiveAvatar
+              key={activeSession?.id}
               variant="hero"
               size={FLOATING_AVATAR_SIZE}
-              active={running}
+              mood={resolveAvatarMood({
+                waiting: Boolean(pending || handoff) || phase === 'waiting_user',
+                replying: streamingBubble.mode === 'streaming',
+                running,
+                completed: phase === 'completed',
+              })}
               visible={visible}
               unconfigured={!configured}
               avatarValue={activeSession?.buddyId ? activeBuddySession?.avatar : undefined}

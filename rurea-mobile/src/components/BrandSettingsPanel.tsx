@@ -33,9 +33,13 @@ import { brandArt } from '../core/brandArt';
 import { useBrandIdentity } from '../core/useBrand';
 import {
   getFloatingAvatarSnapshot,
+  getSketchAvatarSnapshot,
   hydrateFloatingAvatar,
+  hydrateSketchAvatar,
   setFloatingAvatarEnabled,
+  setSketchAvatarEnabled,
   subscribeFloatingAvatar,
+  subscribeSketchAvatar,
 } from '../core/chatAvatarPreference';
 import {
   getCompactModeSnapshot,
@@ -68,6 +72,7 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
   const [draft, setDraft] = useState(identity.customName ?? '');
   const [busy, setBusy] = useState(false);
   // 「聊天页悬浮人物头像」开关：默认开启，持久化，重启保留。
+  const sketchAvatar = useSyncExternalStore(subscribeSketchAvatar, getSketchAvatarSnapshot, getSketchAvatarSnapshot);
   const floatingAvatar = useSyncExternalStore(
     subscribeFloatingAvatar,
     getFloatingAvatarSnapshot,
@@ -75,6 +80,7 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
   );
   useEffect(() => {
     void hydrateFloatingAvatar();
+    void hydrateSketchAvatar();
   }, []);
 
   // 「精简模式」开关：默认关闭，持久化，重启保留；隐藏思考过程与执行步骤，安全审批与人工接管永不隐藏。
@@ -286,6 +292,24 @@ export function BrandSettingsPanel({ focusKey }: { focusKey?: FocusKey } = {}) {
             {...switchColors(C, floatingAvatar)}
             onValueChange={(next) => {
               void setFloatingAvatarEnabled(next).then(() => haptic('tick'));
+            }}
+          />
+        </View>
+
+        <View style={styles.rowDivider} />
+
+        <View style={styles.toggleRow}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.capTitle}>简笔画头像</Text>
+            <Text style={styles.capSub}>官方头像换成会动的简笔画，用官方头像的伙伴也一样；自己选的图片不变。</Text>
+          </View>
+          <Switch
+            testID="chat-sketch-avatar"
+            accessibilityLabel="简笔画头像"
+            value={sketchAvatar}
+            {...switchColors(C, sketchAvatar)}
+            onValueChange={(next) => {
+              void setSketchAvatarEnabled(next).then(() => haptic('tick'));
             }}
           />
         </View>

@@ -42,3 +42,20 @@ export async function setFloatingAvatarEnabled(next: boolean): Promise<boolean> 
 export function __resetFloatingAvatarForTests(): void {
   atom.reset(true);
 }
+
+/** 「简笔画头像」开关：默认关闭。打开后两位姑娘的官方头像换成会动的简笔画，用官方头像的伙伴也一样；自己选的图片不变。 */
+const sketchAtom = createSingleKeyAtom<boolean>({
+  key: 'rurea.chatSketchAvatar.v1',
+  initial: false,
+  parse: (raw) => raw === 'true',
+  serialize: (next) => (next ? 'true' : 'false'),
+});
+
+export const subscribeSketchAvatar = (listener: () => void) => sketchAtom.subscribe(listener);
+export const getSketchAvatarSnapshot = () => sketchAtom.getSnapshot();
+export const hydrateSketchAvatar = () => sketchAtom.hydrate();
+
+export async function setSketchAvatarEnabled(next: boolean): Promise<boolean> {
+  await sketchAtom.hydrate();
+  return sketchAtom.set(next);
+}
