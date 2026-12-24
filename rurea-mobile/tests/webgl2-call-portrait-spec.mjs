@@ -113,6 +113,10 @@ test('3. callBackgroundStore persists 3-way Rurea scenes, resolves day/night aut
   const classic = { kind: 'builtin', brand: 'rurea', renderMode: 'static' };
   await store.saveCallBackground(classic);
   assert.deepEqual({ ...(await store.loadCallBackground('rurea')) }, classic);
+  for (const brand of ['rurea', 'hotaru']) {
+    await store.saveCallBackground({ kind: 'builtin', brand, renderMode: 'sketch' });
+    assert.deepEqual({ ...(await store.loadCallBackground('rurea')) }, { kind: 'builtin', brand, renderMode: 'sketch' });
+  }
   storage.set(store.VOICE_CALL_BACKGROUND_KEY, JSON.stringify({ ...classic, renderMode: 'bogus' }));
   assert.equal((await store.loadCallBackground('hotaru')).brand, 'hotaru');
 
@@ -171,22 +175,19 @@ test('4. callLive2DBridge maps call states, serializes clamped commands, parses 
   assert.equal(ready.layerCount, 74);
   assert.equal(bridge.parseLive2DBridgeEvent('{bad'), null);
 
-  assert.equal(
-    bridge.shouldUseLive2DPortrait({ platform: 'android', hasNativeView: true, brand: 'rurea', background: { kind: 'builtin', brand: 'rurea', scene: 'daylight' }, failed: false }),
-    true,
-  );
-  assert.equal(
-    bridge.shouldUseLive2DPortrait({ platform: 'android', hasNativeView: true, brand: 'hotaru', background: { kind: 'builtin', brand: 'hotaru' }, failed: false }),
-    false,
-  );
-  assert.equal(
-    bridge.shouldUseLive2DPortrait({ platform: 'android', hasNativeView: true, brand: 'rurea', background: { kind: 'custom', uri: 'file:///a.png', name: 'a.png' }, failed: false }),
-    false,
-  );
-  assert.equal(
-    bridge.shouldUseLive2DPortrait({ platform: 'android', hasNativeView: true, brand: 'rurea', background: { kind: 'builtin', brand: 'rurea' }, failed: true }),
-    false,
-  );
+  const page = (brand, background, failed = false) => bridge.callPortraitPage({ platform: 'android', hasNativeView: true, brand, background, failed });
+  assert.equal(page('rurea', { kind: 'builtin', brand: 'rurea', scene: 'daylight' }), 'live2d');
+  assert.equal(page('hotaru', { kind: 'builtin', brand: 'hotaru' }), null);
+  assert.equal(page('rurea', { kind: 'custom', uri: 'file:///a.png', name: 'a.png' }), null);
+  assert.equal(page('rurea', { kind: 'builtin', brand: 'rurea', renderMode: 'static' }), null);
+  assert.equal(page('rurea', { kind: 'builtin', brand: 'rurea' }, true), null);
+  // The chosen girl counts, not the one the app is dressed as
+  assert.equal(page('rurea', { kind: 'builtin', brand: 'hotaru', renderMode: 'sketch' }), 'sketch-hotaru');
+  assert.equal(page('hotaru', { kind: 'builtin', brand: 'rurea', renderMode: 'sketch' }), 'sketch-rurea');
+  assert.equal(bridge.callPortraitPage({ platform: 'ios', hasNativeView: true, brand: 'rurea', background: { kind: 'builtin', brand: 'rurea', renderMode: 'sketch' }, failed: false }), null);
+  for (const isDark of [true, false]) for (const activeScene of ['courtyard', 'daylight', null]) {
+    assert.equal(bridge.resolveVoiceCallDarkChrome({ isDark, brand: 'rurea', background: { kind: 'builtin', brand: 'rurea', renderMode: 'sketch' }, live2dReady: true, activeScene }), isDark, 'the sketch follows the theme');
+  }
 
   // Dark chrome adapts to active WebGL2 scene
   assert.equal(
@@ -406,6 +407,7 @@ test('6. VoiceCallScreen wires 3-way scene selector, background pause, and inter
   const saved = [];
   const commands = [];
   const stateValues = [];
+  let callState = 'Speaking';
   let idx = 0;
   const react = {
     memo: (fn) => fn,
@@ -453,7 +455,7 @@ test('6. VoiceCallScreen wires 3-way scene selector, background pause, and inter
     './CallPortrait': { CallPortrait: 'Portrait' },
     '../core/useBrand': { useBrandIdentity: () => ({ brand: 'rurea' }), useDisplayName: () => 'Rurea' },
     './voiceCallStore': {
-      useCall: () => ({ id: 7, state: 'Speaking', elapsed: 3000, muted: false, speaker: true, captions: [] }),
+      useCall: () => ({ id: 7, state: callState, elapsed: 3000, muted: false, speaker: true, captions: [] }),
       callCommand: (action) => commands.push(action),
       observeCallLevel: () => () => {},
       startCall: async () => {},
@@ -496,6 +498,18 @@ test('6. VoiceCallScreen wires 3-way scene selector, background pause, and inter
   assert.equal(saved.at(-1).renderMode, 'static');
   const staticSheet = sheetNode.type({...sheetNode.props, selection: saved.at(-1)});
   assert.equal(collect(staticSheet).some(n => n.props?.accessibilityRole === 'radio'), false);
+  // Both girls also come as a sketch, and exactly one card is marked as chosen
+  const cards = nodes => nodes.filter(n => n.props?.accessibilityRole === 'button' && /^(Rurea|Hotaru) · /.test(n.props.accessibilityLabel));
+  assert.deepEqual(cards(sheetNodes).map(n => n.props.accessibilityLabel),
+    ['Rurea · 2.5D 实时立绘', 'Rurea · 经典静图', 'Rurea · 简笔画', 'Hotaru · 樱粉立绘', 'Hotaru · 简笔画']);
+  for (const card of cards(sheetNodes)) {
+    card.props.onPress();
+    const chosen = cards(collect(sheetNode.type({ ...sheetNode.props, selection: saved.at(-1) }))).filter(n => n.props.accessibilityState.selected);
+    assert.deepEqual(chosen.map(n => n.props.accessibilityLabel), [card.props.accessibilityLabel]);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.at(-1))), { kind: 'builtin', brand: 'hotaru', renderMode: 'sketch' });
+  const olderHotaru = cards(collect(sheetNode.type({ ...sheetNode.props, selection: { kind: 'builtin', brand: 'hotaru' } })));
+  assert.ok(olderHotaru.find(n => n.props.accessibilityLabel === 'Hotaru · 樱粉立绘').props.accessibilityState.selected);
   const sceneButtons = sheetNodes.filter((n) => n.props?.accessibilityRole === 'radio');
   assert.deepEqual(
     sceneButtons.map((n) => n.props.accessibilityLabel),
@@ -526,6 +540,17 @@ test('6. VoiceCallScreen wires 3-way scene selector, background pause, and inter
   const afterFallback = VoiceCallScreen({ focused: true });
   const titleOnFallback = collect(afterFallback).find((n) => n.type === 'Text' && n.children?.includes('Rurea'));
   assert.equal(titleOnFallback.props.style[1].color, '#43354F', 'light static fallback must restore dark top-bar ink');
+
+  // While she listens there is nothing to interrupt: only the sketch reacts to a tap, and the call hears nothing of it
+  callState = 'Listening';
+  const target = () => { idx = 0; return VoiceCallScreen({ focused: true }).children; };
+  assert.equal(target()[2].props.disabled, true);
+  sheetNodes.find((n) => n.props?.accessibilityLabel === 'Hotaru · 简笔画').props.onPress();
+  assert.equal(target()[2].props.disabled, false);
+  assert.equal(target()[2].props.accessible, false);
+  target()[2].props.onPress();
+  assert.equal(target()[0].props.interruptSeq, 2);
+  assert.deepEqual(commands, ['interrupt']);
 });
 
 test('7. VoiceCallScreen clears backgroundPending even if loadCallBackground rejects', async () => {
@@ -591,4 +616,72 @@ test('7. VoiceCallScreen clears backgroundPending even if loadCallBackground rej
   idx = 0;
   const recovered = VoiceCallScreen({ focused: true });
   assert.equal(recovered.children[0].props.backgroundPending, false, 'failed loadCallBackground must not lock WebGL2 out forever');
+});
+
+test('8. the sketch page is complete and offline, and the native view opens it only for a sketch', () => {
+  const root = path.join(mobileRoot, 'android/app/src/main/assets/rurea-sketch');
+  const names = walkFiles(root).map((f) => path.basename(f)).sort();
+  const pictures = ['hotaru', 'rurea'].flatMap((who) => ['', '_closed', '_quiet'].map((part) => `${who}${part}.webp`));
+  assert.deepEqual(names, [...pictures, 'index.html', 'portrait.js'].sort());
+  const totalBytes = walkFiles(root).reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  assert.ok(totalBytes < 400_000, `unexpected sketch size: ${totalBytes}`);
+  for (const file of ['index.html', 'portrait.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /https?:\/\//, `${file} must be offline`);
+  }
+
+  const kt = readMobile('android/app/src/main/java/com/dshpocket/agent/RureaCallLive2DView.kt');
+  assert.match(kt, /Regex\("sketch-\(\[a-z\]\+\)"\)/);
+  for (const folder of ['rurea-webgl2', 'rurea-sketch']) assert.ok(kt.includes(`PortraitPage("/assets/${folder}/"`), folder);
+  // One page may not read the files of another
+  assert.match(kt, /path\.startsWith\(page\.folder\)/);
+});
+
+test('9. a sketch waits on its own paper, follows the theme, falls back to the painting, and starts afresh after a switch', () => {
+  let broadcast;
+  const still = { start() {}, stop() {} };
+  const interp = () => ({ interpolate: (r) => r });
+  const native = {
+    DeviceEventEmitter: { addListener: (_name, fn) => { broadcast = fn; return { remove() {} }; } },
+    Platform: { OS: 'android' },
+    requireNativeComponent: (name) => name,
+    findNodeHandle: () => 42,
+    UIManager: { dispatchViewManagerCommand() {} },
+    Animated: { add: interp, multiply: interp, modulo: interp, Image: 'Animated.Image', View: 'Animated.View', timing: () => still, loop: () => still, sequence: () => still,
+      Value: class { setValue() {} interpolate(r) { return r; } } },
+    Easing: { linear: (x) => x, inOut: (fn) => fn, sin: (x) => x },
+    Image: 'Image',
+    View: 'View',
+    StyleSheet: { create: (x) => x, absoluteFill: {}, hairlineWidth: 1 },
+  };
+  const choice = (brand, renderMode) => ({ kind: 'builtin', brand, renderMode });
+  const portrait = componentHarness('rurea/CallPortrait.tsx', 'CallPortrait', {
+    width: 390, height: 844, animate: true, dark: false, brand: 'rurea', background: choice('hotaru', 'sketch'), callState: 'Listening', interruptSeq: 0,
+  }, { 'react-native': native });
+  const show = (props) => { portrait.effects.length = 0; portrait.render(props); portrait.effects.map((fn) => fn()).forEach((stop) => stop?.()); portrait.effects.length = 0; portrait.render(props); };
+  const view = () => portrait.find((n) => n.type === 'RureaCallLive2DView');
+  const painted = () => portrait.nodes().filter((n) => n.type === 'Image' || n.type === 'Animated.Image' || n.type === 'Animated.View').length;
+
+  show({});
+  assert.equal(view().props.portrait, 'sketch-hotaru');
+  assert.equal(view().props.backgroundMode, 'daylight');
+  assert.equal(painted(), 0, 'the painting must not flash up before the sketch');
+  show({ dark: true });
+  assert.equal(view().props.backgroundMode, 'courtyard', 'the dark theme asks for the night paper');
+
+  // A tap reaches this portrait, but is not replayed by the one chosen next
+  show({ dark: true, interruptSeq: 3 });
+  assert.equal(view().props.interruptSeq, 3);
+  show({ background: choice('rurea', 'sketch'), interruptSeq: 3 });
+  assert.equal(view().props.portrait, 'sketch-rurea');
+  assert.equal(view().props.interruptSeq, 0);
+
+  view().props.onBridgeMessage({ nativeEvent: { viewTag: 42, seq: 9, data: JSON.stringify({ type: 'error', code: 'BOOT_FAILED', message: 'no webgl', recoverable: false }) } });
+  portrait.render();
+  assert.equal(view(), undefined);
+  assert.ok(painted() > 0, 'a sketch that cannot be drawn gives way to the painting');
+
+  // The failure belongs to that page only
+  show({ background: choice('hotaru', 'sketch') });
+  assert.equal(view().props.portrait, 'sketch-hotaru');
+  assert.equal(typeof broadcast, 'function');
 });
