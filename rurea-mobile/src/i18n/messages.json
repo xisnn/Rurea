@@ -522,6 +522,7 @@
 ["未掷中", "No hit", "外れ"],
 ["已发到主线", "Sent to the main chat", "メインの会話に送信しました"],
 ["没有可发送的纯文本", "No plain text to send", "送れるテキストがありません"],
+["问候和现在的时间对不上，没有发送", "Not sent: the greeting did not fit the time of day", "あいさつが今の時間に合わないため送りませんでした"],
 ["请先配置模型", "Set up a model first", "先にモデルを設定してください"],
 ["已取消", "Cancelled", "キャンセルしました"],
 ["{0} · 模型请求 {1}{2}", "{0} · Model request {1}{2}", "{0} · モデルへの依頼 {1}{2}"],
