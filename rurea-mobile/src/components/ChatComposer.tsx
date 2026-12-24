@@ -22,6 +22,9 @@ import { FileTypeBadge } from './FileTypeBadge';
 import { VoiceHoldButton } from './VoiceHoldButton';
 import { showsCallButton } from '../core/voiceCall';
 import { capsuleContainerStyle, capsuleTextStyle, computeGlyphOpticalOffset } from '../rurea/capsuleOptics';
+import { HAND_CLEAR, useHand, type HandLook } from '../design/handLook';
+import { handFace } from '../design/typography';
+import { InkBox, InkIcon, InkRound } from './Ink';
 import { LineIcon } from './LineIcon';
 import type { LineIconName } from '../design/lineIcons';
 
@@ -131,7 +134,8 @@ export function ChatComposer({
   useEffect(() => {
     if (focusRequest !== undefined && enabled) inputRef.current?.focus();
   }, [focusRequest, enabled]);
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHand();
+  const styles = useMemo(() => makeStyles(tv, hand), [hand, tv]);
   const [focused, setFocused] = useState(false);
   const [railViewportWidth, setRailViewportWidth] = useState(0);
   const [railContentWidth, setRailContentWidth] = useState(0);
@@ -145,11 +149,14 @@ export function ChatComposer({
   const railOverflows = railViewportWidth > 0 && railContentWidth > railViewportWidth + 2;
   const fadeLeft = railOverflows && railScrollX > 2;
   const fadeRight = railOverflows && railScrollX < railContentWidth - railViewportWidth - 2;
-  const surfaceBg = brandSend ? tv.colors.surfaceElevated : tv.colors.bgRaised;
+  const surfaceBg = hand ? hand.card : brandSend ? tv.colors.surfaceElevated : tv.colors.bgRaised;
   const systemFontScale = useWindowDimensions().fontScale;
   // 系统字号再叠加 App 自己的字号档位。
   const fontScale = systemFontScale * useAppTextScale();
   const [surfaceWidth, setSurfaceWidth] = useState(0);
+  /** 手绘风格的提示语用手写字，单独叠在输入框上：换输入框的字体会打断正在选字的输入法。 */
+  const hint = uploading ? '正在上传附件…' : placeholder;
+  const [hintTop, setHintTop] = useState(0);
   const [wrapped, setWrapped] = useState<{length: number; width: number; scale: number} | null>(null);
   // Latch a measured wrap until the draft gets shorter. Measuring the wider
   // expanded input must not immediately collapse it and cause a layout loop.
@@ -187,6 +194,7 @@ export function ChatComposer({
   return (
     <View style={[styles.surface, focused ? styles.surfaceFocused : null, !expanded && styles.surfaceCompact, brandSend ? styles.surfaceBrand : null]}
       onLayout={event => setSurfaceWidth(event.nativeEvent.layout.width)}>
+      {hand ? <InkBox seed={11} radius={22} stroke={1.8} over={23} slip={3.6} /> : null}
       {attachments.length > 0 ? (
         <View
           style={styles.attachmentViewport}
@@ -289,6 +297,8 @@ export function ChatComposer({
 
       <TextInput
         ref={inputRef}
+        onLayout={hand ? event => setHintTop(event.nativeEvent.layout.y) : undefined}
+        accessibilityHint={hand && !value ? hint : undefined}
         style={[styles.input, !expanded && styles.inputCompact, !expanded && onVoiceResult && {marginRight: 106}]}
         onContentSizeChange={event => {
           const singleLineHeight = tv.type.base * 1.4 * fontScale + (Platform.OS === 'ios' ? 16 : 12);
@@ -303,12 +313,13 @@ export function ChatComposer({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         accessibilityLabel="消息输入框"
-        placeholder={uploading ? '正在上传附件…' : placeholder}
+        placeholder={hand ? undefined : hint}
         placeholderTextColor={tv.colors.textTertiary}
         multiline
         maxLength={maxLength}
         underlineColorAndroid="transparent"
       />
+      {hand && !value ? <Text numberOfLines={1} pointerEvents="none" importantForAccessibility="no" style={[styles.handHint, { top: hintTop }]}>{hint}</Text> : null}
       {value.length >= maxLength ? (
         <Text style={styles.limitHint}>已达 {maxLength} 字草稿上限，继续输入请先发送或删减</Text>
       ) : null}
@@ -317,7 +328,8 @@ export function ChatComposer({
         <View pointerEvents="box-none" style={styles.actions}>
           {tools && <Pressable accessibilityRole="button" accessibilityLabel={open ? '收起工具' : '展开工具'} accessibilityState={{expanded: open}}
             haptic="tap" onPress={() => { if (open) closeDrawer(); else { setClosing(false); setOpen(true); } }} style={styles.add}>
-            <Animated.Text style={[styles.addIcon, { transform: [{ rotate: angle.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }]}>＋</Animated.Text>
+            {hand ? <Animated.View style={{ transform: [{ rotate: angle.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}><LineIcon name="plus" size={23} color={hand.soft} /></Animated.View>
+              : <Animated.Text style={[styles.addIcon, { transform: [{ rotate: angle.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }]}>＋</Animated.Text>}
           </Pressable>}
           {footerLeft}
           {attachmentsEnabled ? (
@@ -345,7 +357,7 @@ export function ChatComposer({
         <Pressable
           onPress={callAction ? onVoiceCall : submit}
           disabled={actionDisabled}
-          style={[styles.send, brandSend ? styles.sendBrand : null, actionDisabled ? styles.sendDisabled : null, onVoiceCall && !sending && {backgroundColor: tv.colors.brandWash}]}
+          style={[styles.send, brandSend ? styles.sendBrand : null, actionDisabled ? styles.sendDisabled : null, onVoiceCall && !sending && {backgroundColor: tv.colors.brandWash}, hand && styles.handSend]}
           accessibilityRole="button"
           accessibilityLabel={callAction ? '进入语音通话' : '发送消息'}
           feedback="button"
@@ -353,14 +365,16 @@ export function ChatComposer({
           accessibilityHint={!callAction && running ? '将这条消息排到下一轮' : undefined}
           accessibilityState={{ disabled: actionDisabled, busy: sending }}
         >
+          {hand ? <InkRound seed={5} inset={2} stroke={1.4} slip={2.2} lifted={false} fill={!onVoiceCall && canSend ? hand.brand : hand.mark} /> : null}
           {sending ? <ActivityIndicator color={tv.colors.textSecondary} size="small" /> : onVoiceCall ? <>
             <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.wave}>
-              {[8, 16, 22, 13, 7].map((height, i) => <View key={i} style={{height, width: 3, borderRadius: 2, backgroundColor: tv.colors.brand}} />)}
+              {hand ? <LineIcon name="wave" size={26} color={hand.isDark ? hand.ink : hand.brand} /> : [8, 16, 22, 13, 7].map((height, i) => <View key={i} style={{height, width: 3, borderRadius: 2, backgroundColor: tv.colors.brand}} />)}
             </View>
-            <Animated.View pointerEvents="none" style={[styles.send, {position: 'absolute', opacity: morph, transform: [{scale: morph.interpolate({inputRange: [0, 1], outputRange: [0.82, 1]})}]}]}>
-              <Text style={styles.sendIcon}>↑</Text>
+            <Animated.View pointerEvents="none" style={[styles.send, hand && styles.handSend, {position: 'absolute', opacity: morph, transform: [{scale: morph.interpolate({inputRange: [0, 1], outputRange: [0.82, 1]})}]}]}>
+              {hand ? <InkRound seed={5} inset={2} stroke={1.4} slip={2.2} lifted={false} fill={hand.brand} /> : null}
+              {hand ? <InkIcon name="arrowUp" size={24} color={tv.colors.onBrand} /> : <Text style={styles.sendIcon}>↑</Text>}
             </Animated.View>
-          </> : <Text style={[styles.sendIcon, brandSend ? styles.sendBrandIcon : null, !canSend ? styles.sendIconDisabled : null]}>↑</Text>}
+          </> : hand ? <InkIcon name="arrowUp" size={24} color={canSend ? tv.colors.onBrand : hand.soft} /> : <Text style={[styles.sendIcon, brandSend ? styles.sendBrandIcon : null, !canSend ? styles.sendIconDisabled : null]}>↑</Text>}
         </Pressable>
         </View>
       </View>
@@ -382,6 +396,7 @@ export function ChatComposer({
                   return <Animated.View key={tool.label} style={{ flex: 1, opacity: reduceMotion ? 1 : entry,
                     transform: [{ translateY: reduceMotion ? 0 : entry.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }] }}>
                     <Pressable accessibilityRole="button" accessibilityLabel={tool.label} onPress={tool.run} style={styles.tool}>
+                      {hand ? <InkBox seed={21 + row * 3 + col} radius={14} stroke={1.2} over={9} slip={2} /> : null}
                       <LineIcon name={tool.icon} size={22} color={tv.colors.brand} /><Text style={styles.toolText}>{tool.title}</Text>
                     </Pressable>
                   </Animated.View>;
@@ -396,11 +411,12 @@ export function ChatComposer({
   );
 }
 
-function makeStyles(tv: ReturnType<typeof useTheme>) {
+function makeStyles(tv: ReturnType<typeof useTheme>, hand: HandLook | null) {
   const C = tv.colors;
   const railInset = tv.space.sm;
   const innerRadius = tv.radius.composer - railInset;
   const shadowColor = tv.isDark ? '#09070E' : '#2E243B';
+  const bare = { backgroundColor: HAND_CLEAR, borderWidth: 0, shadowOpacity: 0 } as const;
   return StyleSheet.create({
     surface: {
       marginHorizontal: tv.layout.screenPadding,
@@ -415,9 +431,12 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       shadowOpacity: tv.isDark ? 0 : 0.07,
       shadowRadius: 8,
       shadowOffset: { width: 0, height: 3 },
+      ...(hand ? { ...bare, overflow: 'visible' } : null),
     },
     surfaceFocused: { borderColor: C.accentDim },
-    surfaceBrand: { backgroundColor: C.surfaceElevated },
+    surfaceBrand: { backgroundColor: hand ? HAND_CLEAR : C.surfaceElevated },
+    handHint: { ...handFace, position: 'absolute', left: tv.space.lg + 2, right: tv.space.lg, color: hand?.soft, fontSize: tv.type.base, lineHeight: tv.type.base * 1.4, paddingTop: 6 },
+    handSend: bare,
     surfaceCompact: {paddingTop: tv.space.xs},
     inputCompact: {marginHorizontal: 52, paddingHorizontal: tv.space.xs},
     toolbarCompact: {position: 'absolute', left: 0, right: 0, bottom: tv.space.xs, paddingTop: 0},
@@ -571,6 +590,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderRadius: innerRadius,
       paddingVertical: 6,
       gap: 3,
+      ...(hand ? bare : null),
     },
     toolText: { color: C.text, fontSize: tv.type.xs + 0.5, fontWeight: tv.weight.medium, textAlign: 'center' },
     muted: { opacity: 0.5 },

@@ -7,6 +7,7 @@ import { AgentBackgroundRecoveryNotice } from '../components/AgentBackgroundReco
 import type { makeAgentButlerStyles } from '../components/AgentButlerStyles';
 import { AgentSlashSkillsTray } from '../components/AgentSlashSkillsTray';
 import { ChatComposer } from '../components/ChatComposer';
+import { InkBox, InkPaper } from '../components/Ink';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import type {
   AgentAttachment,
@@ -20,6 +21,7 @@ import { THINKING_EFFORT_OPTIONS } from '../core/agentR4';
 import { computeComposerBottomPadding } from '../core/chatKeyboardLift';
 import { compactModelLabel, type ModelThinkingSpec } from '../core/modelThinking';
 import { supportsTeachRurea } from '../core/rureaR21';
+import { useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 import { computeGlyphOpticalOffset } from '../rurea/capsuleOptics';
 import { supportsCall } from '../rurea/voiceCallStore';
@@ -128,6 +130,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
   onStop,
 }: AgentButlerComposerProps) {
   const tv = useTheme();
+  const hand = useHand();
   const mappedAttachments = useMemo(
     () =>
       stagedAttachments.map((att) => ({
@@ -168,6 +171,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
           (Platform.OS === 'android' ? kbHeight : 0),
       }}
     >
+      <InkPaper />
       <AgentBackgroundRecoveryNotice
         visible={backgroundNeedsAttention}
         styles={styles}
@@ -222,6 +226,7 @@ export const AgentButlerComposer = React.memo(function AgentButlerComposer({
             accessibilityHint="打开模型与推理设置"
             style={styles.composerModelPill}
           >
+            {hand ? <InkBox seed={4} radius={18} stroke={1.2} over={11} slip={2} lifted={false} fill={hand.wash} /> : null}
             <View
               style={[
                 styles.dotSmall,

@@ -12,6 +12,7 @@ import {
   higConcentricRadius,
 } from '../design/higLayout';
 import { useTheme } from '../design/theme';
+import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 
 export function SoulPersonaEditor({ session }: { session?: string } = {}) {
@@ -85,7 +86,7 @@ export function SoulPersonaEditor({ session }: { session?: string } = {}) {
   const innerInputRadius = higConcentricRadius(HIG_GROUP_RADIUS, 6);
 
   return (
-    <View
+    <HandCard
       style={{
         gap: 14,
         marginHorizontal: session ? 0 : HIG_INSET_MARGIN,
@@ -216,7 +217,7 @@ export function SoulPersonaEditor({ session }: { session?: string } = {}) {
           </Text>
         </View>
       )}
-    </View>
+    </HandCard>
   );
 }
 

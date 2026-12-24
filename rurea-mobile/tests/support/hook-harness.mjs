@@ -20,6 +20,8 @@ export function hookHarness(load, initial) {
     useMemo(fn,deps){const i=cursor++;if(!slots[i]||!equal(slots[i].deps,deps))slots[i]={deps,value:fn()};return slots[i].value;},
     useState(initial){const i=cursor++;slots[i]??={value:typeof initial==='function'?initial():initial};return[slots[i].value,value=>{assert.ok(!dead,'no update after unmount');slots[i].value=typeof value==='function'?value(slots[i].value):value;dirty=true;}];},
     useEffect(fn,deps){const i=cursor++;if(!slots[i]||!equal(slots[i].deps,deps))effects.push(()=>{slots[i]?.cleanup?.();slots[i]={deps,cleanup:fn()};});},
+    createContext: value => ({ _currentValue: value, Provider: 'Context.Provider' }),
+    useContext: context => context?._currentValue,
   };
   react.default = react;
   const callback=load(react);

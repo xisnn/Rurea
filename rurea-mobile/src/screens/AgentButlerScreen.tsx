@@ -20,7 +20,9 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { makeAgentButlerStyles } from '../components/AgentButlerStyles';
+import { handButlerStyles, makeAgentButlerStyles } from '../components/AgentButlerStyles';
+import { InkPaper } from '../components/Ink';
+import { HandScope, useHandLook } from '../design/handLook';
 import { isHtmlOutput } from '../components/AgentDeliverableCard';
 import { useSidebarGesture } from '../components/AgentSidebarDrawer';
 import type { BuddyTab } from '../components/BuddyPanel';
@@ -148,7 +150,11 @@ export function AgentButlerScreen({
   const reduceMotion = useReduceMotion();
   const windowDims = useWindowDimensions();
   const screenAspectRatio = windowDims.width > 0 ? windowDims.height / windowDims.width : undefined;
-  const styles = useMemo(() => makeAgentButlerStyles(tv), [tv]);
+  const hand = useHandLook();
+  const styles = useMemo(() => {
+    const base = makeAgentButlerStyles(tv);
+    return hand ? handButlerStyles(base, hand) : base;
+  }, [hand, tv]);
 
   const store = useAgentStore();
   const settings = store.modelSettings;
@@ -1204,6 +1210,9 @@ export function AgentButlerScreen({
         />
       ) : null}
 
+      {/* 这里画成手绘的只有这三块；弹窗和抽屉在外面，保持原样。侧边栏自己决定。 */}
+      <HandScope value={hand}>
+      <InkPaper sheet />
       <AgentButlerTopBar
         styles={styles}
         insetsTop={insets.top}
@@ -1368,6 +1377,7 @@ export function AgentButlerScreen({
         onVoiceCall={actions.openVoiceCall}
         onStop={actions.stop}
       />
+      </HandScope>
 
       <AgentButlerOverlays
         visible={visible}

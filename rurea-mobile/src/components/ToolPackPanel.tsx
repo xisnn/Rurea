@@ -7,6 +7,7 @@ import {switchColors} from '../design/switchColors';
 import {useTheme} from '../design/theme';
 import {capsuleContainerStyle, capsuleTextStyle} from '../rurea/capsuleOptics';
 import {SlideSegmented} from './SlideSegmented';
+import {HandCard} from './HandCard';
 import {CollapsibleDrawer} from './CollapsibleDrawer';
 import {OFF_LABEL} from '../i18n/labels';
 
@@ -84,7 +85,7 @@ export function ToolPackPanel() {
               ? tv.colors.accentBright
               : tv.colors.danger;
         return (
-          <View key={pack.id} style={styles.card}>
+          <HandCard key={pack.id} style={styles.card}>
             <View style={styles.cardHead}>
               <Text style={styles.packTitle}>{pack.label}</Text>
               <View style={[styles.badge, {backgroundColor: badgeBg}]}>
@@ -99,12 +100,13 @@ export function ToolPackPanel() {
                 {...switchColors(tv.colors, enabled)}
               />
             </View>
-          </View>
+          </HandCard>
         );
       })}
+      <HandCard style={styles.advanced}>
       <CollapsibleDrawer title="高级" open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}
         accessibilityLabel={advancedOpen ? '收起工具包高级三态' : '展开工具包高级三态'}
-        subtitle="常驻随对话加载，清单按需装卸，关闭后立即停用。" style={styles.advanced}>
+        subtitle="常驻随对话加载，清单按需装卸，关闭后立即停用。">
         {!packs.length && <Text style={styles.empty}>暂无可配置的工具包</Text>}
         {packs.map(pack => (
           <View key={pack.id} style={styles.modeRow}>
@@ -114,6 +116,7 @@ export function ToolPackPanel() {
           </View>
         ))}
       </CollapsibleDrawer>
+      </HandCard>
     </View>
   );
 }
@@ -143,7 +146,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       fontSize: tv.type.xs + 0.5,
       lineHeight: 20,
     },
-    advanced: {borderRadius: HIG_GROUP_RADIUS, backgroundColor: C.surfaceElevated},
+    advanced: {borderRadius: HIG_GROUP_RADIUS, backgroundColor: C.surfaceElevated, overflow: 'hidden'},
     empty: {color: C.textSecondary, padding: tv.space.lg},
     modeRow: {paddingHorizontal: tv.space.lg, paddingBottom: tv.space.lg, gap: tv.space.sm},
     error: {

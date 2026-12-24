@@ -2,13 +2,16 @@ import React, {useState} from 'react';
 import { Linking, PermissionsAndroid, Platform, View, type Permission } from 'react-native';
 import { Text } from '../i18n/native';
 import type {PhoneCapabilities} from '../core/agent';
+import {useHand} from '../design/handLook';
 import {useTheme} from '../design/theme';
+import {HandCard} from './HandCard';
 import {MotionPressable} from './MotionPressable';
 import {useDialog} from './RureaDialog';
 import {SectionLabel} from './ui';
 
 export function PhoneDataPermissions({status, refresh}: {status: PhoneCapabilities['phoneData']; refresh: () => Promise<void>}) {
   const {colors, radius, space} = useTheme();
+  const hand = useHand();
   const showDialog = useDialog();
   const [busy, setBusy] = useState(false);
   const p = PermissionsAndroid.PERMISSIONS;
@@ -36,7 +39,7 @@ export function PhoneDataPermissions({status, refresh}: {status: PhoneCapabiliti
   }
   return <>
     <SectionLabel text="手机数据权限" />
-    <View style={{backgroundColor: colors.bgRaised, borderRadius: radius.lg, padding: space.md, gap: space.sm}}>
+    <HandCard style={{backgroundColor: colors.bgRaised, borderRadius: radius.lg, padding: space.md, gap: space.sm, ...(hand ? {marginHorizontal: space.lg} : null)}}>
       {rows.map(row => <MotionPressable key={row.label} feedback="button" accessibilityRole="button" disabled={busy || !status}
         onPress={row.ready ? settings : () => void request(row.perms)}
         style={{flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: space.sm, borderRadius: radius.sm, backgroundColor: colors.fillControl}}>
@@ -50,6 +53,6 @@ export function PhoneDataPermissions({status, refresh}: {status: PhoneCapabiliti
       <MotionPressable accessibilityRole="button" feedback="button" onPress={settings} style={{padding: space.sm, minHeight: 44, justifyContent: 'center'}}>
         <Text style={{color: colors.brand}}>打开系统权限设置</Text>
       </MotionPressable>
-    </View>
+    </HandCard>
   </>;
 }

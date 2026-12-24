@@ -12,10 +12,12 @@ import { MotionPressable as Pressable } from './MotionPressable';
 import { MarkdownView } from './MarkdownView';
 import { RureaLiveAvatar } from './RureaLiveAvatar';
 import { WaveDots } from './WaveDots';
+import { HAND_CLEAR, useHand, type HandLook } from '../design/handLook';
 import { useTheme } from '../design/theme';
+import { HandRing, InkBox } from './Ink';
 import type { StreamingBubbleMode } from '../core/agentStream';
 
-import { typography } from '../design/typography';
+import { handFace, typography } from '../design/typography';
 
 export const STREAM_CURSOR = '▍';
 const CURSOR_BLINK_MS = 530;
@@ -55,19 +57,22 @@ export function AgentStreamingBubble({
   onStop?: () => void;
 }) {
   const tv = useTheme();
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHand();
+  const styles = useMemo(() => makeStyles(tv, hand), [hand, tv]);
 
   if (mode === 'settling') {
     return (
       <View style={styles.row}>
         <View style={styles.editorialWrap}>
           <View style={styles.settledHeader}>
-            <RureaLiveAvatar
-              variant="compact"
-              size={18}
-              avatarValue={avatarValue}
-              reduceMotionOverride={reduceMotion}
-            />
+            <HandRing>
+              <RureaLiveAvatar
+                variant="compact"
+                size={18}
+                avatarValue={avatarValue}
+                reduceMotionOverride={reduceMotion}
+              />
+            </HandRing>
             <Text style={styles.label}>{statusLabel}</Text>
           </View>
           <ReplyMarkdown text={text} inset={false} reply />
@@ -81,13 +86,15 @@ export function AgentStreamingBubble({
       <View style={styles.editorialWrap}>
         <View style={styles.headerRow}>
           <View style={styles.statusGroup}>
-            <RureaLiveAvatar
-              variant="compact"
-              size={18}
-              active={mode !== 'stopping'}
-              avatarValue={avatarValue}
-              reduceMotionOverride={reduceMotion}
-            />
+            <HandRing>
+              <RureaLiveAvatar
+                variant="compact"
+                size={18}
+                active={mode !== 'stopping'}
+                avatarValue={avatarValue}
+                reduceMotionOverride={reduceMotion}
+              />
+            </HandRing>
             <WaveDots gap={3.5} still={reduceMotion} />
             <Text style={styles.statusText} numberOfLines={1}>{statusLabel}</Text>
             {showCursor && text.length > 0 ? (
@@ -104,6 +111,7 @@ export function AgentStreamingBubble({
               hitSlop={6}
               style={[styles.stopBtn, stopDisabled ? styles.muted : null]}
             >
+              {hand ? <InkBox seed={6} radius={14} stroke={1.1} over={8} slip={2} lifted={false} line={hand.soft} fill={hand.wash} /> : null}
               <View style={styles.stopDot} />
               <Text style={styles.stopText}>停止</Text>
             </Pressable>
@@ -119,7 +127,7 @@ export function AgentStreamingBubble({
   );
 }
 
-function makeStyles(tv: ReturnType<typeof useTheme>) {
+function makeStyles(tv: ReturnType<typeof useTheme>, hand: HandLook | null) {
   const C = tv.colors;
   return StyleSheet.create({
     row: { paddingHorizontal: tv.layout.screenPadding, marginTop: tv.space.turnGap, alignItems: 'flex-start' },
@@ -137,10 +145,11 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       color: C.textSecondary,
       ...typography.meta,
       fontWeight: '500',
+      ...(hand ? { ...handFace, color: hand.soft, fontSize: 14 } : null),
     },
     headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: tv.space.sm },
     statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-    statusText: { lineHeight: typography.meta.lineHeight, color: C.textSecondary, fontSize: tv.type.xs, fontWeight: '500', flexShrink: 1 },
+    statusText: { lineHeight: typography.meta.lineHeight, color: C.textSecondary, fontSize: tv.type.xs, fontWeight: '500', flexShrink: 1, ...(hand ? { ...handFace, color: hand.soft, fontSize: 13 } : null) },
     stopBtn: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -149,8 +158,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       marginVertical: -5,
       paddingHorizontal: 10,
       borderRadius: tv.radius.pill,
-      backgroundColor: C.fillControl,
-      borderWidth: StyleSheet.hairlineWidth,
+      backgroundColor: hand ? HAND_CLEAR : C.fillControl,
+      borderWidth: hand ? 0 : StyleSheet.hairlineWidth,
       borderColor: C.border,
     },
     stopDot: { width: 6, height: 6, borderRadius: 1.5, backgroundColor: C.danger },

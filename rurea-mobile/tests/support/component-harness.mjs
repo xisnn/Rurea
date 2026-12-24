@@ -105,6 +105,7 @@ export function componentHarness(file, exported, initialProps, extraModules = {}
     },
     // External stores (brand identity) are read synchronously in this harness.
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+    useId: () => ':t:',
   };
   react.default = react;
   // 需要观察某个 hook / context 时用 wrapReact 包一层：包出来的对象必须仍是本 harness 的那一份，
@@ -119,6 +120,7 @@ export function componentHarness(file, exported, initialProps, extraModules = {}
     },
     StyleSheet: {
       create: value => value,
+      flatten: style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean)),
       hairlineWidth: 1,
       absoluteFillObject: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
       absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
@@ -159,8 +161,11 @@ export function componentHarness(file, exported, initialProps, extraModules = {}
     './ui': { Collapse: 'Collapse' }, './ToolOutputViewer': { ToolOutputViewer: 'ToolOutputViewer' },
     ...extraModules,
     'react-native': { ...native, ...extraModules['react-native'],
+      StyleSheet: { ...native.StyleSheet, ...extraModules['react-native']?.StyleSheet },
       Animated: { ...native.Animated, ...extraModules['react-native']?.Animated } },
   };
+  // design/ 里的文件用 './theme' 引同一个主题。
+  modules['./theme'] ??= modules['../design/theme'];
   modules['./FileTypeBadge'] = loadSource('components/FileTypeBadge.tsx', modules);
   const Component = loadSource(file, modules)[exported];
   function nodes(node, pathKey = '0') {

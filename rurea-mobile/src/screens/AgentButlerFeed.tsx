@@ -33,10 +33,12 @@ import { AgentMessageAttachments } from '../components/AgentMessageAttachments';
 import { AgentRecoveryCard } from '../components/AgentRecoveryCard';
 import { AgentStreamingReply } from '../components/AgentStreamingReply';
 import { AgentThinkingAccordion } from '../components/AgentThinkingAccordion';
-import { AgentThreadHistory, QueuedMessageRow } from '../components/AgentThreadMessageRow';
+import { AgentThreadHistory, BubbleInk, QueuedMessageRow } from '../components/AgentThreadMessageRow';
 import { AgentWelcomeCanvas } from '../components/AgentWelcomeCanvas';
 import { BatchProgressCard } from '../components/BatchProgressCard';
 import { DataBriefCard } from '../components/DataBriefCard';
+import { createHandRoom, HandDecor } from '../components/HandDecor';
+import { InkPaper } from '../components/Ink';
 import { JumpToBottomFab } from '../components/JumpToBottomFab';
 import { MessageMenu, type MessageMenuTarget } from '../components/MessageMenu';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
@@ -70,6 +72,7 @@ import type { ChatCompactVisibility } from '../core/chatDisplayPreference';
 import { HorizontalGestureYieldProvider } from '../core/horizontalGestureYield';
 import { resumeCardStep, type OnboardingState, type OnboardingStep, type Progress } from '../core/onboarding';
 import type { StreamingBubbleState } from '../core/agentStream';
+import { HandScope, useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 
 const FLOATING_AVATAR_SIZE = 80;
@@ -273,6 +276,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   onQueueAction,
 }: AgentButlerFeedProps) {
   const tv = useTheme();
+  const hand = useHand();
+  const handRoom = useMemo(createHandRoom, []);
   const messageMenuRef = useRef<((target: MessageMenuTarget) => void) | null>(null);
   const openMessageMenu = useCallback((target: MessageMenuTarget) => messageMenuRef.current?.(target), []);
   const showResume = progress === 'done' && onboardingState && !onboardingState.cardDismissed && resumeCardStep(onboardingState);
@@ -311,6 +316,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
         onChatBoundsChange(width, height);
       }}
     >
+      <HandDecor room={handRoom} hills={showWelcome} />
       <HorizontalGestureYieldProvider value={markHorizontalChildTouch}>
         <ScrollView
           ref={scrollRef}
@@ -325,6 +331,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
           scrollEventThrottle={32}
           onLayout={(event) => {
             onViewportLayout(event.nativeEvent.layout.height);
+            handRoom.set({ viewport: event.nativeEvent.layout.height });
           }}
           onScrollBeginDrag={onScrollBeginDrag}
           onScrollEndDrag={onScrollEndDrag}
@@ -472,6 +479,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
                 }}
                 style={styles.userBubble}
               >
+                <BubbleInk text={message.text} />
                 <Text raw style={styles.userText}>{message.text}</Text>
               </Pressable>
               <Text style={styles.bubbleSaveText}>插话已收到 · 正在加入当前轮</Text>
@@ -630,6 +638,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             />
           ) : null}
 
+          {/* 要用户拿主意的卡片保持原样，不画成手绘。 */}
+          <HandScope value={null}>
           {pending ? (
             <View
               onLayout={(e) => {
@@ -763,6 +773,8 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             </View>
           ) : null}
 
+          </HandScope>
+
           {compactVisibility.showUsagePill && !running && formatTokenUsage(snapshot?.usage) ? (
             <View style={styles.usagePillWrap}>
               <View style={styles.usagePill}>
@@ -827,10 +839,16 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
               }}
             />
           ))}
+          {hand ? <View collapsable={false} onLayout={(event) => handRoom.set({ end: event.nativeEvent.layout.y })} /> : null}
         </ScrollView>
       </HorizontalGestureYieldProvider>
 
-      {showFloatingAvatar || showWelcome ? (
+      {(showFloatingAvatar || showWelcome) && hand ? (
+        <InkPaper
+          fade
+          style={[styles.floatingAvatarFadeMask, { height: showFloatingAvatar ? floatingAvatarInset + FLOATING_AVATAR_FEATHER_TAIL : 22 }]}
+        />
+      ) : showFloatingAvatar || showWelcome ? (
           <View
             testID={showFloatingAvatar ? "floating-avatar-fade-mask" : "welcome-fade-mask"}
             pointerEvents="none"

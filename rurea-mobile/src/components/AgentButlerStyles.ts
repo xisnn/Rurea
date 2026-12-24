@@ -3,7 +3,8 @@ import { Platform, StyleSheet } from 'react-native';
 import { type Theme } from '../design/theme';
 import { capsuleContainerStyle, capsuleTextStyle } from '../rurea/capsuleOptics';
 
-import { typography } from '../design/typography';
+import { HAND_CLEAR, type HandLook } from '../design/handLook';
+import { handFace, typography } from '../design/typography';
 
 export const FLOATING_AVATAR_FEATHER_TAIL = 28;
 
@@ -677,3 +678,31 @@ export function makeAgentButlerStyles(tv: Theme) {
 }
 
 export type AgentButlerStyles = ReturnType<typeof makeAgentButlerStyles>;
+
+export type ButlerStyles = ReturnType<typeof makeAgentButlerStyles>;
+
+/** 手绘风格：把要画成手绘的几块清空底色和边框（由 Ink 画），标题和名字换成手写字。其余样式不动。 */
+export function handButlerStyles(base: ButlerStyles, hand: HandLook): ButlerStyles {
+  const bare = { backgroundColor: HAND_CLEAR, borderWidth: 0, shadowOpacity: 0 } as const;
+  const own = StyleSheet.create({
+    clear: { backgroundColor: HAND_CLEAR },
+    bare,
+    bubble: { ...bare, borderRadius: 0, marginBottom: 2 },
+    title: { ...handFace, color: hand.ink, fontSize: 17 },
+    name: { ...handFace, color: hand.soft, fontSize: 14 },
+    action: { color: hand.soft },
+  });
+  const drawn = {
+    topBar: { ...base.topBar, ...own.clear },
+    titleInfoRibbon: { ...base.titleInfoRibbon, ...own.clear },
+    buddyStrip: { ...base.buddyStrip, ...own.clear },
+    iconBtn: { ...base.iconBtn, ...own.bare },
+    sessionTitle: { ...base.sessionTitle, ...own.title },
+    userBubble: { ...base.userBubble, ...own.bubble },
+    assistantLabel: { ...base.assistantLabel, ...own.name },
+    messageActionText: { ...base.messageActionText, ...own.action },
+    composerModelPill: { ...base.composerModelPill, ...own.bare },
+  };
+  // 字体名、圆角这些换成了别的固定值，类型上不是同一个字面量。
+  return { ...base, ...(drawn as unknown as Partial<ButlerStyles>) };
+}

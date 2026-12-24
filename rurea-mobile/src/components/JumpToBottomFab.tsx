@@ -25,7 +25,9 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/native';
 import { MotionPressable as Pressable } from './MotionPressable';
 
+import { HAND_CLEAR, useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
+import { InkIcon, InkRound } from './Ink';
 import { MOTION, useMotionPreference } from '../design/motion';
 
 export function JumpToBottomFab({
@@ -44,6 +46,7 @@ export function JumpToBottomFab({
   rightOffset?: number;
 }) {
   const tv = useTheme();
+  const hand = useHand();
   const styles = useMemo(() => makeStyles(tv), [tv]);
   const anim = useRef(new Animated.Value(0)).current;
   const reduced = useMotionPreference();
@@ -88,12 +91,14 @@ export function JumpToBottomFab({
         hitSlop={8}
         style={({ pressed }: { pressed: boolean }) => [
           styles.btn,
+          hand ? styles.bare : null,
           pressed ? { opacity: tv.motion.pressOpacity } : null,
         ]}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
-        <Text style={styles.arrow}>↓</Text>
+        {hand ? <InkRound seed={14} stroke={1.3} slip={2} /> : null}
+        {hand ? <InkIcon name="arrowDown" size={19} color={hand.ink} /> : <Text style={styles.arrow}>↓</Text>}
         {hasNewContent ? <View style={styles.dot} /> : null}
       </Pressable>
     </Animated.View>
@@ -118,6 +123,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.borderStrong,
     },
+    bare: { backgroundColor: HAND_CLEAR, borderWidth: 0 },
     arrow: {
       color: C.textSecondary,
       fontSize: 17,

@@ -13,7 +13,9 @@ import { Text, tr } from '../i18n/native';
 import { voiceHoldDragOffset } from '../core/gesturePhysics';
 import { haptic } from '../design/haptics';
 import { MOTION, useMotionPreference } from '../design/motion';
+import { HAND_CLEAR, useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
+import { InkIcon, InkRound } from './Ink';
 import { releaseVoiceHold, voiceHoldZone, type VoiceHoldZone } from '../core/voiceHold';
 
 const voice = NativeModules.RureaVoiceInput as {
@@ -29,6 +31,7 @@ export function VoiceHoldButton({ enabled, onResult, onInstallPack }: {
   onResult: (text: string, send: boolean) => void;
 }) {
   const tv = useTheme();
+  const hand = useHand();
   const installPack = useRef(onInstallPack); installPack.current = onInstallPack;
   const reduceMotion = useMotionPreference();
   const reduceRef = useRef(reduceMotion);
@@ -241,17 +244,18 @@ export function VoiceHoldButton({ enabled, onResult, onInstallPack }: {
       style={[
         styles.control,
         {
-          backgroundColor: zone === 'idle' ? tv.colors.brandWash : tint,
+          backgroundColor: zone !== 'idle' ? tint : hand ? HAND_CLEAR : tv.colors.brandWash,
           opacity: enabled ? 1 : 0.5,
           transform: reduceMotion ? [] : [{ translateY: buttonTranslateY }, { scale: holdScale }],
         },
       ]}>
-      <View pointerEvents="none" style={styles.mic}>
+      {hand && zone === 'idle' ? <InkRound seed={9} inset={2} stroke={1.4} slip={2.2} lifted={false} fill={hand.wash} /> : null}
+      {hand ? <InkIcon name="mic" size={24} color={zone !== 'idle' ? ink : hand.isDark ? hand.ink : hand.brand} /> : <View pointerEvents="none" style={styles.mic}>
         <View style={[styles.capsule, { backgroundColor: ink }]} />
         <View style={[styles.arc, { borderColor: ink }]} />
         <View style={[styles.stem, { backgroundColor: ink }]} />
         <View style={[styles.foot, { backgroundColor: ink }]} />
-      </View>
+      </View>}
     </Animated.View>
   </View>;
 }

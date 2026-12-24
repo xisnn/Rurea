@@ -11,6 +11,7 @@ import { themeLabels, type ThemeMode } from '../design/tokens';
 import { localConfiguration } from '../core/localConfiguration';
 import { hydrateBrand } from '../core/brand';
 import { hydrateSketchAvatar } from '../core/chatAvatarPreference';
+import { hydrateInterfaceLook } from '../core/interfaceLook';
 import { getUiSettings, hydrateUiSettings, subscribeUiSettings, TEXT_SCALE } from '../i18n/uiSettings';
 import { getOutpostAgentNative } from '../core/outpostBridge';
 import { agentClient } from '../core/agent';
@@ -46,6 +47,7 @@ function ThemeHydrator({ onReady }: { onReady: () => void }) {
     Promise.all([
       hydrateBrand().catch(() => {}),
       hydrateSketchAvatar().catch(() => {}),
+      hydrateInterfaceLook().catch(() => {}),
       hydrateUiSettings().then(tellNativeUiSettings),
       AsyncStorage.getItem(THEME_KEY)
         .then((v) => {

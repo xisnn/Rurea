@@ -8,7 +8,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { AppState, BackHandler, Keyboard, Platform, ScrollView, View } from 'react-native';
 import { Text, tr, useUiSettings } from '../i18n/native';
 
-import { Header } from '../components/Header';
+import { HAND_HEADER_ROOM, Header } from '../components/Header';
+import { InkPaper } from '../components/Ink';
 import { LocalConfigurationPanel } from '../components/LocalConfigurationPanel';
 import { PhoneDataPermissions } from '../components/PhoneDataPermissions';
 import { useDialog } from '../components/RureaDialog';
@@ -83,6 +84,7 @@ import { checkForUpdate } from '../core/updater';
 import { useLatestRelease } from '../core/updateStore';
 import { useDisplayName } from '../core/useBrand';
 import { APP_VERSION as APP_VERSION_FROM_CORE } from '../core/version';
+import { HandScope, useHand, useHandLook } from '../design/handLook';
 import { useTheme } from '../design/theme';
 import { useNav } from '../nav/NavHost';
 import { SettingsPageNavigator } from '../nav/SettingsPageNavigator';
@@ -557,6 +559,7 @@ export function AgentSettingsScreen({
   }, [goPage, nav, openAccessibility, phone?.notificationsEnabled, problem]);
 
   const guided = Boolean(onModelVerified);
+  const hand = useHandLook();
   const activeFocus = active ? focusRequest : null;
   // Must not depend on the current page: SettingsPageNavigator reuses the pages it has already
   // rendered for as long as this function stays the same.
@@ -756,13 +759,15 @@ export function AgentSettingsScreen({
 
   if (guided) return <View style={styles.root}>{renderPage(visiblePage)}</View>;
   return (
-    <SettingsPageNavigator
-      page={visiblePage}
-      active={active}
-      acceptsInput={() => requestedPage.current === currentPage}
-    >
-      {renderPage}
-    </SettingsPageNavigator>
+    <HandScope value={hand}>
+      <SettingsPageNavigator
+        page={visiblePage}
+        active={active}
+        acceptsInput={() => requestedPage.current === currentPage}
+      >
+        {renderPage}
+      </SettingsPageNavigator>
+    </HandScope>
   );
 }
 
@@ -779,17 +784,19 @@ function SettingsPageBody({
   contentStyle: object;
   children: React.ReactNode;
 }) {
+  const hand = useHand();
   const scrollRef = useRef<ScrollView | null>(null);
   const contentRef = useRef<View>(null) as React.RefObject<View>;
   const context = useMemo(() => ({ host, scrollRef, contentRef, request }), [host, request]);
   return (
     <SettingsFocusContext.Provider value={context}>
+      {hand ? <InkPaper sheet /> : null}
       {header}
       <ScrollView
         ref={scrollRef}
         innerViewRef={contentRef}
         removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={contentStyle}
+        contentContainerStyle={hand ? [contentStyle, { paddingTop: HAND_HEADER_ROOM }] : contentStyle}
         keyboardShouldPersistTaps="handled"
         onTouchStart={noteSettingsTouch}
       >

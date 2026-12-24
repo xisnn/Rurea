@@ -4,6 +4,7 @@ import { Text } from '../i18n/native';
 import { ThemedTextInput as TextInput } from '../components/ThemedTextInput';
 import { useDialog } from '../components/RureaDialog';
 import { AgentRecoveryCard } from '../components/AgentRecoveryCard';
+import { HandCard } from '../components/HandCard';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { CollapsibleDrawer } from '../components/CollapsibleDrawer';
 import { readTextFromClipboard } from '../components/clipboard';
@@ -1020,7 +1021,7 @@ export function AgentSettingsModelPage({
           </View>
 
           <SectionLabel text="多服务商 / 密钥池" />
-          <View style={styles.card}>
+          <HandCard style={styles.card}>
             <View style={styles.profileRowHeader}>
               <Text style={styles.capTitle}>已配置密钥（{(profilesState?.profiles ?? []).length}）</Text>
               <Pressable
@@ -1084,12 +1085,12 @@ export function AgentSettingsModelPage({
             <Text style={styles.hint}>
               每个服务商与 API Key 独立加密保存；启用多个模型后，可在聊天输入框下方一键秒切。
             </Text>
-          </View>
+          </HandCard>
         </>
       )}
 
       <SectionLabel text="选择服务商" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <View style={styles.presetGrid}>
           {MODEL_PROVIDER_PRESETS.filter(visiblePreset).map(renderPreset)}
         </View>
@@ -1103,10 +1104,10 @@ export function AgentSettingsModelPage({
         ) : (
           <Text style={styles.hint}>{activePreset.description}</Text>
         )}
-      </View>
+      </HandCard>
 
       <SectionLabel text="连接服务商" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         {activePresetId === 'custom' ? (
           <>
             <Text style={[styles.label, { marginTop: 0 }]}>服务地址</Text>
@@ -1282,7 +1283,7 @@ export function AgentSettingsModelPage({
               </View>
           </CollapsibleDrawer>
         ) : null}
-      </View>
+      </HandCard>
 
       <AfterEnter immediately={guided}>
         {catalogNotice ? (
@@ -1295,7 +1296,7 @@ export function AgentSettingsModelPage({
         {availableModels.length > 0 ? (
           <>
             <SectionLabel text={`可用模型（已启用 ${enabledModels.length} / ${availableModels.length}）`} />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <View style={styles.catalogToolbar}>
                 <TextInput
                   style={[styles.input, styles.catalogSearchInput]}
@@ -1372,14 +1373,14 @@ export function AgentSettingsModelPage({
                   </Text>
                 ) : null}
               </View>
-            </View>
+            </HandCard>
           </>
         ) : null}
 
         {catalogFallback || availableModels.length === 0 || advancedOpen ? (
           <>
             <SectionLabel text="默认模型" />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <Text style={[styles.label, { marginTop: 0 }]}>模型名</Text>
               <TextInput
                 style={styles.input}
@@ -1420,22 +1421,22 @@ export function AgentSettingsModelPage({
                   })}
                 </View>
               ) : null}
-            </View>
+            </HandCard>
           </>
         ) : null}
 
         {!guided && activeThinkingSpec.mode === 'fixed_on' ? (
           <>
             <SectionLabel text="思考强度" />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <Text style={styles.capTitle}>{activeThinkingSpec.label}</Text>
               <Text style={styles.hint}>{activeThinkingSpec.hint}</Text>
-            </View>
+            </HandCard>
           </>
         ) : !guided && visibleThinkingOptions.length > 0 ? (
           <>
             <SectionLabel text={activeThinkingSpec.label || '思考强度'} />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <View style={styles.effortRow}>
                 {visibleThinkingOptions.map((opt) => {
                   const selected = thinkingEffort === opt.value;
@@ -1457,14 +1458,14 @@ export function AgentSettingsModelPage({
               <Text style={styles.hint}>
                 {(visibleThinkingOptions.find((item) => item.value === thinkingEffort) ?? visibleThinkingOptions[0]).hint}
               </Text>
-            </View>
+            </HandCard>
           </>
         ) : null}
 
         {!guided ? (
           <>
             <SectionLabel text="任务执行步数" />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <Text style={styles.capTitle}>单次任务最大步数</Text>
               <Text style={styles.hint}>复杂搜集任务可使用更长预算。当前上限 {maxSteps} 步，支持 10–200 步。</Text>
               <View style={styles.presetGrid}>
@@ -1496,7 +1497,7 @@ export function AgentSettingsModelPage({
                 style={styles.input}
               />
               {stepError ? <Text style={styles.inlineError}>{stepError}</Text> : null}
-            </View>
+            </HandCard>
           </>
         ) : null}
 
@@ -1504,7 +1505,8 @@ export function AgentSettingsModelPage({
         {saved ? <Text style={styles.saved}>✓ 设置已保存，返回主页即可开始对话。</Text> : null}
 
         {probeResult ? (
-          <View
+          <HandCard
+            line={probeResult.ok ? tv.colors.success : tv.colors.danger}
             style={[styles.probeOkCard, !probeResult.ok ? styles.probeErrCard : null]}
             accessibilityLiveRegion="polite"
           >
@@ -1590,7 +1592,7 @@ export function AgentSettingsModelPage({
                     ? '可用模式 · 图片问答与文字对话'
                     : '可用模式 · 文字对话'}
             </Text>
-          </View>
+          </HandCard>
         ) : null}
 
         {probeFailurePlan ? (
@@ -1643,7 +1645,7 @@ export function AgentSettingsModelPage({
         {!guided && (
           <>
             <SectionLabel text="联网搜索" />
-            <View style={styles.card}>
+            <HandCard style={styles.card}>
               <Text style={[styles.label, { marginTop: 0 }]}>触发模式</Text>
               <View style={styles.effortRow}>
                 {WEB_SEARCH_MODE_OPTIONS.map((opt) => {
@@ -1801,7 +1803,7 @@ export function AgentSettingsModelPage({
               {webSaved ? <Text style={[styles.saved, { marginHorizontal: 0 }]}>✓ 联网设置已保存</Text> : null}
               {webProbeResult ? (
                 webProbeResult.ok ? (
-                  <View style={[styles.probeOkCard, { marginHorizontal: 0 }]}>
+                  <HandCard style={[styles.probeOkCard, { marginHorizontal: 0 }]}>
                     <Text style={styles.probeOkTitle}>
                       ✓ 搜索可用（{webProbeResult.providerUsed ?? webProvider}）· {webProbeResult.resultCount ?? 0} 条 · {webProbeResult.latencyMs} ms
                     </Text>
@@ -1810,7 +1812,7 @@ export function AgentSettingsModelPage({
                         {webProbeResult.preview}
                       </Text>
                     ) : null}
-                  </View>
+                  </HandCard>
                 ) : (
                   <Text style={styles.inlineError}>
                     {webProbeResult.errorCode ? `${webProbeResult.errorCode}: ` : ''}
@@ -1850,7 +1852,7 @@ export function AgentSettingsModelPage({
                   <Text style={styles.primaryText}>{webBusy ? '保存中…' : '保存联网设置'}</Text>
                 </Pressable>
               </View>
-            </View>
+            </HandCard>
           </>
         )}
       </AfterEnter>

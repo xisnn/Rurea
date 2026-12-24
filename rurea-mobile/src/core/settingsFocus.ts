@@ -18,6 +18,7 @@ export const FOCUS_KEYS = {
   TEXT_SIZE: 'text_size',
   LANGUAGE: 'language',
   THEME: 'theme',
+  INTERFACE_LOOK: 'interface_look',
   BRAND: 'brand',
   HAPTICS: 'haptics',
   HAPTIC_INTENSITY: 'haptic_intensity',

@@ -55,9 +55,12 @@ import {
 } from '../core/gesturePhysics';
 import { useDisplayName } from '../core/useBrand';
 import { haptic } from '../design/haptics';
+import { HAND_CLEAR, HandScope, useHandLook, type HandLook } from '../design/handLook';
 import { MOTION, useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
-import { typography } from '../design/typography';
+import { handFace, typography } from '../design/typography';
+import { HandPetals } from './HandDecor';
+import { HandRing, InkBox, InkLine, InkMark, InkPanel, InkRound, inkSeed } from './Ink';
 import { LineIcon } from './LineIcon';
 
 const SESSION_GAP = 6;
@@ -878,7 +881,11 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
   const insets = useSafeAreaInsets();
   const reduceMotion = useMotionPreference();
   const displayName = useDisplayName();
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHandLook();
+  const styles = useMemo(() => {
+    const base = makeStyles(tv);
+    return hand ? handDrawerStyles(base, hand) : base;
+  }, [hand, tv]);
   const [menuSession, setMenuSession] = useState<AgentSessionSummary | null>(null);
 
   useEffect(() => {
@@ -907,10 +914,10 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
   };
 
   const quickTools = [
-    { key: 'browser', title: '浏览器', label: '打开内置浏览器', run: onOpenBrowser },
-    { key: 'miniApps', title: '小工具', label: '打开小工具', run: onOpenMiniApps },
-    { key: 'files', title: '文件库', label: '打开产出文件库', run: onOpenFiles },
-    { key: 'reminders', title: '定时任务', label: '打开定时任务', run: onOpenReminders },
+    { key: 'browser', drawn: 'browser', title: '浏览器', label: '打开内置浏览器', run: onOpenBrowser },
+    { key: 'miniApps', drawn: 'miniapp', title: '小工具', label: '打开小工具', run: onOpenMiniApps },
+    { key: 'files', drawn: 'folder', title: '文件库', label: '打开产出文件库', run: onOpenFiles },
+    { key: 'reminders', drawn: 'alarm', title: '定时任务', label: '打开定时任务', run: onOpenReminders },
   ] as const;
 
   const isActiveRunPhase = (phase?: AgentSessionSummary['runPhase']) =>
@@ -974,7 +981,17 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
     return sessionControlsLocked || active;
   };
 
-  const renderSessionRow = (session: AgentSessionSummary) => {
+  const more = hand ? <LineIcon name="more" size={20} color={hand.soft} /> : <Text style={styles.moreActionGlyph}>⋯</Text>;
+  const next = hand ? <LineIcon name="forward" size={15} color={hand.soft} /> : null;
+  /** 选中的一行：一片淡彩，左边一笔品牌色。 */
+  const chosenRow = hand ? (
+    <>
+      <InkBox seed={41} radius={14} stroke={0} slip={0} lifted={false} fill={hand.wash} />
+      <InkLine seed={42} stroke={2.6} color={hand.brand} style={styles.chosenEdge} />
+    </>
+  ) : null;
+
+  const renderSessionRow = (session: AgentSessionSummary, index: number) => {
     const isActive = session.id === activeSessionId;
     const phase = session.runPhase;
     const status =
@@ -1004,6 +1021,9 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
         key={session.id}
         style={[styles.sessionRow, isActive ? styles.sessionRowActive : null]}
       >
+        {hand && isActive ? chosenRow : null}
+        {hand && !isActive && index > 0 && dialogueSessions[index - 1]?.id !== activeSessionId
+          ? <InkLine seed={inkSeed(session.id)} color={hand.rule} style={styles.rowRule} /> : null}
         {isRenaming ? (
           <View style={styles.renameRow}>
             <TextInput
@@ -1081,7 +1101,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
               accessibilityLabel={`会话操作 ${session.title}`}
               style={styles.moreActionBtn}
             >
-              <Text style={styles.moreActionGlyph}>⋯</Text>
+              {more}
             </Pressable>
           </View>
         )}
@@ -1095,16 +1115,20 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
 
   const drawerInnerContent = (
     <>
+        {hand ? <InkPanel radius={tv.radius.sheet} stroke={1.6} /> : null}
         {/* 1. 抽屉顶栏：左侧品牌头像 + 名称，右侧中性柔底圆形新建对话按钮 */}
         <View style={styles.drawerHeader}>
-          <RureaLiveAvatar
-            variant="compact"
-            size={32}
-            active={running}
-            unconfigured={!configured}
-            statusDotColor={footerStatus.color}
-          />
+          <HandRing>
+            <RureaLiveAvatar
+              variant="compact"
+              size={32}
+              active={running}
+              unconfigured={!configured}
+              statusDotColor={footerStatus.color}
+            />
+          </HandRing>
           <View style={styles.drawerBrandCol}>
+            {hand ? <InkMark seed={12} style={styles.brandMark} /> : null}
             <Text raw style={styles.drawerBrandName} numberOfLines={1}>
               {displayName}
             </Text>
@@ -1118,7 +1142,8 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             style={[styles.newChatHit, sessionControlsLocked ? styles.muted : null]}
           >
             <View style={styles.newChatCircle}>
-              <Text style={styles.newChatPlus}>＋</Text>
+              {hand ? <InkRound seed={13} stroke={1.3} slip={2.2} /> : null}
+              {hand ? <LineIcon name="plus" size={18} color={hand.ink} /> : <Text style={styles.newChatPlus}>＋</Text>}
             </View>
           </Pressable>
         </View>
@@ -1126,7 +1151,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
         <ChatSearch onHit={onChatHit} />
         {/* 2. 高频常用功能等宽圆角小卡区（图标在上、文字在下） */}
         <View style={styles.shortcutsRow}>
-          {quickTools.map((tool) => (
+          {quickTools.map((tool, index) => (
             <Pressable
               key={tool.key}
               onPress={() => closeAnd(tool.run)}
@@ -1135,7 +1160,8 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
               accessibilityLabel={tool.label}
               style={styles.shortcutCard}
             >
-              <ShortcutGlyph kind={tool.key} size={22} color={tv.colors.text} />
+              {hand ? <InkBox seed={14 + index} radius={14} stroke={1.25} over={11} slip={2} /> : null}
+              {hand ? <LineIcon name={tool.drawn} size={22} color={hand.ink} /> : <ShortcutGlyph kind={tool.key} size={22} color={tv.colors.text} />}
               <Text fit style={styles.shortcutLabel} numberOfLines={1}>
                 {tool.title}
               </Text>
@@ -1160,8 +1186,10 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                 quickInbox.id === activeSessionId ? styles.quickInboxRowActive : null,
               ]}
             >
+              {hand ? <InkBox seed={19} radius={14} stroke={1.25} slip={2} fill={quickInbox.id === activeSessionId ? hand.wash : hand.card} /> : null}
               <View style={styles.quickInboxIcon}>
-                <LineIcon name="inbox" size={18} color={tv.colors.textSecondary} />
+                {hand ? <InkRound seed={20} stroke={0} slip={0} lifted={false} fill={hand.wash} /> : null}
+                <LineIcon name="inbox" size={18} color={hand?.ink ?? tv.colors.textSecondary} />
               </View>
               <View style={styles.quickInboxText}>
                 <Text
@@ -1176,7 +1204,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                   {quickInbox.messageCount} 条收集 · 点开继续聊
                 </Text>
               </View>
-              <Text style={styles.quickInboxChevron}>›</Text>
+              {next ?? <Text style={styles.quickInboxChevron}>›</Text>}
             </Pressable>
           </View>
         ) : null}
@@ -1206,6 +1234,8 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                 height={30}
                 kind="leading-icon"
                 leadingGlyph="＋"
+                leading={hand ? <LineIcon name="plus" size={13} color={hand.brand} /> : undefined}
+                backdrop={hand ? <InkBox seed={22} radius={15} stroke={1.15} over={8} slip={0} lifted={false} fill={hand.wash} /> : undefined}
                 label="新建"
                 fontSize={tv.type.xs}
                 accessibilityRole="button"
@@ -1225,6 +1255,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                   const isBuddyActive = item.id === activeSessionId;
                   return (
                     <View key={item.id} style={[styles.sessionRow, isBuddyActive ? styles.sessionRowActive : null]}>
+                      {hand && isBuddyActive ? chosenRow : null}
                       <View style={styles.sessionItemRow}>
                         <Pressable
                           accessibilityRole="button"
@@ -1233,7 +1264,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                           feedback="row"
                           style={[styles.sessionItemMain, styles.buddyRowMain]}
                         >
-                          <BuddyAvatar value={item.avatar} size={34} />
+                          <HandRing><BuddyAvatar value={item.avatar} size={34} /></HandRing>
                           <View style={styles.buddyRowText}>
                             <Text raw
                               style={[styles.stackedRowTitle, isBuddyActive ? styles.sessionTitleActive : null]}
@@ -1258,7 +1289,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                           onPress={() => closeAnd(() => onBuddy(item))}
                           style={styles.moreActionBtn}
                         >
-                          <Text style={styles.moreActionGlyph}>⋯</Text>
+                          {more}
                         </Pressable>
                       </View>
                     </View>
@@ -1269,6 +1300,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
           </View>
 
           <View style={styles.sessionSection}>
+            {hand && buddySessions.length > 0 ? <InkLine seed={23} color={hand.rule} style={styles.sectionRule} /> : null}
             <View style={styles.sectionHead}>
               <View style={styles.sectionHeadLeft}>
                 <Text style={styles.sectionTitle}>对话</Text>
@@ -1284,6 +1316,8 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                   leadingSize={6}
                   leading={<View style={[styles.screensLinkDot, { backgroundColor: tv.colors.success }]} />}
                   trailingGlyph="›"
+                  trailing={hand ? <LineIcon name="forward" size={12} color={hand.brand} /> : undefined}
+                  backdrop={hand ? <InkBox seed={24} radius={15} stroke={1.15} over={8} slip={0} lifted={false} fill={hand.wash} /> : undefined}
                   label="后台屏"
                   fontSize={tv.type.xs}
                   onPress={() => closeAnd(onOpenBackgroundScreens)}
@@ -1307,6 +1341,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                   accessibilityLabel="查看已连接的后台屏"
                   style={styles.liveScreenBanner}
                 >
+                  {hand ? <InkBox seed={25} radius={14} stroke={1.15} slip={0} lifted={false} fill={hand.wash} /> : null}
                   <View style={[styles.sessionDot, { backgroundColor: tv.colors.success }]} />
                   <View style={styles.liveScreenBannerText}>
                     <Text style={styles.stackedRowTitle} numberOfLines={1}>
@@ -1316,15 +1351,17 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
                       点击查看实时画面与全屏缩放
                     </Text>
                   </View>
-                  <Text style={styles.liveScreenChevron}>›</Text>
+                  {next ?? <Text style={styles.liveScreenChevron}>›</Text>}
                 </Pressable>
               ) : null}
             </View>
           </View>
+          {hand ? <HandPetals /> : null}
         </ScrollView>
 
         {/* 4. 抽屉底栏：左侧圆底齿轮「设置」入口，右侧光学状态胶囊 */}
         <View style={[styles.footerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {hand ? <InkLine seed={26} stroke={1.1} color={hand.edge} style={styles.footerRule} /> : null}
           <Pressable
             onPress={() => closeAnd(onOpenSettings)}
             feedback="row"
@@ -1333,7 +1370,8 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             style={styles.settingsEntry}
           >
             <View style={styles.settingsCircle}>
-              <LineIcon name="sliders" size={18} color={tv.colors.text} />
+              {hand ? <InkRound seed={27} stroke={1.15} slip={1.4} lifted={false} fill={hand.wash} /> : null}
+              <LineIcon name="sliders" size={18} color={hand?.ink ?? tv.colors.text} />
             </View>
             <Text style={styles.settingsLabel}>设置</Text>
           </Pressable>
@@ -1344,6 +1382,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
             leadingSlot="dot"
             leadingSize={6}
             leading={<View style={[styles.statusDot, { backgroundColor: footerStatus.color }]} />}
+            backdrop={hand ? <InkBox seed={28} radius={16} stroke={1.15} over={8} slip={0} lifted={false} fill={hand.wash} /> : undefined}
             label={footerStatus.label}
             fontSize={tv.type.xs}
             accessibilityLabel={`当前状态 ${footerStatus.label}`}
@@ -1354,7 +1393,9 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
     </>
   );
 
+  // 从侧边栏弹出来的菜单保持原样。
   const sessionMenuModal = (
+      <HandScope value={null}>
       <MotionModal
         visible={Boolean(menuSession)}
         sheet
@@ -1423,6 +1464,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
           ) : null}
         </View>
       </MotionModal>
+      </HandScope>
   );
 
   if (!interactive) {
@@ -1438,7 +1480,7 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
 
   if (UI_THREAD_SIDEBAR && uiProgress) {
     return (
-      <>
+      <HandScope value={hand}>
         <UiThreadSidebarSurface
           uiProgress={uiProgress}
           drawerWidth={drawerWidth}
@@ -1453,11 +1495,12 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
           {drawerInnerContent}
         </UiThreadSidebarSurface>
         {sessionMenuModal}
-      </>
+      </HandScope>
     );
   }
 
   return (
+    <HandScope value={hand}>
     <View
       style={styles.overlay}
       pointerEvents="auto"
@@ -1498,11 +1541,44 @@ const AgentSidebarDrawerInner = function AgentSidebarDrawer({
       {/* 会话行主题化操作菜单（宣纸 / 暗夜双品牌一致，遵守 Reduce Motion） */}
       {sessionMenuModal}
     </View>
+    </HandScope>
   );
 };
 
 export const AgentSidebarDrawer =
   typeof React.memo === 'function' ? React.memo(AgentSidebarDrawerInner) : AgentSidebarDrawerInner;
+
+type DrawerStyles = ReturnType<typeof makeStyles>;
+
+/** 手绘风格：底色和边框清空（由 Ink 画），名字和小标题换成手写字；行与行之间改用细线分开。 */
+function handDrawerStyles(base: DrawerStyles, hand: HandLook): DrawerStyles {
+  const bare = { backgroundColor: HAND_CLEAR, borderWidth: 0 } as const;
+  const drawn = {
+    panel: { ...base.panel, ...bare, borderRightWidth: 0, overflow: 'visible' },
+    drawerBrandCol: { ...base.drawerBrandCol, flex: 0, flexShrink: 1, marginRight: 'auto' },
+    drawerBrandName: { ...base.drawerBrandName, ...handFace, color: hand.ink, fontSize: 21, paddingRight: 10 },
+    newChatCircle: { ...base.newChatCircle, ...bare },
+    shortcutCard: { ...base.shortcutCard, ...bare, paddingHorizontal: 6 },
+    quickInboxWrap: { ...base.quickInboxWrap, paddingBottom: 10 },
+    quickInboxRow: { ...base.quickInboxRow, ...bare, overflow: 'visible' },
+    quickInboxRowActive: {},
+    quickInboxIcon: { ...base.quickInboxIcon, ...bare },
+    sectionTitle: { ...base.sectionTitle, ...handFace, color: hand.soft, fontSize: 15.5 },
+    sectionActionPill: bare,
+    screensLinkBtn: bare,
+    statusPill: bare,
+    liveScreenBanner: { ...base.liveScreenBanner, ...bare, overflow: 'visible' },
+    sessionListContent: { ...base.sessionListContent, flexGrow: 1 },
+    sessionRow: { ...base.sessionRow, ...bare, overflow: 'visible' },
+    sessionRowActive: {},
+    // 行自己不再裁切，按下时的底色由这里收圆角。
+    sessionItemMain: { ...base.sessionItemMain, borderRadius: 14 },
+    footerWrap: { ...base.footerWrap, ...bare, borderTopWidth: 0 },
+    settingsCircle: { ...base.settingsCircle, ...bare },
+    settingsLabel: { ...base.settingsLabel, ...handFace, color: hand.ink, fontSize: 17 },
+  };
+  return { ...base, ...(drawn as unknown as Partial<DrawerStyles>) };
+}
 
 function makeStyles(tv: ReturnType<typeof useTheme>) {
   const C = tv.colors;
@@ -1980,5 +2056,11 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     muted: {
       opacity: 0.48,
     },
+    // 只在手绘风格里用到的位置
+    brandMark: { left: -4, right: 0, top: '50%', height: 13, marginTop: 2 },
+    chosenEdge: { position: 'absolute', left: -3, top: 9, bottom: 9, width: 5, height: undefined },
+    rowRule: { position: 'absolute', left: 6, right: 6, top: -SESSION_GAP / 2 - 2 },
+    sectionRule: { marginHorizontal: 2, marginBottom: 6 },
+    footerRule: { position: 'absolute', left: 8, right: 8, top: -2 },
   });
 }

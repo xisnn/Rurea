@@ -1,4 +1,5 @@
 import { ThemedTextInput as TextInput } from './ThemedTextInput';
+import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -152,7 +153,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       accessibilityLabel="自动重连已授权的无障碍服务"
       onValueChange={value => void saveSwitch('repair', value)}
     />
-    </> : <View style={[styles.card, { marginHorizontal: HIG_INSET_MARGIN, backgroundColor: tv.colors.surfaceElevated, borderColor: tv.colors.border }]}>
+    </> : <HandCard style={[styles.card, { marginHorizontal: HIG_INSET_MARGIN, backgroundColor: tv.colors.surfaceElevated, borderColor: tv.colors.border }]}>
     <View style={styles.toggleRow}>
       <Text style={[styles.title, { color: tv.colors.text, flex: 1 }]}>应用访问</Text>
       <View style={[styles.countPill, { backgroundColor: tv.colors.fillControl }]}>
@@ -188,7 +189,7 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
       </View>
       <Switch accessibilityLabel={`${app.blocked ? '允许' : '禁用'} ${app.name}`} value={!app.blocked} {...switchColors(tv.colors, !app.blocked)} onValueChange={allowed => void toggle(app.packageName, !allowed).catch(reason => setError(String(reason)))} />
     </View>)}
-    </View>}
+    </HandCard>}
     {error ? <Text accessibilityRole="alert" style={{ color: tv.colors.danger, fontSize: 13, marginHorizontal: 20, marginTop: 8 }}>{error}</Text> : null}
   </View>;
 }

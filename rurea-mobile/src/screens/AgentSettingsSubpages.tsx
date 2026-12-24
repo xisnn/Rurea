@@ -6,6 +6,7 @@ import { AppAccessPanel } from '../components/AppAccessPanel';
 import { AssistantSettings } from '../components/AssistantSettings';
 import { BrandSettingsPanel } from '../components/BrandSettingsPanel';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
+import { HandCard } from '../components/HandCard';
 import { PhoneHealthChecklist } from '../components/PhoneHealthChecklist';
 import { useDialog } from '../components/RureaDialog';
 import {
@@ -18,6 +19,7 @@ import { SlideSegmented } from '../components/SlideSegmented';
 import { SoulPersonaEditor } from '../components/SoulPersonaEditor';
 import { SectionLabel } from '../components/ui';
 import { LanguageTextPanel } from '../components/LanguageTextPanel';
+import { LookPanel } from '../components/LookPanel';
 import { RadioGlyph } from '../components/VectorGlyphs';
 import {
   PROTOCOL_LABELS,
@@ -57,6 +59,7 @@ import {
   type HapticIntensity,
 } from '../design/haptics';
 import { switchColors } from '../design/switchColors';
+import { useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
 import type { ThemeMode } from '../design/tokens';
 import {
@@ -92,7 +95,7 @@ export function SettingsPersonaPage({
   const tv = useTheme();
   return (
     <>
-      <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
+      <HandCard style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
           icon="bookmark"
           title="记忆"
@@ -109,7 +112,7 @@ export function SettingsPersonaPage({
           divider
           styles={styles}
         />
-      </View>
+      </HandCard>
       <SoulPersonaEditor />
     </>
   );
@@ -142,10 +145,11 @@ export function SettingsAppearancePage({
   return (
     <>
       <LanguageTextPanel />
+      <LookPanel />
       <BrandSettingsPanel focusKey={FOCUS_KEYS.BRAND} />
 
       <SectionLabel text="外观主题" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <SettingsRowHighlight focusKey={FOCUS_KEYS.THEME} />
         <SlideSegmented<ThemeMode>
           options={THEME_OPTIONS}
@@ -154,10 +158,10 @@ export function SettingsAppearancePage({
           accessibilityLabel="选择应用外观主题"
         />
         <Text style={styles.hint}>暖白柔和护眼，深色适配暗夜阅读。</Text>
-      </View>
+      </HandCard>
 
       <SectionLabel text="交互手感" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <View style={[styles.approvalHead, styles.focusRow]}>
           <SettingsRowHighlight focusKey={FOCUS_KEYS.HAPTICS} />
           <Text style={[styles.capTitle, { flex: 1 }]}>交互触感反馈</Text>
@@ -200,7 +204,7 @@ export function SettingsAppearancePage({
           </View>
         ) : null}
         <Text style={styles.hint}>按机型马达手感调节震动强度。</Text>
-      </View>
+      </HandCard>
     </>
   );
 }
@@ -225,9 +229,10 @@ export function SettingsSafetyPage({
   onOpenAccess: () => void;
 }) {
   const tv = useTheme();
+  const hand = useHand();
   return (
     <>
-      <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
+      <HandCard style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
           icon="key"
           title="应用访问与规则"
@@ -244,9 +249,9 @@ export function SettingsSafetyPage({
           divider
           styles={styles}
         />
-      </View>
+      </HandCard>
       <SectionLabel text="审批策略" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <SettingsRowHighlight focusKey={FOCUS_KEYS.APPROVAL_MODE} />
         <View style={styles.approvalList}>
           {APPROVAL_MODE_OPTIONS.map((option) => {
@@ -285,24 +290,26 @@ export function SettingsSafetyPage({
             完全访问已开启：外发、分享、删除等动作将不再逐次询问，请确认当前任务可信。如需收回，随时切回均衡或严格。
           </Text>
         ) : null}
-      </View>
+      </HandCard>
       {/* 危险开关：各自独立成卡 + 一条脚注 */}
-      <DangerSwitchCard
-        title={settingsText('danger.wechat.title')}
-        footnote={settingsText('danger.wechat.footnote')}
-        checked={allowWeChatFileTransfer}
-        busy={savingWeChatPermission}
-        focusKey={FOCUS_KEYS.WECHAT_TRANSFER}
-        accessibilityLabel={settingsText('danger.wechat.title')}
-        accessibilityHint={settingsText('danger.wechat.hint')}
-        testID="agent-allow-wechat-file-transfer"
-        onValueChange={(allowed) =>
-          onToggleWeChat(
-            DANGEROUS_SWITCHES.find((item) => item.id === 'wechatFileTransfer'),
-            allowed,
-          )
-        }
-      />
+      <View style={hand && { marginTop: 10 }}>
+        <DangerSwitchCard
+          title={settingsText('danger.wechat.title')}
+          footnote={settingsText('danger.wechat.footnote')}
+          checked={allowWeChatFileTransfer}
+          busy={savingWeChatPermission}
+          focusKey={FOCUS_KEYS.WECHAT_TRANSFER}
+          accessibilityLabel={settingsText('danger.wechat.title')}
+          accessibilityHint={settingsText('danger.wechat.hint')}
+          testID="agent-allow-wechat-file-transfer"
+          onValueChange={(allowed) =>
+            onToggleWeChat(
+              DANGEROUS_SWITCHES.find((item) => item.id === 'wechatFileTransfer'),
+              allowed,
+            )
+          }
+        />
+      </View>
     </>
   );
 }
@@ -319,7 +326,7 @@ export function SettingsAccessPage({
   const tv = useTheme();
   return (
     <>
-      <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
+      <HandCard style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
           icon="check"
           title="快捷通过"
@@ -336,7 +343,7 @@ export function SettingsAccessPage({
           divider
           styles={styles}
         />
-      </View>
+      </HandCard>
       <AppAccessPanel />
     </>
   );
@@ -445,7 +452,7 @@ export function SettingsAdvancedPage({
   const tv = useTheme();
   return (
     <>
-      <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
+      <HandCard style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <SettingsInsetRow
           icon="toolbox"
           title="工具包"
@@ -462,10 +469,10 @@ export function SettingsAdvancedPage({
           divider
           styles={styles}
         />
-      </View>
+      </HandCard>
 
       <SectionLabel text="电脑协同与沙箱" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <View style={styles.capRow}>
           <View style={styles.capMain}>
             <Text style={styles.capTitle}>远程 MCP 服务</Text>
@@ -482,10 +489,10 @@ export function SettingsAdvancedPage({
             <Text style={styles.softCardBtnText}>服务目录</Text>
           </Pressable>
         </View>
-      </View>
+      </HandCard>
 
       {__DEV__ && (
-        <View style={[styles.card, { marginTop: tv.space.sm }]}>
+        <HandCard style={[styles.card, { marginTop: tv.space.sm }]}>
           <View style={styles.capRow}>
             <View style={styles.capMain}>
               <Text style={styles.capTitle}>内核闭环与灵动岛自检</Text>
@@ -502,10 +509,10 @@ export function SettingsAdvancedPage({
               <Text style={styles.softCardBtnText}>自检</Text>
             </Pressable>
           </View>
-        </View>
+        </HandCard>
       )}
 
-      <View style={[styles.card, { marginTop: tv.space.sm }]}>
+      <HandCard style={[styles.card, { marginTop: tv.space.sm }]}>
         <View style={styles.capRow}>
           <View style={styles.capMain}>
             <Text style={styles.capTitle}>Linux 沙箱 · {sandboxSummary}</Text>
@@ -522,10 +529,10 @@ export function SettingsAdvancedPage({
             <Text style={styles.softCardBtnText}>打开管理页</Text>
           </Pressable>
         </View>
-      </View>
+      </HandCard>
 
       <SectionLabel text="浏览器工具" />
-      <View style={styles.card}>
+      <HandCard style={styles.card}>
         <Text style={styles.capTitle}>内置后台浏览器</Text>
         <Text style={styles.hint}>受控浏览网页，支持登录接管与工作区联动。</Text>
         <View style={styles.refreshRow}>
@@ -538,12 +545,12 @@ export function SettingsAdvancedPage({
             <Text style={styles.softCardBtnText}>打开浏览器</Text>
           </Pressable>
         </View>
-      </View>
+      </HandCard>
 
       <Text style={styles.footnote}>
         当前状态：{configured ? `已配置（${modelName}）` : '尚未完成模型与 Key 配置'}。
       </Text>
-      <View style={[styles.groupedCard, { marginTop: tv.space.md }]}>
+      <HandCard style={[styles.groupedCard, { marginTop: tv.space.md }]}>
         <View>
           <SettingsRowHighlight focusKey={FOCUS_KEYS.DIAGNOSTICS} />
           <SettingsInsetRow
@@ -563,7 +570,7 @@ export function SettingsAdvancedPage({
           divider
           styles={styles}
         />
-      </View>
+      </HandCard>
       <Text style={styles.footnote}>界面版本 {appVersion}</Text>
     </>
   );
@@ -799,7 +806,7 @@ export function SettingsAboutPage({
       </SettingsCard>
 
       {activeRelease ? (
-        <View style={[styles.card, { marginTop: tv.space.xs }]} testID="about-update-card">
+        <HandCard style={[styles.card, { marginTop: tv.space.xs }]} testID="about-update-card">
           <View style={styles.approvalHead}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.capTitle}>发现新版本 v{activeRelease.version}</Text>
@@ -929,11 +936,11 @@ export function SettingsAboutPage({
               </Text>
             </Pressable>
           </View>
-        </View>
+        </HandCard>
       ) : null}
 
       <SectionLabel text={settingsText('about.channel')} />
-      <View style={styles.card} testID="about-channel-card">
+      <HandCard style={styles.card} testID="about-channel-card">
         <SlideSegmented<UpdateChannelMode>
           options={CHANNEL_SEGMENT_OPTIONS}
           value={channel}
@@ -941,7 +948,7 @@ export function SettingsAboutPage({
           accessibilityLabel="选择更新下载通道"
         />
         <Text style={styles.hint}>{selectedChannelOption.summary}</Text>
-      </View>
+      </HandCard>
 
       <Text style={styles.footnote}>
         当前版本 v{appVersion} · 安装前强制校验 SHA-256 完整性

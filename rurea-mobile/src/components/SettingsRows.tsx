@@ -12,8 +12,11 @@ import { ThemedTextInput as TextInput } from './ThemedTextInput';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import { useReduceMotion } from '../design/useReduceMotion';
+import { HAND_CLEAR, mixColors, useHand } from '../design/handLook';
 import { useTheme } from '../design/theme';
-import { typography } from '../design/typography';
+import { handFace, typography } from '../design/typography';
+import { HandCard } from './HandCard';
+import { InkBox, InkLine, InkRound, inkSeed } from './Ink';
 import { LineIcon } from './LineIcon';
 import type { LineIconName } from '../design/lineIcons';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
@@ -78,9 +81,13 @@ function toneColor(
   return colors.textTertiary;
 }
 
+/** 手绘风格的小标题：手写字笔画细，比平时大一点才看得清。 */
+export const HAND_LABEL_SIZE = 15;
+
 /** 组标题：卡片外上方，13/18 Medium。 */
 export const SettingsGroupTitle = React.memo(function SettingsGroupTitle({ text }: { text: string }) {
   const tv = useTheme();
+  const hand = useHand();
   return (
     <Text
       accessibilityRole="header"
@@ -90,6 +97,7 @@ export const SettingsGroupTitle = React.memo(function SettingsGroupTitle({ text 
         fontSize: SETTINGS_GROUP_TITLE_SIZE,
         lineHeight: SETTINGS_GROUP_TITLE_LINE_HEIGHT,
         fontWeight: tv.weight.medium,
+        ...(hand ? { ...handFace, color: hand.soft, fontSize: HAND_LABEL_SIZE } : null),
         marginTop: SETTINGS_GROUP_TITLE_TOP,
         marginBottom: SETTINGS_GROUP_TITLE_BOTTOM,
         paddingHorizontal: SETTINGS_PAGE_MARGIN + 4,
@@ -104,13 +112,20 @@ export const SettingsGroupTitle = React.memo(function SettingsGroupTitle({ text 
 export const SettingsCard = React.memo(function SettingsCard({
   children,
   style,
+  line,
+  shade,
 }: {
   children: React.ReactNode;
   style?: object;
+  /** 手绘风格的框线和垫色 */
+  line?: string;
+  shade?: string;
 }) {
   const tv = useTheme();
   return (
-    <View
+    <HandCard
+      line={line}
+      shade={shade}
       style={[
         {
           marginHorizontal: SETTINGS_PAGE_MARGIN,
@@ -125,21 +140,25 @@ export const SettingsCard = React.memo(function SettingsCard({
       ]}
     >
       {children}
-    </View>
+    </HandCard>
   );
 });
 
 /** 行间分隔线：0.5dp，起点对齐文字（有图标 60 / 无图标 16）。 */
 export const SettingsDivider = React.memo(function SettingsDivider({ hasIcon }: { hasIcon: boolean }) {
   const tv = useTheme();
+  const hand = useHand();
+  const marginLeft = hasIcon ? SETTINGS_DIVIDER_INSET_ICON : SETTINGS_DIVIDER_INSET_PLAIN;
   return (
     <View
       style={{
         height: SETTINGS_DIVIDER_WIDTH,
-        marginLeft: hasIcon ? SETTINGS_DIVIDER_INSET_ICON : SETTINGS_DIVIDER_INSET_PLAIN,
-        backgroundColor: tv.colors.border,
+        marginLeft,
+        backgroundColor: hand ? HAND_CLEAR : tv.colors.border,
       }}
-    />
+    >
+      {hand ? <InkLine seed={marginLeft} color={hand.rule} style={styles.handRule} /> : null}
+    </View>
   );
 });
 
@@ -258,6 +277,15 @@ export function useFocusHighlight(focusKey?: FocusKey): { overlay: React.ReactNo
   ) : null;
   return { overlay };
 }
+
+/** 行尾「还有一页」的箭头。 */
+function RowArrow() {
+  const tv = useTheme();
+  const hand = useHand();
+  if (hand) return <LineIcon name="forward" size={14} color={hand.soft} style={styles.handArrow} />;
+  return <Text style={{ color: tv.colors.textFaint, fontSize: SETTINGS_ROW_VALUE_SIZE }}>›</Text>;
+}
+
 export interface SettingsRowProps {
   title: string;
   /** 会随状态变化的那句话才给；首页各行不给静态副标题 */
@@ -313,6 +341,7 @@ export const SettingsRow = React.memo(function SettingsRow({
   first,
 }: SettingsRowProps) {
   const tv = useTheme();
+  const hand = useHand();
   const { anim, overlayRef, onLayout } = useRowFocus(focusKey);
   const peak = tv.isDark ? SETTINGS_FOCUS_PEAK_ALPHA_DARK : SETTINGS_FOCUS_PEAK_ALPHA_LIGHT;
   const highlight = useMemo(
@@ -331,8 +360,9 @@ export const SettingsRow = React.memo(function SettingsRow({
         />
       ) : null}
       {icon ? (
-        <View style={[styles.iconTile, { backgroundColor: tv.colors.fillControl }]}>
-          <LineIcon name={icon} size={SETTINGS_ICON_GLYPH} color={tv.colors.textSecondary} />
+        <View style={[styles.iconTile, { backgroundColor: hand ? HAND_CLEAR : tv.colors.fillControl }]}>
+          {hand ? <InkRound seed={inkSeed(icon)} stroke={0} slip={0} lifted={false} inset={1} fill={hand.wash} /> : null}
+          <LineIcon name={icon} size={SETTINGS_ICON_GLYPH} color={hand?.ink ?? tv.colors.textSecondary} />
         </View>
       ) : null}
       <View style={styles.textColumn}>
@@ -380,7 +410,8 @@ export const SettingsRow = React.memo(function SettingsRow({
         </Text>
       ) : null}
       {trailing === 'capsule' && capsule ? (
-        <View style={[styles.capsule, { backgroundColor: tv.colors.fillControl }]}>
+        <View style={[styles.capsule, { backgroundColor: hand ? HAND_CLEAR : tv.colors.fillControl }]}>
+          {hand ? <InkBox seed={9} radius={13} stroke={0} slip={0} lifted={false} fill={hand.wash} /> : null}
           <Text numberOfLines={1} style={{ color: toneColor(capsule.tone, tv.colors), fontSize: SETTINGS_ROW_SUBTITLE_SIZE }}>
             {capsule.label}
           </Text>
@@ -398,7 +429,7 @@ export const SettingsRow = React.memo(function SettingsRow({
           {...switchColors(tv.colors, Boolean(checked))}
         />
       ) : expanded === undefined ? (
-        <Text style={{ color: tv.colors.textFaint, fontSize: SETTINGS_ROW_VALUE_SIZE }}>›</Text>
+        <RowArrow />
       ) : null}
     </>
   );
@@ -443,12 +474,14 @@ export function SettingsSearchField({
   accessibilityLabel: string;
 }) {
   const tv = useTheme();
+  const hand = useHand();
   return (
     <View style={{ marginHorizontal: SETTINGS_PAGE_MARGIN, marginBottom: SETTINGS_CARD_BOTTOM }}>
+      {hand ? <InkBox seed={33} radius={SETTINGS_ROW_MIN_HEIGHT / 2} stroke={1.2} over={11} slip={2.1} line={hand.edge} /> : null}
       <TextInput
         value={value}
         onChangeText={onChange}
-        placeholder={placeholder}
+        placeholder={hand ? undefined : placeholder}
         placeholderTextColor={tv.colors.textFaint}
         accessibilityLabel={accessibilityLabel}
         autoCorrect={false}
@@ -461,8 +494,15 @@ export function SettingsSearchField({
           paddingHorizontal: SETTINGS_ROW_PADDING_H,
           minHeight: SETTINGS_ROW_MIN_HEIGHT,
           fontSize: SETTINGS_ROW_TITLE_SIZE,
+          ...(hand ? styles.bare : null),
         }}
       />
+      {/* 提示语用手写字，单独叠在输入框上：换输入框的字体会打断正在选字的输入法。 */}
+      {hand && !value ? (
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.handHint}>
+          <Text numberOfLines={1} style={{ ...handFace, color: hand.soft, fontSize: SETTINGS_ROW_TITLE_SIZE + 0.5 }}>{placeholder}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -544,7 +584,7 @@ export const SettingsSearchResultRow = React.memo(function SettingsSearchResultR
             />
           ) : null}
         </View>
-        <Text style={{ color: tv.colors.textFaint, fontSize: SETTINGS_ROW_VALUE_SIZE }}>›</Text>
+        <RowArrow />
       </View>
     </Pressable>
   );
@@ -567,8 +607,10 @@ export const SettingsStatusCard = React.memo(function SettingsStatusCard({
   ready: boolean;
 }) {
   const tv = useTheme();
+  const hand = useHand();
+  const warned = hand && !ready ? { line: tv.colors.warning, shade: mixColors(hand.paper, tv.colors.warning, 0.22) } : null;
   return (
-    <SettingsCard>
+    <SettingsCard {...warned}>
       <View style={{ paddingHorizontal: SETTINGS_ROW_PADDING_H, paddingVertical: 14, gap: 6 }}>
         <Text
           style={{
@@ -600,8 +642,9 @@ export const SettingsStatusCard = React.memo(function SettingsStatusCard({
             style={{ alignSelf: 'flex-start', marginTop: 4, minHeight: 36, justifyContent: 'center' }}
           >
             <Text style={{ color: tv.colors.brand, fontSize: SETTINGS_ROW_SUBTITLE_SIZE, fontWeight: tv.weight.semibold }}>
-              {fixLabel} ›
+              {hand ? fixLabel : `${fixLabel} ›`}
             </Text>
+            {hand ? <InkLine seed={3} stroke={1.1} color={hand.brand} style={styles.fixLine} /> : null}
           </Pressable>
         ) : null}
       </View>
@@ -698,4 +741,9 @@ const styles = StyleSheet.create({
     borderRadius: SETTINGS_ATTENTION_DOT_SIZE / 2,
     marginRight: -6,
   },
+  bare: { backgroundColor: HAND_CLEAR, borderWidth: 0 },
+  handRule: { position: 'absolute', left: 0, right: 12, top: -1.75 },
+  handArrow: { marginRight: -2 },
+  handHint: { position: 'absolute', left: SETTINGS_ROW_PADDING_H + 2, right: SETTINGS_ROW_PADDING_H, top: 0, bottom: 0, justifyContent: 'center' },
+  fixLine: { position: 'absolute', left: -1, right: -4, bottom: 4 },
 });

@@ -1,5 +1,8 @@
 import type { TextStyle } from 'react-native';
 
+/** 手绘风格用的手写字体；字库里没有的字由系统字体补上。 */
+export const handFace = { fontFamily: 'Rurea Hand', fontWeight: '400' } as const satisfies TextStyle;
+
 const readingFace = { fontFamily: 'Rurea Reading', fontWeight: '400' } as const;
 
 export const typography = {

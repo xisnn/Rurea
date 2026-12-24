@@ -3,14 +3,19 @@ import React, {useEffect, useMemo, useState} from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../i18n/native';
 import {agentClient, type ChatHit} from '../core/agent';
+import {HAND_CLEAR, useHand, type HandLook} from '../design/handLook';
 import {useTheme} from '../design/theme';
+import {handFace} from '../design/typography';
+import {InkBox, InkIcon} from './Ink';
 import {MotionPressable as Pressable} from './MotionPressable';
 import {ThemedTextInput} from './ThemedTextInput';
 import { LineIcon } from './LineIcon';
 
 export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
   const tv = useTheme();
-  const styles = useMemo(() => makeStyles(tv), [tv]);
+  const hand = useHand();
+  const styles = useMemo(() => makeStyles(tv, hand), [hand, tv]);
+  const glass = hand?.soft ?? tv.colors.textTertiary;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ChatHit[]>([]);
@@ -51,13 +56,15 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
           onPress={() => setOpen(true)}
           style={styles.trigger}
         >
-          <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
+          {hand ? <InkBox seed={31} radius={21} stroke={1.3} over={14} slip={0} lifted={false} fill={hand.wash} /> : null}
+          <LineIcon name="search" size={16} color={glass} />
           <Text style={styles.triggerText}>搜索聊天</Text>
         </Pressable>
       ) : (
         <View style={styles.openBox}>
+          {hand ? <InkBox seed={32} radius={16} stroke={1.3} slip={2} /> : null}
           <View style={styles.inputRow}>
-            <LineIcon name="search" size={16} color={tv.colors.textTertiary} />
+            <LineIcon name="search" size={16} color={glass} />
             <ThemedTextInput
               autoFocus
               value={query}
@@ -80,7 +87,7 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
               }}
               style={styles.closeBtn}
             >
-              <Text style={styles.closeText}>✕</Text>
+              {hand ? <InkIcon name="close" size={16} color={glass} /> : <Text style={styles.closeText}>✕</Text>}
             </Pressable>
           </View>
           {status ? <Text style={styles.status}>{status}</Text> : null}
@@ -110,8 +117,9 @@ export function ChatSearch({onHit}: {onHit: (hit: ChatHit) => void}) {
   );
 }
 
-function makeStyles(tv: ReturnType<typeof useTheme>) {
+function makeStyles(tv: ReturnType<typeof useTheme>, hand: HandLook | null) {
   const C = tv.colors;
+  const bare = hand ? {backgroundColor: HAND_CLEAR, borderWidth: 0} : null;
   return StyleSheet.create({
     wrap: {marginHorizontal: tv.space.md + 2, marginBottom: tv.space.sm},
     trigger: {
@@ -124,8 +132,11 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       backgroundColor: C.fillControl,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
+      ...bare,
     },
-    triggerText: {color: C.textSecondary, fontSize: tv.type.xs + 0.5, fontWeight: '500'},
+    triggerText: hand
+      ? {...handFace, color: hand.soft, fontSize: tv.type.sm}
+      : {color: C.textSecondary, fontSize: tv.type.xs + 0.5, fontWeight: '500'},
     openBox: {
       overflow: 'hidden',
       borderRadius: tv.radius.lg,
@@ -135,6 +146,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingHorizontal: 10,
       paddingVertical: 6,
       gap: 6,
+      ...bare,
+      ...(hand ? {overflow: 'visible'} : null),
     },
     inputRow: {
       flexDirection: 'row',
@@ -162,7 +175,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
       paddingHorizontal: 4,
       paddingBottom: 4,
     },
-    results: {maxHeight: 200, marginHorizontal: -10, marginBottom: -6},
+    results: {maxHeight: 200, marginHorizontal: hand ? -4 : -10, marginBottom: hand ? 0 : -6},
     hitRow: {
       minHeight: 46,
       paddingVertical: 8,

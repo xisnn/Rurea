@@ -41,6 +41,8 @@ export interface OpticalCapsuleProps {
   leading?: React.ReactNode;
   /** 自定义右侧元素 */
   trailing?: React.ReactNode;
+  /** 垫在胶囊后面的东西（手绘风格的框） */
+  backdrop?: React.ReactNode;
   /** 胶囊正文 */
   label: string;
   fontSize?: number;
@@ -83,6 +85,7 @@ export function OpticalCapsule(props: OpticalCapsuleProps) {
     trailingGlyph,
     leading,
     trailing,
+    backdrop,
     label,
     fontSize,
     numberOfLines = 1,
@@ -120,6 +123,7 @@ export function OpticalCapsule(props: OpticalCapsuleProps) {
 
   const content = (
     <>
+      {backdrop}
       {leading ? (
         <View style={optics.leadingBoxStyle ?? undefined}>{leading}</View>
       ) : leadingGlyph ? (
