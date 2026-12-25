@@ -30,13 +30,32 @@ class CheckpointLedger(directory: Path, runId: String, resumedFrom: String? = nu
             target
         }
     }
+    /**
+     * What this instance itself wrote, or read before the run turned private. Memory only. The saved file of a
+     * private run stays masked, but the task that is still running has to read its own results to finish.
+     * A later run or a restarted app starts without it and gets the masked file.
+     */
+    private var own = JsonObject(emptyMap())
+
+    /** The saved file decides which rows exist and which are done; [own] only gives this task's wording back. */
     private fun read(): JsonObject {
+        val saved = readFile()
+        if (!isPrivateRun()) return saved.also { own = it }
+        val known = own["rows"]?.jsonObject.orEmpty()
+        val doc = saved.toMutableMap()
+        doc["rows"] = JsonObject(rows(saved).mapValues { (key, raw) ->
+            known[key]?.takeIf { mine -> listOf("signature", "completed").all { mine.jsonObject[it] == raw.jsonObject[it] } } ?: raw
+        })
+        if ("stop" in saved) own["stop"]?.let { doc["stop"] = it }
+        return filterFields(JsonObject(doc), allPrivate = false)
+    }
+    private fun readFile(): JsonObject {
         if (!Files.exists(file)) return buildJsonObject { put("version", 1); put("rows", JsonObject(emptyMap())) }
         require(Files.size(file) <= 1_500_000) { "CHECKPOINT_CAPACITY" }
         val doc = Json.parseToJsonElement(file.toFile().readText()).jsonObject.also {
             require(it.getValue("version").jsonPrimitive.int == 1 && it.getValue("rows") is JsonObject) { "CHECKPOINT_INVALID" }
         }
-        return filterFields(doc).also { if (it != doc) persist(it) }
+        return filterFields(doc, isPrivateRun()).also { if (it != doc) persist(it) }
     }
     fun isPrivateRun() = Files.exists(file.resolveSibling("private"))
     val logicalRunId: String get() = file.parent.fileName.toString()
@@ -47,8 +66,8 @@ class CheckpointLedger(directory: Path, runId: String, resumedFrom: String? = nu
         Unit
     }
 
-    private fun filterFields(doc: JsonObject): JsonObject {
-        val allPrivate = isPrivateRun()
+    /** Fields that look like credentials are masked in every copy, also in the one the running task reads. */
+    private fun filterFields(doc: JsonObject, allPrivate: Boolean): JsonObject {
         val safe = privacy?.invoke()
         if (!allPrivate && safe == null) return doc
         fun label(value: String) = if (!allPrivate && safe?.invoke(value) != false) value else FileRunStore.PRIVATE_TURN
@@ -67,7 +86,10 @@ class CheckpointLedger(directory: Path, runId: String, resumedFrom: String? = nu
         return JsonObject(result)
     }
     fun refreshPrivacy() = synchronized(lock) { if (active()) read(); Unit }
-    private fun write(data: JsonObject) = persist(filterFields(data))
+    private fun write(data: JsonObject) {
+        persist(filterFields(data, isPrivateRun()))
+        own = data
+    }
     private fun persist(data: JsonObject) {
         val bytes = data.toString().toByteArray()
         require(bytes.size <= 1_500_000) { "CHECKPOINT_CAPACITY" }
