@@ -80,7 +80,7 @@ const EXPECTED = {
   'ModelCatalogFetcherTest.kt': 3,
   'FixedPhoneLocatorTest.kt': 1,
   // C3 记忆与持久化深度，及 R9 Office 交付物持久化。
-  'FileRunStoreTest.kt': 20,
+  'FileRunStoreTest.kt': 24,
   'PublishedWorkspaceTest.kt': 2,
   'RunRecoveryTest.kt': 7,
   'StorageMigratorTest.kt': 10,
@@ -184,7 +184,7 @@ const EXPECTED = {
   'FileTransferRegressionTest.kt': 8,
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
   'BackgroundDirectInputPolicyTest.kt': 8,
-  'VerifiedPhoneStepsTest.kt': 8,
+  'VerifiedPhoneStepsTest.kt': 9,
   'R278MinimalConfigAndCardsTest.kt': 10,
   'R2781CapsuleOpticsAndCleanCopyTest.kt': 2,
   'SkillManifestTest.kt': 6,

@@ -1,5 +1,9 @@
 package com.dshpocket.agent.core
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -58,6 +62,84 @@ class FileRunStoreTest {
         assertTrue(requireNotNull(resumed.get(item)).completed)
         assertEquals(FileRunStore.PRIVATE_TURN, resumed.get(item)?.evidence)
         assertFalse(Files.readString(root.resolve("items/sample/ledger.json")).contains("山野"))
+    }
+
+    /** The app's order: the goal is saved, found private and withheld before the first item is collected. */
+    private fun privateRun(root: Path, id: String, goal: String): CheckpointLedger {
+        val store = FileRunStore(root) { ChatSearchText::safe }
+        store.begin(RunSpec(id, goal))
+        assertFalse(goal, ChatSearchText.safe(goal))
+        store.withhold(id)
+        return CheckpointLedger(root.resolve("items"), id, privacy = { ChatSearchText::safeJournalLabel })
+    }
+
+    private fun collectPrices(ledger: CheckpointLedger, evidence: Map<String, String>): ToolOutput =
+        DoEachTool({ false }, {}, ledger) { call, _ ->
+            val item = (call.arguments["route"] as Map<*, *>)["item"] as String
+            ledger.confirm(CheckpointLedger.Item("淘宝", item, "com.example.shop/读取价格"), "rule", evidence.getValue(item))
+            ToolStatus.OK
+        }.execute(ToolCall("batch", "do_each", mapOf("items" to evidence.keys.toList(), "instruction" to mapOf(
+            "tool" to "phone_do_steps", "arguments" to mapOf("route" to mapOf("package" to "com.example.shop", "item" to "{{item}}"))))))
+
+    private fun entries(output: ToolOutput) = Json.parseToJsonElement(output.content).jsonObject.getValue("entries").jsonArray.map { row ->
+        listOf("source", "item", "evidence").map { row.jsonObject.getValue(it).jsonPrimitive.content }
+    }
+
+    @Test fun aProductNameInTheGoalStillLetsTheRunningBatchReadItsOwnResults() {
+        for (goal in listOf("去淘宝和京东收集 iPhone16 的价格", "查一下 MA5800 的参数")) {
+            val root = temporary.newFolder().toPath()
+            val ledger = privateRun(root, "prices", goal)
+            val output = collectPrices(ledger, mapOf("山野店" to "到手价 5999 元", "海岸店" to "到手价 6099 元"))
+            assertEquals(ToolStatus.OK, output.status)
+            assertEquals(listOf(listOf("淘宝", "山野店", "到手价 5999 元"), listOf("淘宝", "海岸店", "到手价 6099 元")), entries(output))
+            assertEquals("已核验 2 个条目（淘宝 2 条）。", ledger.itemSummary())
+
+            // The saved copy, the run history and any later reader still get the private label only.
+            val saved = Files.readString(root.resolve("items/prices/ledger.json"))
+            for (text in listOf("淘宝", "山野店", "5999", "读取价格")) assertFalse(text, saved.contains(text))
+            val later = CheckpointLedger(root.resolve("items"), "next", "prices").entries()
+            assertEquals(2, later.size)
+            assertTrue(later.all { it.completed && it.evidence == FileRunStore.PRIVATE_TURN && it.item.item == FileRunStore.PRIVATE_TURN })
+            assertEquals(FileRunStore.PRIVATE_TURN, FileRunStore(root) { ChatSearchText::safe }.snapshot("prices")?.goal)
+        }
+    }
+
+    @Test fun credentialsStayHiddenFromThePrivateBatchThatCollectedThem() {
+        val output = collectPrices(privateRun(runs(), "prices", "收集 iPhone16 的价格"),
+            mapOf("山野店" to "到手价 5999 元", "海岸店" to "登录密码：sample", "森林店" to "验证码 204816"))
+        assertEquals(listOf("到手价 5999 元", FileRunStore.PRIVATE_TURN, FileRunStore.PRIVATE_TURN), entries(output).map { it.last() })
+    }
+
+    @Test fun aTaskThatTurnsPrivateHalfwayKeepsReadingItsEarlierResults() {
+        val root = runs()
+        val store = FileRunStore(root) { ChatSearchText::safe }
+        store.begin(RunSpec("prices", "收集手机价格"))
+        val first = CheckpointLedger.Item("淘宝", "山野店", "com.example.shop/读取价格")
+        CheckpointLedger(root.resolve("items"), "prices").confirm(first, "rule", "到手价 5999 元")
+        val ledger = CheckpointLedger(root.resolve("items"), "resumed", "prices", privacy = { ChatSearchText::safeJournalLabel })
+        assertEquals(first, ledger.entries().single().item)
+        store.withhold("prices")
+        val second = first.copy(item = "海岸店")
+        ledger.begin(second, "rule", "0:0")
+        ledger.stop("第 1 步", "TARGET_NOT_FOUND", "价格页")
+        assertEquals(listOf(first, second), ledger.entries().map { it.item })
+        assertEquals("第 1 步 · 当前页面找不到目标控件 (TARGET_NOT_FOUND) · 价格页", ledger.stopReason())
+        assertTrue(ledger.summary(), ledger.summary().contains("待核实：海岸店/com.example.shop/读取价格"))
+        val saved = Files.readString(root.resolve("items/prices/ledger.json"))
+        for (text in listOf("淘宝", "山野店", "海岸店", "5999", "价格页")) assertFalse(text, saved.contains(text))
+        ledger.clearStop()
+        assertNull(ledger.stopReason())
+    }
+
+    @Test fun passwordsShapedLikeProductNamesNeverReachSavedRecords() {
+        for (secret in listOf("iPhone16", "MA5800", "Dragon2024", "Huawei66", "iPhone16!", "Mate60Pro", "galaxy-s24", "admin123")) {
+            val root = temporary.newFolder().toPath()
+            val ledger = privateRun(root, "login", "帮我登录，填 $secret")
+            ledger.confirm(CheckpointLedger.Item("论坛", secret, "com.example.forum/填写"), "rule", "已填 $secret")
+            Files.walk(root).use { files -> files.filter(Files::isRegularFile).forEach { file ->
+                assertFalse("$secret in $file", Files.readString(file).contains(secret))
+            } }
+        }
     }
 
     @Test fun readOnlyHistoryReturnsFilteredDataAndPreservesFutureFields() {
