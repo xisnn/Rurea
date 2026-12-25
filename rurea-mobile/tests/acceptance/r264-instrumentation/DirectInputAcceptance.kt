@@ -35,7 +35,7 @@ class DirectInputAcceptance {
         require(shell("settings get secure enabled_accessibility_services") == "null")
         val controller = BackgroundDisplayController.get(ctx)
         try {
-            val session = BackgroundDisplayBinderProvider.armPendingToken(ctx)
+            val session = requireNotNull(BackgroundDisplayBinderProvider.armPendingToken(ctx))
             val script = controller.buildDaemonLaunchCommand(pkg, ctx.applicationInfo.sourceDir, session.authority, session.token)
             val pipes = ui.executeShellCommandRw("sh")
             ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).bufferedWriter().use { it.write(script); it.newLine() }

@@ -150,6 +150,7 @@ for (const [label, env] of [
   ['正式签名构建', 'S_BUILD'],
   ['证书身份', 'S_CERT'],
   ['包名版本签名方案', 'S_PKG'],
+  ['体积处理器类型', 'S_CONTENTS'],
   ['更新完整性', 'S_SUMS'],
   ['缺签名负向', 'S_NEG'],
 ]) {

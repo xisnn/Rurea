@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import { componentHarness, loadSource } from './support/component-harness.mjs';
 import { kotlinClass } from './support/kotlin-class.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -220,7 +221,7 @@ test('quick inbox with entries gets one quiet entry and opens the same isolated 
 });
 
 test('front-end contracts keep fixed inbox identity, memory exclusion types, and the style bridge explicit', () => {
-  const sidebar = read('src/components/AgentSidebarDrawer.tsx');
+  const sidebar = splitSource('src/components/AgentSidebarDrawer.tsx');
   assert.match(sidebar, /QUICK_INBOX_SESSION_ID = 'system-quick-inbox'/);
   assert.match(sidebar, /item\.systemInbox === true && item\.messageCount > 0/);
   assert.match(sidebar, /!item\.systemInbox && isActiveRunPhase/);

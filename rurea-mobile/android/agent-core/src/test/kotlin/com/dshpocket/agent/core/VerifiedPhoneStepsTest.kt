@@ -48,6 +48,25 @@ class VerifiedPhoneStepsTest {
         assertEquals(1, clicks); assertNull(ledger.stopReason())
     }
 
+    @Test fun aPrivateRunStillStopsOnPendingWorkAndRecognisesItsResult() {
+        val directory = tmp.newFolder().toPath()
+        CheckpointLedger(directory, "r").withhold()
+        val ledger = CheckpointLedger(directory, "r"); var clicks = 0
+        var live = page(listOf("攻略目录"))
+        val runner = VerifiedPhoneSteps(ledger, { live }, { null }) { _, tool, _, _, mark ->
+            assertNull(mark()); clicks++; ToolResult("c", tool, ToolStatus.OK, "TAPPED", "")
+        }
+        assertEquals("POSTCHECK_UNCONFIRMED", runner.run(plan("A1")).failure?.reason)
+        // The unconfirmed A1 has to be settled before A2 may be touched.
+        assertEquals("RESULT_UNCERTAIN", runner.run(plan("A2")).failure?.reason)
+        assertEquals(1, clicks)
+        live = page(listOf("采集完成 A1"))
+        assertEquals("already_applied", runner.run(plan("A1")).receipts.single().status)
+        assertEquals("本地攻略原文", ledger.entries().single().evidence)
+        assertEquals(FileRunStore.PRIVATE_TURN, CheckpointLedger(directory, "r").entries().single().evidence)
+        assertEquals(1, clicks)
+    }
+
     @Test fun readableStopReasonAndHardBoundariesPrecedeDispatch() {
         val ledger = CheckpointLedger(tmp.newFolder().toPath(), "r"); val safe = page(listOf("攻略目录"))
         var live = safe.copy(controls = safe.controls + safe.controls.first().copy(id = "n8"))

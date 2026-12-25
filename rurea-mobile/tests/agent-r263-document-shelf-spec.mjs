@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 
@@ -157,7 +158,7 @@ test('shelf books are vector glyphs and each book meets the 44dp touch target', 
   for (const name of ['BrowserGlyph', 'MiniAppsGlyph', 'FilesGlyph', 'RemindersGlyph']) {
     assert.match(glyphs, new RegExp(`export function ${name}`));
   }
-  const drawer = read('src/components/AgentSidebarDrawer.tsx');
+  const drawer = splitSource('src/components/AgentSidebarDrawer.tsx');
   assert.match(drawer, /ShortcutGlyph/);
   assert.doesNotMatch(drawer, /icon: '◎'/);
   assert.doesNotMatch(drawer, /icon: '▧'/);

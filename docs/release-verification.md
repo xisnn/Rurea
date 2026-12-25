@@ -2,6 +2,8 @@
 
 正式发布由 `.github/workflows/android.yml` 的 `v*` 标签构建执行。发布前必须通过移动端测试（`test:agentChain` + `test:shared`）、TypeScript 类型检查、Android JVM 单元测试（`:agent-core:test`、`:adb-pairing:testDebugUnitTest`）、App Kotlin 编译（`:app:compileDebugKotlin`）、版本号单调递增校验、APK 签名有效性校验，以及包名与版本校验。
 
+正式包只含 64 位手机（`arm64-v8a`）的文件。处理器类型和体积上限写在 `.github/release-budgets.json`，由 `rurea-mobile/scripts/release-gate.mjs` 在发布和签名预演时核对：超过上限、混进其他处理器的文件或缺少必需文件都会中止发布。体积确实需要增加时，先改上限并说明原因，再打标签。
+
 正式包使用受保护的私有签名证书。证书 SHA-256 必须与仓库变量 `EXPECTED_CERT_SHA256` 一致；缺少签名材料、指纹不匹配或使用仓库内的公开 debug 证书时，发布必须硬失败，严禁静默回退 debug 签名。下载后的文件完整性通过 Release 附件 `SHA256SUMS.txt` 校验。
 
 ## R27.7 发布闸门

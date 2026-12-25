@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSource } from './support/component-harness.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const react = {
@@ -133,7 +134,7 @@ test('the side menu and the settings pages are drawn, first-run setup and pop-up
   const scope = settings.indexOf('<HandScope value={hand}>');
   assert.ok(setup > 0 && scope > setup, 'first-run setup returns before the drawn pages');
   assert.match(settings.slice(scope), /<SettingsPageNavigator/);
-  const menu = read('src/components/AgentSidebarDrawer.tsx');
+  const menu = splitSource('src/components/AgentSidebarDrawer.tsx');
   assert.match(menu, /<HandScope value=\{hand\}>/);
   for (const at of [...menu.matchAll(/<(Modal|MotionModal)\b/g)].map((m) => m.index)) {
     assert.ok(menu.lastIndexOf('<HandScope value={null}>', at) > menu.lastIndexOf('<HandScope value={hand}>', at), 'a pop-up of the side menu stays plain');
@@ -155,7 +156,7 @@ test('changing the look neither hides what a card holds nor squares its corners'
   assert.equal(drawn[1].borderWidth, 0);
   assert.equal(drawn[1].backgroundColor, HAND_CLEAR);
   assert.match(HAND_CLEAR, /^#(?!000000)[0-9A-F]{6}00$/);
-  for (const file of ['components/AgentButlerStyles.ts', 'components/AgentSidebarDrawer.tsx', 'components/AgentWelcomeCanvas.tsx', 'components/ChatComposer.tsx',
+  for (const file of ['components/AgentButlerStyles.ts', 'components/AgentSidebarDrawerStyles.ts', 'components/AgentWelcomeCanvas.tsx', 'components/ChatComposer.tsx',
     'components/ChatSearch.tsx', 'components/Header.tsx', 'components/JumpToBottomFab.tsx', 'components/SettingsRows.tsx', 'components/VoiceHoldButton.tsx', 'screens/AgentSettingsStyles.tsx']) {
     const source = read(`src/${file}`);
     assert.match(source, /HAND_CLEAR/, file);

@@ -37,6 +37,7 @@ import {
 import { settingsGroups, settingsHealth } from '../src/core/settingsHealth.ts';
 import { containsExternalReference } from './support/reference-check.mjs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 const physics = loadSource('core/gesturePhysics.ts');
@@ -267,7 +268,7 @@ test('AgentSidebarDrawer removes model subtitle under brand name in top-left hea
   const text = h.text();
   assert.ok(text.includes('Rurea'));
   assert.ok(!text.includes('gpt-5'), 'drawer header must not render redundant model subtitle below brand name');
-  assert.doesNotMatch(read('src/components/AgentSidebarDrawer.tsx'), /drawerBrandModel/);
+  assert.doesNotMatch(splitSource('src/components/AgentSidebarDrawer.tsx'), /drawerBrandModel/);
 });
 
 test('Settings home, LocalConfigurationPanel, and settingsHealth enforce copy slimming and Apple HIG Inset Grouped structure', () => {

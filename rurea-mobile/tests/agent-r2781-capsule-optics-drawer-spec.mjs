@@ -21,6 +21,7 @@ import {
 } from '../src/rurea/capsuleOptics.ts';
 import { containsExternalReference } from './support/reference-check.mjs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 const physics = loadSource('core/gesturePhysics.ts');
@@ -239,7 +240,7 @@ test('chat bubbles and empty-session welcome canvas contain zero explicit memory
   const combined = [
     read('src/rurea/capsuleOptics.ts'),
     read('src/components/OpticalCapsule.tsx'),
-    read('src/components/AgentSidebarDrawer.tsx'),
+    splitSource('src/components/AgentSidebarDrawer.tsx'),
     welcomeSrc,
     rowSrc,
     butlerSrc,

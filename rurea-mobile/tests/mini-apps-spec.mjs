@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {componentHarness} from './support/component-harness.mjs';
 import { kotlinClass } from './support/kotlin-class.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 function loadPureTs(rel) {
@@ -163,7 +164,7 @@ test('pinned desktop shortcut, icon rendering, and cold/warm launch routing are 
   assert.ok(runtime.includes('uploads/'));
   const moduleKt = kotlinClass('AgentModule');
   assert.ok(moduleKt.includes('MiniAppShortcuts.enrichListWithIconUris('));
-  assert.ok(read('src/screens/MiniAppsScreen.tsx').includes('app.iconUri'));
+  assert.ok(splitSource('src/screens/MiniAppsScreen.tsx').includes('app.iconUri'));
   assert.ok(read('src/components/AgentThreadMessageRow.tsx').includes('app.iconUri'));
   const splash = read('android/app/src/main/java/com/dshpocket/SplashActivity.kt');
   assert.ok(splash.includes('MiniAppShortcuts.isMiniAppLaunch(intent)'));
@@ -180,7 +181,7 @@ test('pinned desktop shortcut, icon rendering, and cold/warm launch routing are 
 });
 
 test('assistant cards, quick creator workbench, 2-col shelf, and runner actions stay intact', () => {
-  const screen = read('src/screens/MiniAppsScreen.tsx');
+  const screen = splitSource('src/screens/MiniAppsScreen.tsx');
   for (const action of [
     '一句话造个小工具', '去生成', '打开小工具', '放到桌面', '继续改', '放桌面',
     '导入定义包', '导出定义包', '查看数据', '清空数据', '删除小工具',
@@ -301,7 +302,7 @@ test('R27.28 pin permission outcome classification and MIUI OP_INSTALL_SHORTCUT 
   ]) {
     assert.ok(shortcuts.includes(token), `MiniAppShortcuts.kt missing: ${token}`);
   }
-  const screen = read('src/screens/MiniAppsScreen.tsx');
+  const screen = splitSource('src/screens/MiniAppsScreen.tsx');
   assert.ok(screen.includes('去开启权限'));
   assert.ok(screen.includes('没看到弹窗？去开权限'));
   assert.ok(screen.includes('openShortcutSettings'));
@@ -606,7 +607,7 @@ test('R27.29 Leg 2 runtime permission modal decision matrix and UI/prompt wiring
   assert.equal(netPrompt2.actions[0].decision.grant?.domainScopeRestricted, false);
 
   // 4. UI and runtime prompt wiring checks
-  const screen = read('src/screens/MiniAppsScreen.tsx');
+  const screen = splitSource('src/screens/MiniAppsScreen.tsx');
   for (const token of [
     '本地优先 · 权限可控',
     'hasMiniAppPermissionsMenu',

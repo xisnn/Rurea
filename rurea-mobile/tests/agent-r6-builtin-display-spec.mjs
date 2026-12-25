@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
-import { kotlinClass } from './support/kotlin-class.mjs';
+import { kotlinClass, kotlinFunction } from './support/kotlin-class.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
@@ -127,9 +127,7 @@ test('Minimal-privilege daemon, ADB key storage, pairing client, and mDNS discov
 });
 
 test('Controller, RN bridge, TypeScript types, and UI isolate useApp() while preserving C4 controls', () => {
-  const controller = read(
-    'android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt',
-  );
+  const controller = kotlinClass('background/BackgroundDisplayController');
   for (const field of [
     '"backend"',
     '"builtinAvailable"',
@@ -177,7 +175,7 @@ test('Shizuku status allows stopping a starting background display', () => {
 test('R6 gates 5555 promotion and connection on the preference while still reporting a listening port', () => {
   const native = 'android/app/src/main/java/com/dshpocket/agent/background/';
   const store = read(`${native}BackgroundModeStore.kt`);
-  const controller = read(`${native}BackgroundDisplayController.kt`);
+  const controller = kotlinClass('background/BackgroundDisplayController');
   const adb = read(`${native}adb/AdbClient.kt`);
   // Off by default; the saved value (or its absence) goes through the unit-tested policy.
   assert.match(store, /fun tcpKeepaliveEnabled\(\): Boolean = TcpKeepalivePolicy\.enabled\(\s*if \(prefs\.contains\(KEY_TCP_KEEPALIVE_ENABLED\)\) prefs\.getBoolean\(KEY_TCP_KEEPALIVE_ENABLED, false\) else null,/);
@@ -200,10 +198,10 @@ test('R6 gates 5555 promotion and connection on the preference while still repor
 test('R6 switching keepalive off closes 5555 only from the launch thread and never under a live daemon', () => {
   const native = 'android/app/src/main/java/com/dshpocket/agent/background/';
   const store = read(`${native}BackgroundModeStore.kt`);
-  const controller = read(`${native}BackgroundDisplayController.kt`);
+  const controller = kotlinClass('background/BackgroundDisplayController');
   const adb = read(`${native}adb/AdbClient.kt`);
   assert.match(controller, /val closed = if \(enabled\) null else closeTcpKeepalivePort\(\)/);
-  const close = controller.slice(controller.indexOf('private fun closeTcpKeepalivePort()'), controller.indexOf('fun startDiscovery()'));
+  const close = kotlinFunction(controller, 'closeTcpKeepalivePort');
   assert.match(close, /daemonExecutor\.submit/);
   assert.match(close, /daemonInUse = \{\s*synchronized\(lock\) \{ service != null \} \|\|\s*BackgroundDisplayBinderProvider\.awaitRetainedBinder\(react\) != null/);
   assert.match(close, /offerPublicKey = false/);
@@ -328,7 +326,7 @@ test('R6 the reconnect notice explains the Wi-Fi step, reports failures and can 
 
 test('R6 native code reports the blocked reconnect to the chat and retries once the switch is on', () => {
   const kotlin = (file) => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${file}`, import.meta.url), 'utf8');
-  const controller = kotlin('background/BackgroundDisplayController.kt');
+  const controller = kotlinClass('background/BackgroundDisplayController');
   assert.match(controller, /updateReconnectBlock\(block\)/);
   assert.match(controller, /reconnectBlock = next\s+PhoneBridge\.notifyCapabilitiesChanged/);
   assert.match(controller, /if \(enabled\) \{[^}]*lastRepairReconnectFailureMs = 0L\s+requestAccessibilityRepair\(\)/);
@@ -834,9 +832,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
   assert.match(adbClient, /fun enableTcpip\(/);
   assert.match(adbClient, /requestAdbdRestart\("tcpip:\$tcpPort", timeoutMs, sendIfEnabled\)/);
 
-  const controller = read(
-    'android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt',
-  );
+  const controller = kotlinClass('background/BackgroundDisplayController');
   for (const field of [
     '"wifiConnected"',
     '"tcpKeepaliveActive"',
@@ -925,7 +921,7 @@ test('Zero-PC notification-shade RemoteInput pairing and local 5555 5G keepalive
 });
 
 test('R27.26 background display boots to safe Home instead of Contacts without touching main display', () => {
-  const controller = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt');
+  const controller = kotlinClass('background/BackgroundDisplayController');
   const service = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayUserService.kt');
   const aidl = read('android/app/src/main/aidl/com/dshpocket/agent/background/IBackgroundDisplayService.aidl');
   const standby = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayHomeActivity.kt');

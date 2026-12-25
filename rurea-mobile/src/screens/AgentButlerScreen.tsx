@@ -24,7 +24,7 @@ import { handButlerStyles, makeAgentButlerStyles } from '../components/AgentButl
 import { InkPaper } from '../components/Ink';
 import { HandScope, useHandLook } from '../design/handLook';
 import { isHtmlOutput } from '../components/AgentDeliverableCard';
-import { useSidebarGesture } from '../components/AgentSidebarDrawer';
+import { useSidebarGesture } from '../components/useSidebarGesture';
 import type { BuddyTab } from '../components/BuddyPanel';
 import { OnboardingFlow } from '../components/OnboardingFlow';
 import { useDialog } from '../components/RureaDialog';

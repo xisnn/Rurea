@@ -12,6 +12,7 @@ import {
   resolveCurrentVisiblePage,
   resolvePageAspectRatio,
 } from '../src/core/documentLayoutPreview.ts';
+import { splitSource } from './support/split-source.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -244,7 +245,7 @@ test('6. resolveCurrentVisiblePage tracks scroll offset accurately across pages'
 });
 
 test('7. AgentSidebarDrawer buddy row and live screen banner use stacked styles without flex:1 or marginLeft:14 while keeping session rows intact', () => {
-  const drawer = read('src/components/AgentSidebarDrawer.tsx');
+  const drawer = splitSource('src/components/AgentSidebarDrawer.tsx');
 
   // Buddy row and live screen banner use stackedRowTitle / stackedRowMeta
   assert.match(drawer, /buddyRowText[\s\S]{0,260}styles\.stackedRowTitle[\s\S]{0,260}styles\.stackedRowMeta/);
@@ -269,6 +270,6 @@ test('7. AgentSidebarDrawer buddy row and live screen banner use stacked styles 
     'src/components/DocumentPreviewContent.tsx',
     'src/components/AgentSidebarDrawer.tsx',
   ]) {
-    assert.doesNotMatch(read(rel), forbidden, `forbidden name in ${rel}`);
+    assert.doesNotMatch(splitSource(rel), forbidden, `forbidden name in ${rel}`);
   }
 });

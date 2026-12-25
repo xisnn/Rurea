@@ -389,10 +389,7 @@ test('Phase R4 cross-layer wiring and isolation invariants hold across Kotlin an
   assert.match(mainActivity, /override fun onWindowFocusChanged\(hasFocus: Boolean\)/);
   assert.match(mainActivity, /PhoneBridge\.notifyCapabilitiesChanged\("window_focus"\)/);
 
-  const a11yService = fs.readFileSync(
-    new URL('../android/app/src/main/java/com/dshpocket/agent/OutpostAccessibilityService.kt', import.meta.url),
-    'utf8',
-  );
+  const a11yService = kotlinClass('OutpostAccessibilityService');
   assert.match(a11yService, /if \(instance != null\) return true/);
   assert.match(a11yService, /Settings\.Secure\.ENABLED_ACCESSIBILITY_SERVICES/);
   assert.match(a11yService, /fun diagnose\(/);

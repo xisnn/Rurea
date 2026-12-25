@@ -488,10 +488,12 @@ internal fun AgentRuntime.executeRun(
                     } else ""
                     // R27.12：插话消息同样持久化「实际发给模型、但不含时间后缀」的字节（含 checkpoint），
                     // 否则下一轮回放时这条历史消息会变字节、整段前缀缓存失效。
+                    // checkpoint 带着本次任务自己的条目原文：同批任何一条插话让任务转为私密，就都不落盘。
+                    val privateRun = ledger.isPrivateRun()
                     if (recordThread) steered.forEach { (task, message, privateTurn) ->
                         thread.appendToSession(targetSessionId, "user", task.goal, task.attachments,
                             runId = id, steerStatus = "applied", clockLabel = steerClock, excludeFromMemory = privateTurn,
-                            modelContext = (message.text + checkpoint).takeUnless { privateTurn })
+                            modelContext = (message.text + checkpoint).takeUnless { privateRun })
                     }
                     return steered.map { (_, message, _) -> message.copy(text = message.text + checkpoint + modelTimeSuffix(steerClock)) }
                 }
