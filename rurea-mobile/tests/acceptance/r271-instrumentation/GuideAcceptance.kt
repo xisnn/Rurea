@@ -40,7 +40,8 @@ class GuideAcceptance {
     private var beforeServices = ""
     private var beforeEnabled = ""
     private var configured = false
-    private val sample = java.util.UUID.randomUUID().toString().take(8)
+    // No letters mixed with digits, here and in the goal: that reads as a password and the run is kept private.
+    private val sample = List(8) { ('a'..'f').random() }.joinToString("")
     private var fileEvents: FileObserver? = null
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
     private fun until(label: String, seconds: Int = 45, predicate: () -> Boolean) {
@@ -68,7 +69,7 @@ class GuideAcceptance {
         val services = listOf(beforeServices.takeUnless { it == "null" }.orEmpty(), service).filter(String::isNotEmpty).joinToString(":")
         shell("settings put secure enabled_accessibility_services $services"); shell("settings put secure accessibility_enabled 1")
         until("无障碍连接") { OutpostAccessibilityService.instance != null }
-        val registration = BackgroundDisplayBinderProvider.armPendingToken(app)
+        val registration = requireNotNull(BackgroundDisplayBinderProvider.armPendingToken(app))
         val launch = controller.buildDaemonLaunchCommand(app.packageName, app.applicationInfo.sourceDir, registration.authority, registration.token)
         val pipes = ui.executeShellCommandRw("sh")
         ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).bufferedWriter().use { it.write(launch); it.newLine() }
@@ -111,7 +112,7 @@ class GuideAcceptance {
             }
             save("dynamic-demonstration", skill)
         }
-        run = runtime.startCloud("R271-$mode 样本 $sample 去两个获准来源各收集三条攻略，整理成一份带出处的本地文档").getString("runId")
+        run = runtime.startCloud("攻略测试-$mode 样本 $sample 去两个获准来源各收集三条攻略，整理成一份带出处的本地文档").getString("runId")
         ledger = CheckpointLedger(File(app.filesDir, StorageMigrator.RUNS_DIR + "/items").toPath(), run)
     }
     private fun visits(pkg: String): String = shell("run-as $pkg cat shared_prefs/visits.xml")
@@ -137,7 +138,7 @@ class GuideAcceptance {
             save("resume-paused", runtime.snapshot()); frame("resume-paused")
             val before = attempts(visits(trail)) + attempts(visits(coast))
             val modelBefore = runtime.snapshot().getJSONArray("events").toString().split("tool_started").size
-            runtime.startCloudWithAttachments("R271-resume 从第五条继续，保留每条的出处", null, steerRunId = run)
+            runtime.startCloudWithAttachments("攻略测试-resume 从第五条继续，保留每条的出处", null, steerRunId = run)
             SystemClock.sleep(750)
             assertNotNull(handoff())
             takeoverClicks = attempts(visits(trail)) + attempts(visits(coast)) - before

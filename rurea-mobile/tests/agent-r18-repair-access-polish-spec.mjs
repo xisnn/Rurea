@@ -42,7 +42,7 @@ test('R18 mute ledger, scroll fallback and landscape preview are wired', () => {
   assert.match(core('AudioMuteLedger'), /if \(pkg in modes\) return false/);
   assert.match(kotlinClass('AgentRuntime'), /BackgroundAudioController\.restoreAll\(app\)/);
   assert.match(kotlinClass('AgentRuntime'), /BackgroundAudioController\.restore\(app, it\)/);
-  assert.match(android('OutpostAccessibilityService'), /ScrollFallbackPolicy\.shouldFallback/);
+  assert.match(kotlinClass('OutpostAccessibilityService'), /ScrollFallbackPolicy\.shouldFallback/);
   assert.equal(framePipAspectRatio(1200, 800), 2 / 3);
   assert.equal(framePipAspectRatio(800, 1200), 1.5);
   for (const corner of ['bottomLeft', 'topRight']) {
@@ -61,7 +61,7 @@ test('rotation and keyboard resize fit a saved PiP inside the measured chat body
 test('main-window changes and loss of visibility reconcile audio, and failed shares revoke explicit grants', () => {
   const monitor = android('background/MainScreenSpillMonitor');
   assert.match(monitor, /eventDisplay <= 0.*onMainWindowChange/);
-  assert.match(android('OutpostAccessibilityService'), /clearFrameworkBinding[\s\S]*MainScreenSpillMonitor.onMainWindowChange/);
+  assert.match(kotlinClass('OutpostAccessibilityService'), /clearFrameworkBinding[\s\S]*MainScreenSpillMonitor.onMainWindowChange/);
   assert.match(monitor, /worker.execute[\s\S]*BackgroundAudioController.restoreVisible\(app\)/);
   assert.match(android('BackgroundAudioController'), /@Synchronized fun restoreVisible[\s\S]*visibleMainAppPackages\(\)[\s\S]*records.restoreVisible\(visible\)/);
   const share = android('AgentWorkspaceDocuments');
@@ -98,7 +98,7 @@ test('repair switch stays off when saving fails and updates on a successful retr
 });
 
 test('scroll feedback uses the successful swipe and its original display', () => {
-  const service = android('OutpostAccessibilityService');
+  const service = kotlinClass('OutpostAccessibilityService');
   assert.match(service, /if \(dispatched == "OK_GESTURE"\) \{\s+onSwipe\?\.invoke\(swipe\)/);
   assert.match(service, /if \(shell == "OK" \|\| shell == "OK_GESTURE"\) \{\s+onSwipe\?\.invoke\(swipe\)/);
   assert.match(android('PhoneTools'), /service.scroll\(direction, displayId\)[\s\S]*TouchFeedbackKind.SCROLL, displayId,[\s\S]*swipe.fromX, swipe.fromY, width, height, toX = swipe.toX, toY = swipe.toY/);

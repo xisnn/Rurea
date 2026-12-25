@@ -11,6 +11,7 @@ import {
   receiveStableFrame,
   stableFrameUri,
 } from '../src/core/stableFrameBuffer.ts';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -87,7 +88,7 @@ test('all three background previews share the double-buffered image with no fade
     assert.match(source, /<StableFrameImage\s+frame=\{frame\}/);
     assert.doesNotMatch(source, /data:image\/png;base64,\$\{frame\}/);
   }
-  assert.match(read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt'),
+  assert.match(kotlinClass('background/BackgroundDisplayController'),
     /frame\.compress\(Bitmap\.CompressFormat\.JPEG, 80, out\)/);
 });
 
@@ -121,7 +122,7 @@ test('stable frame component promotes only decoded images and preserves dimensio
 });
 
 test('semantic scroll success is verified before real gesture fallback', () => {
-  const source = read('android/app/src/main/java/com/dshpocket/agent/OutpostAccessibilityService.kt');
+  const source = kotlinClass('OutpostAccessibilityService');
   const start = source.indexOf('    fun scroll(direction: String');
   const end = source.indexOf('    fun key(', start);
   const scroll = source.slice(start, end);

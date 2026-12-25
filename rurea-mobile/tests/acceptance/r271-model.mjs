@@ -32,9 +32,9 @@ function document(mode, items, sample) {
   return { name: 'doc_create_word', args: { path: '攻略-' + mode + '-' + sample + '.docx', title: '山径与海岸攻略',
     blocks: [...items.values()].map(row => ({ type: 'paragraph', text: row.item + ' · ' + row.evidence + ' 出处：' + row.source })) } };
 }
-async function reply(messages) {
+async function plan(messages) {
   const users = messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content));
-  const tag = users.join(' ').match(/R271-(normal|dynamic|ambiguous|overlay|fake|stagnant|resume|sensitive|loss)\b/g)?.at(-1);
+  const tag = users.join(' ').match(/攻略测试-(normal|dynamic|ambiguous|overlay|fake|stagnant|resume|sensitive|loss)\b/g)?.at(-1);
   if (!tag) throw Error('Missing test scenario');
   const mode = tag.slice(5);
   const state = sessions.get(tag) ?? { index: 0, items: new Map(), steered: false, sample: users.join(' ').match(/样本 ([a-f0-9]{8})/)?.[1] };
@@ -62,8 +62,9 @@ async function reply(messages) {
     if (index === 0) action = open('A');
     else if (index === 1 && mode === 'stagnant') action = { name: 'phone_screen', args: {} };
     else if (index === 2 && mode === 'stagnant') {
-      const screen = JSON.parse(latest.slice(latest.indexOf('{')));
-      const id = screen.elements.find(e => e.text === '查看' || e.desc === 'A1' || e.description === 'A1')?.id;
+      const screen = JSON.parse(latest.slice(latest.indexOf('{'), latest.lastIndexOf('}') + 1));
+      const [at, text] = ['id', 'text'].map(name => screen.fields.indexOf(name));
+      const id = screen.elements.find(row => row[text] === '查看')?.[at];
       if (!id) throw Error('No current fixture button');
       action = { name: 'phone_do_steps', args: { steps: Array.from({ length: 3 }, () => ({ tool: 'phone_tap', arguments: { element: id } })) } };
     } else if (index === 1) action = route('A', 'A1', mode === 'ambiguous');
@@ -77,10 +78,22 @@ async function reply(messages) {
   return action ?? '已核对任务记录。';
 }
 
+// Tools come in packs now: mount the one a refusal names, then repeat the refused call.
+const packs = new Map();
+async function reply(messages) {
+  const key = JSON.stringify(messages.filter(m => m.role === 'user')).match(/攻略测试-(normal|dynamic|ambiguous|overlay|fake|stagnant|resume|sensitive|loss)\b/g)?.at(-1);
+  const state = packs.get(key) ?? {}; packs.set(key, state);
+  if (state.retry) { state.retry = false; return state.last; }
+  const end = messages.at(-1);
+  const need = end.role === 'tool' && /PACK_NOT_MOUNTED: use_pack\((\w+)\)/.exec(end.content);
+  if (need && state.last) { state.retry = true; return { name: 'use_pack', args: { pack: need[1] } }; }
+  return state.last = await plan(messages);
+}
+
 http.createServer(async (req, res) => {
   if (req.url === '/loss-ready') return res.end(releaseLoss ? 'ready' : 'waiting');
   if (req.url === '/loss-release') { releaseLoss?.(); return res.end('ok'); }
-  if (req.url === '/reset') { sessions.clear(); return res.end('ok'); }
+  if (req.url === '/reset') { sessions.clear(); packs.clear(); return res.end('ok'); }
   if (req.method !== 'POST' || !req.url.endsWith('/chat/completions')) return res.writeHead(404).end();
   try {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadSource } from './support/component-harness.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -89,7 +90,7 @@ test('R25.7 polished components enforce >=44dp primary touch targets, MotionPres
     'src/screens/QuickPassScreen.tsx',
     'src/rurea/SpeechSettingsScreen.tsx',
   ]) {
-    const src = read(rel);
+    const src = splitSource(rel);
     assert.match(src, /MotionPressable/, `${rel} should use MotionPressable`);
     assert.match(src, /minHeight:\s*(?:4[4-9]|[5-9]\d)/, `${rel} should enforce >=44dp touch targets`);
   }

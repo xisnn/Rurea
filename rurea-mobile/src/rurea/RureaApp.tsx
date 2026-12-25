@@ -131,7 +131,8 @@ function renderScreen(screen: Screen, active: boolean) {
     }
     case 'MiniApps':
     case 'MiniAppRunner': {
-      const {MiniAppsScreen, MiniAppRunner} = require('../screens/MiniAppsScreen') as typeof import('../screens/MiniAppsScreen');
+      const {MiniAppsScreen} = require('../screens/MiniAppsScreen') as typeof import('../screens/MiniAppsScreen');
+      const {MiniAppRunner} = require('../screens/MiniAppRunner') as typeof import('../screens/MiniAppRunner');
       return screen.name === 'MiniApps' ? (
         <MiniAppsScreen
           active={active}

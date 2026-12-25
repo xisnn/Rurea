@@ -292,7 +292,7 @@ test('floating avatar uses a theme-adaptive vertical gradient fade mask while ke
 
 test('useSidebarGesture always animates 0 -> 1 after closing via scrim/session tap, dismisses keyboard, and arbitrates full-width right drag', () => {
   const h = createAnimatedHookHarness();
-  const { useSidebarGesture } = h.load('components/AgentSidebarDrawer.tsx');
+  const { useSidebarGesture } = h.load('components/useSidebarGesture.ts');
 
   let open = false;
   const yieldRef = { current: false };
@@ -644,7 +644,7 @@ test('compact mode defaults off, persists across hydration, hides thinking/steps
 
 test('a reverse drag starts at the partial drawer position and ignores stale completion', () => {
   const harness = createAnimatedHookHarness();
-  const {useSidebarGesture} = harness.load('components/AgentSidebarDrawer.tsx');
+  const {useSidebarGesture} = harness.load('components/useSidebarGesture.ts');
   const options = {open: false, enabled: true, screenWidth: 411, onOpen() {}, onClose() {}};
   const hook = harness.mount(useSidebarGesture, options);
   hook.render();
@@ -666,7 +666,7 @@ test('a reverse drag starts at the partial drawer position and ignores stale com
 
 function uiSidebar(initiallyOpen) {
   const h = createAnimatedHookHarness({ uiThread: true });
-  const { useSidebarGesture } = h.load('components/AgentSidebarDrawer.tsx');
+  const { useSidebarGesture } = h.load('components/useSidebarGesture.ts');
   const state = { open: initiallyOpen };
   const props = () => ({
     open: state.open, enabled: true, screenWidth: 411, shouldYieldRef: { current: false },

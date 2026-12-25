@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
 import { kotlinClass } from './support/kotlin-class.mjs';
+import { splitSource } from './support/split-source.mjs';
 
 const tokens = loadSource('design/tokens.ts');
 const agentR5 = loadSource('core/agentR5.ts');
@@ -294,7 +295,7 @@ test('Phase R5 cross-layer wiring and isolation invariants hold across Kotlin an
   const butlerFeed = readRel('../src/screens/AgentButlerFeed.tsx');
   const butlerOverlays = readRel('../src/screens/AgentButlerOverlays.tsx');
   const butlerActions = readRel('../src/screens/useAgentButlerActions.ts');
-  const sidebar = readRel('../src/components/AgentSidebarDrawer.tsx');
+  const sidebar = splitSource('src/components/AgentSidebarDrawer.tsx');
   const butlerUi = `${butler}\n${butlerFeed}\n${butlerOverlays}\n${butlerActions}\n${sidebar}`;
   assert.match(butlerUi, /resumeFromCheckpoint/);
   assert.match(butlerUi, /compactActiveSession/);
@@ -320,7 +321,7 @@ test('Phase R5 cross-layer wiring and isolation invariants hold across Kotlin an
     '../src/screens/AgentWorkspaceScreen.tsx',
     '../src/rurea/RureaSplashOverlay.tsx',
   ]) {
-    const src = readRel(rel);
+    const src = splitSource(rel);
     assert.doesNotMatch(src, /useApp\(/, `${rel} must remain isolated from dsh AppContext`);
   }
 });

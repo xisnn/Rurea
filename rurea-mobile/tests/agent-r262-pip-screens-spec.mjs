@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentHarness, loadSource } from './support/component-harness.mjs';
+import { kotlinClass } from './support/kotlin-class.mjs';
 
 const read = (rel) => fs.readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 
@@ -292,7 +293,7 @@ test('R26.2 native direct-input guardrails and UI wiring', () => {
   assert.match(policyKt, /SELF_UI_WRITE_DENIED/);
   assert.match(policyKt, /displayId <= 0/);
 
-  const controllerKt = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt');
+  const controllerKt = kotlinClass('background/BackgroundDisplayController');
   assert.match(controllerKt, /fun injectDirectTap\(/);
   assert.match(controllerKt, /fun injectDirectSwipe\(/);
   assert.match(controllerKt, /fun injectDirectKey\(/);

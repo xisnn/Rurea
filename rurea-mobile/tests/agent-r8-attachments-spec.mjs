@@ -357,7 +357,7 @@ test('R8 Kotlin, Native Bridge, RN integration and Rurea isolation invariants ho
   const runtime = kotlinClass('AgentRuntime');
   const module = kotlinClass('AgentModule');
   const phoneTools = readSrc('android/app/src/main/java/com/dshpocket/agent/PhoneTools.kt');
-  const bgDisplay = readSrc('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayController.kt');
+  const bgDisplay = kotlinClass('background/BackgroundDisplayController');
   const a11yXml = readSrc('android/app/src/main/res/xml/outpost_accessibility_service.xml');
   const overlayKt = readSrc('android/app/src/main/java/com/dshpocket/agent/AgentOverlayController.kt');
   const butlerScreen = [

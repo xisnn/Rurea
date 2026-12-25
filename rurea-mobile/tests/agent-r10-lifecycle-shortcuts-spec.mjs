@@ -94,7 +94,7 @@ test('shortcut launch stays bound to the validated Android package and display',
   assert.match(kotlinClass('AgentRuntime'), /ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy\.visionTools \+ setOf\([^)]*"app_shortcut_open"/);
   const bridge = android('PhoneBridge');
   assert.match(bridge, /AppShortcutPolicy\.isShellSafe\(packageName, validatedUri\)[\s\S]+Intent\(Intent\.ACTION_VIEW, Uri\.parse\(validatedUri\)\)\s*\.setPackage\(packageName\)[\s\S]+\.resolveActivity\(intent, PackageManager\.MATCH_DEFAULT_ONLY\)[\s\S]+activity\?\.packageName != packageName/);
-  const display = android('background/BackgroundDisplayController');
+  const display = kotlinClass('background/BackgroundDisplayController');
   assert.match(display, /fun openShortcut[\s\S]+isShellSafe\(packageName, validatedUri\)[\s\S]+displayId == expectedDisplayId[\s\S]+remote\.openShortcut\(expectedDisplayId, packageName, validatedUri\)/);
   const service = android('background/BackgroundDisplayUserService');
   assert.match(service, /override fun openShortcut[\s\S]+isShellSafe\(packageName, validatedUri\)[\s\S]+ProcessBuilder\(\s*"\/system\/bin\/am", "start", "--display", displayId\.toString\(\),[\s\S]+"android\.intent\.action\.VIEW"[\s\S]+"-d", validatedUri, "-p", packageName,/);
