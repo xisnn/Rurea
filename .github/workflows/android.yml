@@ -414,7 +414,10 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
+          # 只打 64 位手机版。gradle.properties 默认是四种处理器（方便模拟器开发），
+          # 不指定的话正式包会大近一倍。门禁 5 会核对。
           ./gradlew --no-daemon --console=plain :app:assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
             -PDSH_VERSION_NAME="${{ steps.ver.outputs.version }}" \
             -PDSH_VERSION_CODE="${{ steps.ver.outputs.code }}" \
             -PDSH_STORE_FILE="$DSH_STORE_FILE_ABS" \
@@ -524,6 +527,12 @@ jobs:
           echo "CERT=$ACTUAL" >> "$GITHUB_OUTPUT"
           echo "APK SHA-256: $SHA256"
 
+      # ── 门禁 5：体积和处理器类型 ──────────────────────────────
+      #
+      # 上限和处理器类型写在 .github/release-budgets.json。这个脚本以前没有被
+      # 任何工作流调用，v0.19.0 到 v0.21.0 有 7 个版本超过上限也照发了。
+      - name: Gate 5 — verify package size and contents
+        run: node rurea-mobile/scripts/release-gate.mjs --apk rurea-mobile/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Prepare release files
         run: |
@@ -567,7 +576,7 @@ jobs:
 
             ### 安装与升级
 
-            1. 下载 `rurea-${{ steps.ver.outputs.tag }}.apk`。
+            1. 下载 `rurea-${{ steps.ver.outputs.tag }}.apk`（适用于 64 位 ARM 手机，近些年的安卓手机基本都是）。
             2. 在 Android 设置中允许当前安装来源安装未知应用，然后安装 APK。
             3. 首次打开 Rurea，配置自己的模型服务商和 API Key。
             4. 若使用电脑节点，再按需配置 MCP 节点与工作区。
@@ -578,7 +587,7 @@ jobs:
 
             - `rurea-${{ steps.ver.outputs.tag }}.apk` 是手机安装包。
             - `SHA256SUMS.txt` 记录 APK 的 SHA-256。
-            - Release 资产的包名、versionName、versionCode、签名方案和证书指纹均经过 CI 门禁核验。
+            - Release 资产的包名、versionName、versionCode、签名方案、证书指纹和体积均经过 CI 门禁核验。
 
             ```
             SHA-256: ${{ steps.verify.outputs.SHA256 }}

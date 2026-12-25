@@ -1,4 +1,5 @@
 {
   "formatVersion": 1,
-  "apkBytesMax": 100000000
+  "apkBytesMax": 65000000,
+  "abis": ["arm64-v8a"]
 }

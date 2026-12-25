@@ -236,6 +236,7 @@ jobs:
           # 如果 gradle 门禁正常，缺签名会在这里硬失败；
           # 我们传了完整签名材料，所以应当成功。
           ./gradlew --no-daemon --console=plain :app:assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
             -PDSH_VERSION_NAME="${{ steps.ver.outputs.version }}" \
             -PDSH_VERSION_CODE="${{ steps.ver.outputs.code }}" \
             -PDSH_STORE_FILE="$DSH_STORE_FILE_ABS" \
@@ -351,6 +352,11 @@ jobs:
               echo "v3=false" >> "$GITHUB_OUTPUT"
               ;;
           esac
+
+      # ── 体积和处理器类型（与正式发布的门禁 5 相同）────────────
+      - name: Verify package size and contents
+        id: contents
+        run: node rurea-mobile/scripts/release-gate.mjs --apk rurea-mobile/android/app/build/outputs/apk/release/app-release.apk
 
       # ── 验证 3：更新完整性校验链路 ────────────────────────────
       #
@@ -528,6 +534,7 @@ jobs:
           S_BUILD: ${{ steps.build.outcome }}
           S_CERT: ${{ steps.cert.outcome }}
           S_PKG: ${{ steps.pkg.outcome }}
+          S_CONTENTS: ${{ steps.contents.outcome }}
           S_SUMS: ${{ steps.sums.outcome }}
           S_DEBUG: ${{ steps.debugbuild.outcome }}
           S_NEG: ${{ steps.negative.outcome }}
@@ -590,6 +597,7 @@ jobs:
           check_required "正式签名 release 构建"   "$S_BUILD"
           check_required "证书身份"                "$S_CERT"
           check_required "包名/版本/签名方案"      "$S_PKG"
+          check_required "体积/处理器类型"         "$S_CONTENTS"
           check_required "更新完整性链路"          "$S_SUMS"
           check_required "缺签名负向测试"          "$S_NEG"
 
@@ -628,6 +636,7 @@ jobs:
             echo "| 正式签名 release 构建 | $(verdict "$S_BUILD") | 必需 |"
             echo "| 证书身份（非 debug + 匹配 EXPECTED） | $(verdict "$S_CERT") | 必需 |"
             echo "| 包名 / 版本 / 签名方案（v2=true） | $(verdict "$S_PKG") | 必需 |"
+            echo "| 体积 / 处理器类型 | $(verdict "$S_CONTENTS") | 必需 |"
             echo "| 更新完整性链路 | $(verdict "$S_SUMS") | 必需 |"
             echo "| 负向：缺签名必须被拒 | $(verdict "$S_NEG") | 必需 |"
             if [ "$CAN_UPLOAD_APK" = "true" ]; then
@@ -699,6 +708,7 @@ jobs:
           S_BUILD: ${{ steps.build.outcome }}
           S_CERT: ${{ steps.cert.outcome }}
           S_PKG: ${{ steps.pkg.outcome }}
+          S_CONTENTS: ${{ steps.contents.outcome }}
           S_SUMS: ${{ steps.sums.outcome }}
           S_NEG: ${{ steps.negative.outcome }}
           S_STAGE: ${{ steps.stage.outcome }}
@@ -721,6 +731,7 @@ jobs:
           add_bad "正式签名构建"     "$S_BUILD"
           add_bad "证书身份"         "$S_CERT"
           add_bad "包名版本签名方案" "$S_PKG"
+          add_bad "体积处理器类型"   "$S_CONTENTS"
           add_bad "更新完整性"       "$S_SUMS"
           add_bad "缺签名负向"       "$S_NEG"
 

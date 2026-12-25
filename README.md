@@ -67,7 +67,7 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 3. Optionally enable local port `5555` keepalive before switching to 5G, and turn on **Reconnect Accessibility automatically** so the background service attempts to restore authorized connections even after swiping the app away from Recents.
 4. Unlock the **Floating Capsule** (context-aware reply drafting), **Playbooks** (learnable app step guides, shown as **App handbook** in the app), **Quick Pass** (local UI skip rules), and system assistant collaboration (such as Xiaomi Super XiaoAi).
 
-> **Version note:** Rurea installs and runs on **Android 7.0+ (API 24+)** (`targetSdk 36`). On-device Wireless Debugging pairing and the background virtual display require **Android 11+ (API 30+)**; background keepalive and recovery behavior also depend on OEM power-management policies.
+> **Version note:** Rurea installs and runs on **64-bit ARM phones (`arm64-v8a`) with Android 7.0+ (API 24+)** (`targetSdk 36`). Release packages after v0.21.0 no longer include files for 32-bit phones or x86 emulators; build from source for those. On-device Wireless Debugging pairing and the background virtual display require **Android 11+ (API 30+)**; background keepalive and recovery behavior also depend on OEM power-management policies.
 
 ---
 

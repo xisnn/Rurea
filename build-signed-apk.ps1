@@ -233,6 +233,8 @@ try {
     $env:ORG_GRADLE_PROJECT_DSH_KEY_PASSWORD = $keyPass
     $env:ORG_GRADLE_PROJECT_DSH_VERSION_NAME = $VersionName
     $env:ORG_GRADLE_PROJECT_DSH_VERSION_CODE = [string]$VersionCode
+    # 与正式发布一致，只打 64 位手机版
+    $env:ORG_GRADLE_PROJECT_reactNativeArchitectures = 'arm64-v8a'
 
     Push-Location $androidDir
     try {
@@ -258,7 +260,8 @@ finally {
             'ORG_GRADLE_PROJECT_DSH_KEY_ALIAS',
             'ORG_GRADLE_PROJECT_DSH_KEY_PASSWORD',
             'ORG_GRADLE_PROJECT_DSH_VERSION_NAME',
-            'ORG_GRADLE_PROJECT_DSH_VERSION_CODE')) {
+            'ORG_GRADLE_PROJECT_DSH_VERSION_CODE',
+            'ORG_GRADLE_PROJECT_reactNativeArchitectures')) {
         Remove-Item "Env:$n" -ErrorAction SilentlyContinue
     }
     $storePass = $null; $keyPass = $null
