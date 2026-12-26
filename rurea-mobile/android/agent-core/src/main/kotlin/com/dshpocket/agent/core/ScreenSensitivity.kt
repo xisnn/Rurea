@@ -58,7 +58,9 @@ object ScreenSensitivity {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun visibleText(node: Node): String = "${node.text} ${node.description}"
+    /** Sales counts on product cards are not payment wording. */
+    private fun visibleText(node: Node): String =
+        "${SalesCountText.strip(node.text)} ${SalesCountText.strip(node.description)}"
 
     fun classify(
         packageName: String?,
@@ -101,5 +103,5 @@ object ScreenSensitivity {
 
     /** Replace a single node's sensitive wording without touching anything else. */
     fun mask(value: String): String =
-        if (SensitiveWordMatch.anySensitive(value, SENSITIVE_KEYWORDS)) MASK else value
+        if (SensitiveWordMatch.anySensitive(SalesCountText.strip(value), SENSITIVE_KEYWORDS)) MASK else value
 }

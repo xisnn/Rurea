@@ -13,6 +13,14 @@ package com.dshpocket.agent.core
 object BackgroundDisplayHomePolicy {
     const val DEFAULT_HOME_LABEL = "\u684c\u9762"
 
+    /**
+     * Android sends the Home and Recents keys to the main screen even when they are aimed
+     * at this display. Back is sent as a key, and Home opens the standby desktop instead.
+     */
+    fun sendsAsKey(key: String): Boolean = key == "back"
+
+    fun supportsKey(key: String): Boolean = key == "back" || key == "home"
+
     fun isSafeSecondaryDisplay(displayId: Int): Boolean = displayId > 0
 
     /** Standby Home activity must immediately finish if ever opened on DEFAULT_DISPLAY. */

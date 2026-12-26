@@ -196,16 +196,16 @@ class RealDeviceGatesTest {
     }
 
     @Test
-    fun homeRecentsAreDisplayTargetedThreeState() {
+    fun homeOpensTheBackgroundDesktopAndNothingReachesTheMainScreen() {
         val (controller, displayId) = secondaryDisplay() ?: run { assumeTrue(false); return }
         val svc = awaitService() ?: run { assumeTrue(false); return }
         controller.launch("com.android.contacts")
         assumeTrue("contacts up on secondary", awaitElements(displayId) != null)
-        val home = svc.key("home", displayId)
-        assertTrue("home three-state, got $home", home in setOf("OK", "OK_DISPLAY_EMPTY"))
-        val recents = svc.key("recents", displayId)
-        assertTrue("recents three-state, got $recents", recents in setOf("OK", "OK_DISPLAY_EMPTY"))
-        assertNotEquals("BACKGROUND_KEY_UNSUPPORTED", home)
-        assertNotEquals("BACKGROUND_KEY_UNSUPPORTED", recents)
+        val main = svc.rootFor(0)?.packageName?.toString()
+        assertEquals("OK", svc.key("home", displayId))
+        assertEquals(svc.packageName, svc.rootFor(displayId)?.packageName?.toString())
+        assertEquals("BACKGROUND_KEY_UNSUPPORTED", svc.key("recents", displayId))
+        Thread.sleep(500)
+        assertEquals(main, svc.rootFor(0)?.packageName?.toString())
     }
 }

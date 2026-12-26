@@ -2,12 +2,14 @@ package com.dshpocket.agent
 
 import android.content.Context
 import android.util.Base64
+import com.dshpocket.BuildConfig
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppPlaybook
 import com.dshpocket.agent.core.AppPlaybookStore
+import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.DisplayDialogGuard
 import com.dshpocket.agent.core.ModelImagePart
@@ -144,10 +146,20 @@ private fun screenOutput(
  * injected; report it as success with an empty screen instead of turning the
  * key into a model-visible error.
  */
+/** Rurea's own windows count as protected, but the desktop of the background display is just an empty place to start from. */
+private fun backgroundDesktop(screen: PhoneSnapshot): Boolean = screen.displayId > 0 && screen.error == null && !screen.locked &&
+    BackgroundDisplayHomePolicy.isHomeForegroundPackage(screen.packageName, BuildConfig.APPLICATION_ID)
+
+private const val BACKGROUND_DESKTOP = "BACKGROUND_DESKTOP: the background display shows its own empty desktop. Use phone_open to open an app."
+
 private fun keyOutput(prefix: String, displayId: Int): ToolOutput {
     val screen = PhoneBridge.stableSnapshot(attempts = 3, delayMs = 250)
     if (screen.sensitiveReason == "APP_BLOCKED") return ToolOutput(ToolStatus.DENIED, AppAccessPolicy.blockedMessage(screen.packageName.orEmpty()))
-    if (ActionSafetyPolicy.isPaymentPackage(screen.packageName)) return paymentDenied()
+    if (backgroundDesktop(screen)) return ToolOutput(ToolStatus.OK, "$prefix\n$BACKGROUND_DESKTOP")
+    // The key was sent, but one Back may only close a layer or raise "leave this payment?".
+    if (screen.error == null && (screen.sensitive || ActionSafetyPolicy.isPaymentPackage(screen.packageName))) {
+        return ToolOutput(ToolStatus.DENIED, "$prefix sent. ${SensitiveEscapePolicy.STILL_PROTECTED}")
+    }
     if (screen.error == null) return ToolOutput(ToolStatus.OK, "$prefix\n" + PhoneBridge.screenJson(screen))
     // Only the legitimate empty-window state gets the empty-screen fallback.
     // ACCESSIBILITY_NOT_CONNECTED means the service died after injection; that
@@ -210,6 +222,7 @@ private class PhoneScreenTool(private val context: Context, private val handoff:
             return ToolOutput(ToolStatus.DENIED, AppAccessPolicy.blockedMessage(screen.packageName!!))
         }
         if (screen.locked) return ToolOutput(ToolStatus.ERROR, "SCREEN_LOCKED: unlock the phone first")
+        if (backgroundDesktop(screen)) return ToolOutput(ToolStatus.OK, BACKGROUND_DESKTOP)
         if (screen.sensitive) {
             val reason = screen.sensitiveReason ?: "sensitive screen"
             if (screen.displayId > 0 && DisplayDialogGuard.isSystemSecurityPackage(screen.packageName)) {
@@ -674,7 +687,8 @@ private class PhoneKeyTool(private val handoff: HandoffGate) : AgentTool {
     override val risk = ToolRisk.PHONE
     override val spec = ToolSpec(
         name = "phone_key",
-        description = "Perform a navigation key (back/home/recents) autonomously without arbitrary keycodes.",
+        description = "Perform a navigation key (back/home/recents) autonomously without arbitrary keycodes. " +
+            "On the background display, home returns to its own desktop and recents is unavailable.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
@@ -687,7 +701,7 @@ private class PhoneKeyTool(private val handoff: HandoffGate) : AgentTool {
     override fun execute(call: ToolCall): ToolOutput {
         val key = stringArgument(call, "key") ?: return ToolOutput(ToolStatus.ERROR, "INVALID_KEY")
         if (PhoneBridge.isUnsupportedBackgroundKey(key, PhoneBridge.currentDisplayId())) {
-            return ToolOutput(ToolStatus.ERROR, "BACKGROUND_KEY_UNSUPPORTED")
+            return ToolOutput(ToolStatus.ERROR, "BACKGROUND_KEY_UNSUPPORTED: use home, or phone_open for another app")
         }
         // R16.1: Back/Home may leave a sensitive or payment foreground without
         // exposing it; every other key still passes the full screen guard.

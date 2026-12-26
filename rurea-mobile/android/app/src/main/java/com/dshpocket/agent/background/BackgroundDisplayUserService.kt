@@ -37,6 +37,7 @@ import com.dshpocket.agent.core.AccessibilityRepairMonitor.Observation
 import com.dshpocket.agent.PhoneBridge
 import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppShortcutPolicy
+import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -210,14 +211,10 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
             synchronized(displays) {
                 if (!displays.containsKey(displayId)) throw RemoteException("unknown display $displayId")
             }
-            val code = when (key.lowercase()) {
-                "back" -> 4
-                "home" -> 3
-                "recents" -> 187
-                else -> throw RemoteException("invalid key $key")
-            }
+            // Home and Recents would act on the main screen, whatever display they are sent to.
+            if (!BackgroundDisplayHomePolicy.sendsAsKey(key.lowercase())) throw RemoteException("key $key refused")
             val process = ProcessBuilder(
-                "/system/bin/input", "-d", displayId.toString(), "keyevent", code.toString(),
+                "/system/bin/input", "-d", displayId.toString(), "keyevent", "4",
             ).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val exit = process.waitFor()

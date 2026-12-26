@@ -15,6 +15,9 @@ object SensitiveEscapePolicy {
     const val RECOVERY_HINT =
         "可调用 phone_open 打开其他非敏感应用，或使用 phone_key(back/home) 离开当前敏感页面，然后重新读取新页面"
 
+    const val STILL_PROTECTED =
+        "STILL_ON_PROTECTED_PAGE: 仍停在受保护页面，请用 phone_key(home) 回到桌面，或用 phone_open 打开其他非敏感应用"
+
     private val ESCAPE_KEYS = setOf("back", "home")
 
     /** True when the tool may run even though the CURRENT screen is sensitive. */

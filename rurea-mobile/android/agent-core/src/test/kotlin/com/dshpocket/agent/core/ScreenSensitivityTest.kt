@@ -81,6 +81,31 @@ class ScreenSensitivityTest {
     }
 
     @Test
+    fun salesCountsOnProductCardsStayReadable() {
+        for (count in listOf("4000+人付款", "600+ 人付款", "2万+人付款", "1.5万人付款", "12人已付款")) {
+            val nodes = listOf(node(text = "加厚男士手套"), node(text = "¥15.9"), node(text = count, clickable = true),
+                node(description = "加厚男士手套 ¥15.9 $count 包邮", clickable = true))
+            val verdict = ScreenSensitivity.classify("com.taobao.taobao", "com.dshpocket", false, nodes)
+            assertNull(count, verdict.sensitiveReason)
+            assertTrue(count, verdict.maskedIndexes.isEmpty())
+            assertEquals(count, ScreenSensitivity.mask(count))
+        }
+    }
+
+    @Test
+    fun realPaymentButtonsNextToSalesCountsStillLock() {
+        val card = node(text = "¥15.9 4000+人付款", clickable = true)
+        for (label in listOf("付款", "去付款", "付款 ¥15.9", "确认付款", "立即支付", "4000+人付款 立即支付",
+            "¥30人付款", "2人付款码", "人付款", "找人付款", "Pay ¥15.9")) {
+            assertEquals(label, "payment confirmation", ScreenSensitivity.classify("com.taobao.taobao", "com.dshpocket",
+                false, listOf(card, node(text = label, clickable = true))).sensitiveReason)
+        }
+        // A sales count and a payment word in two fields of one button do not hide each other.
+        assertEquals("payment confirmation", ScreenSensitivity.classify("com.taobao.taobao", "com.dshpocket", false,
+            listOf(card, node(text = "4000+人付款", description = "付款", clickable = true))).sensitiveReason)
+    }
+
+    @Test
     fun paymentWordingWithoutConfirmationOrAmountOnlyMasksTheNode() {
         val nodes = listOf(
             node(text = "支付教程：如何绑定银行卡", clickable = true),

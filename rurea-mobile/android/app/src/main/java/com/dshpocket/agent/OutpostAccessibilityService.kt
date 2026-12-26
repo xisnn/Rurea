@@ -445,7 +445,7 @@ class OutpostAccessibilityService : AccessibilityService() {
                 node.isClickable || node.isEditable || node.isScrollable || node.isPassword || sensitiveData
             if (interesting && node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0) {
                 val payment = listOf(text, description, hintTextOf(node), resourceIdOf(node).substringAfterLast('/'))
-                    .any(ActionSafetyPolicy::isPaymentText)
+                    .any(ActionSafetyPolicy::isPaymentLabel)
                 elements += PhoneElement(
                     id = "n${elements.size + 1}",
                     text = if (node.isPassword || sensitiveData) "" else text.take(MAX_TEXT),
@@ -919,8 +919,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (!escape && normalized == "back" && isStaleScreen(displayId)) return "STALE_SCREEN"
         if (cancelRequested) return "CANCELLED"
         if (normalized !in setOf("back", "home", "recents")) return "INVALID_KEY"
-        // P6-next candidate 2: home/recents are display-targeted on the virtual
-        // display (Shizuku `input -d <id> keyevent 3/187`); never the main screen.
+        // On the virtual display Home opens its own desktop and never touches the main screen.
         val injected: Boolean
         if (displayId != Display.DEFAULT_DISPLAY) {
             val background = PhoneBridge.backgroundKey(normalized)
@@ -935,6 +934,16 @@ class OutpostAccessibilityService : AccessibilityService() {
             injected = performGlobalAction(action)
         }
         if (!injected) return "KEY_FAILED"
+        if (displayId != Display.DEFAULT_DISPLAY && normalized == "home") {
+            // The desktop runs in its own process, which may have to start first.
+            val until = android.os.SystemClock.elapsedRealtime() + 3_000
+            while (rootFor(displayId)?.packageName?.toString() != packageName) {
+                if (cancelRequested) return "CANCELLED"
+                if (android.os.SystemClock.elapsedRealtime() >= until) return "KEY_FAILED: the background desktop did not appear"
+                Thread.sleep(100)
+            }
+            return "OK"
+        }
         // Closing the last app leaves an empty display: legitimate, not an error.
         Thread.sleep(300)
         val windowPresent = rootFor(displayId) != null

@@ -62,12 +62,12 @@ const EXPECTED = {
   'BrowserCoreTest.kt': 13,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
-  'LinuxSandboxTest.kt': 17,
+  'LinuxSandboxTest.kt': 20,
   'SandboxBridgeTest.kt': 2,
   // C2 安全门与 R11 微信单收件人审批、文档出站审批。
   // AgentLoopTest +2（在途取消写 INTERRUPTED / hard-deny 不问批）；
   // SensitiveWordMatch/ApprovalTtl/RunDeadline 各 +2。
-  'ActionSafetyPolicyTest.kt': 15,
+  'ActionSafetyPolicyTest.kt': 16,
   // C1 流式 UX：AgentLoopTest 新增 2 条流式 observer 契约（14 -> 16），
   // CloudModelClientTest 新增 5 条 Responses/Anthropic/Gemini 流式增量与失败闭环契约（13 -> 18）。
   'AgentLoopTest.kt': 23,
@@ -135,11 +135,11 @@ const EXPECTED = {
   'AgentTouchFeedbackTest.kt': 3,
   // R16：敏感边界重构（单节点脱敏 vs 真敏感分级）/敏感页逃离/元素微变重定位/
   // 三层点击兜底决策/完全访问三档自主（支付·密码·自身写操作铁律恒硬拒）。
-  'ScreenSensitivityTest.kt': 9,
+  'ScreenSensitivityTest.kt': 11,
   'SensitiveEscapePolicyTest.kt': 4,
   'ElementRelocatorTest.kt': 5,
   'TapFallbackDecisionTest.kt': 4,
-  'FullAccessModeTest.kt': 8,
+  'FullAccessModeTest.kt': 9,
   // R17：真·副屏人工接管状态机（21）/ 主屏溢出拉回策略（13）/ 系统弹窗让位守卫（8）。
   'VirtualDisplayTakeoverTest.kt': 21,
   'MainScreenSpillPolicyTest.kt': 13,
@@ -219,7 +219,7 @@ const EXPECTED = {
   'WirelessAdbFailureTest.kt': 4,
   'ApprovalWordingTest.kt': 4,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
-  'BackgroundDisplayHomePolicyTest.kt': 2,
+  'BackgroundDisplayHomePolicyTest.kt': 3,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
   'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
@@ -352,6 +352,10 @@ check(
   check(/testImplementation 'junit:junit:4\.13\.2'/.test(bg), 'agent-core 声明了 JUnit 4 测试依赖');
   check(/useJUnit\(\)/.test(bg), 'agent-core 的 test 任务用 useJUnit()');
   check(/jvmToolchain\(17\)/.test(bg), 'agent-core 钉住了 JVM toolchain 17（可复现）');
+  check(
+    /tasks\.named\('compileKotlin'\) \{[^}]*JVM_1_8[^}]*'-Xjdk-release=8'/.test(bg),
+    'agent-core 只按 Java 8 接口编译（旧版 Android 没有的方法直接编译不过）',
+  );
 }
 
 if (!existsSync(testRoot)) {

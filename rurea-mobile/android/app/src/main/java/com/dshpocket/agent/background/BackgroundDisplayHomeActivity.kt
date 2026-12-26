@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
+import java.lang.ref.WeakReference
 
 /**
  * Isolated standby desktop rendered on the background virtual display. System
@@ -32,12 +33,19 @@ import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
  * - Displays zero private/user data; only clock, date, and standby status.
  */
 class BackgroundDisplayHomeActivity : Activity() {
+    private companion object {
+        var shown: WeakReference<BackgroundDisplayHomeActivity>? = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BackgroundDisplayHomePolicy.shouldFinishStandbyHome(currentDisplayId())) {
             finish()
             return
         }
+        // Each Home opens a new desktop in front, so the one left behind goes.
+        shown?.get()?.takeIf { it !== this }?.finishAndRemoveTask()
+        shown = WeakReference(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         setContentView(buildHomeView())
     }
