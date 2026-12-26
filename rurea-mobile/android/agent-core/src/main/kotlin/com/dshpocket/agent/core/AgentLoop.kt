@@ -26,6 +26,7 @@ class AgentLoop(
         messages += AgentMessage.User(spec.goal, spec.goalImages)
         val toolResults = mutableListOf<ToolResult>()
         val consecutiveFailures = mutableMapOf<String, Int>()
+        val closedPackFailures = mutableSetOf<String>()
         val redundantActiveReadCount = mutableMapOf<String, Int>()
         val readLoopKeyByCallId = mutableMapOf<String, String>()
         val readHadImagesByCallId = mutableMapOf<String, Boolean>()
@@ -358,6 +359,8 @@ class AgentLoop(
                             messages += AgentMessage.Tool(call.id, call.name, clip(feedback))
                             continue
                         }
+                        // Calls made before the pack was open never ran, so they do not count once it is.
+                        if (tool != null && closedPackFailures.remove(loopKey)) consecutiveFailures.remove(loopKey)
                         val priorFailures = consecutiveFailures[loopKey] ?: 0
                         if (priorFailures >= 3) {
                             val blocked = ToolResult(
@@ -413,6 +416,7 @@ class AgentLoop(
                         } else {
                             val nextFailures = priorFailures + 1
                             consecutiveFailures[loopKey] = nextFailures
+                            if (result.content.startsWith("PACK_NOT_MOUNTED:")) closedPackFailures += loopKey
                             nextFailures
                         }
                         if (tool != null && tool.risk != ToolRisk.READ) {

@@ -69,6 +69,56 @@ class ToolPacksAndHistoryTest {
         assertEquals("", SystemAssistantMcp.routingPromptBlock(true, true, names))
     }
 
+    private class PackRun(tools: List<AgentTool>, modes: Map<String, String>, vararg replies: ModelReply) {
+        val requests = mutableListOf<ModelRequest>()
+        private val queue = ArrayDeque(replies.toList())
+        private var order = emptyList<String>()
+        private val packs = SessionToolPacks(tools, { PackSelection(modes, order) }, { p, add ->
+            order = if (add) (order + p).distinct() else order - p; PackSelection(modes, order) })
+        val result = AgentLoop(object : ModelClient {
+            override fun complete(request: ModelRequest): ModelReply { requests += request; return queue.removeFirst() }
+        }, ActionExecutor(ToolRegistry(tools + packs.controls(), packs), ApprovalGate { error("unexpected approval") }), MemoryRunStore())
+            .run(RunSpec("packs", "make a sheet", maxSteps = 8))
+        fun feedback(callId: String) = requests.last().messages.filterIsInstance<AgentMessage.Tool>().single { it.callId == callId }.content
+    }
+    private fun calls(id: String, name: String, vararg args: Pair<String, Any?>) = ModelReply.Calls(listOf(ToolCall(id, name, mapOf(*args))))
+
+    @Test fun unopenedPackTellsTheModelToOpenItAndRetryInsteadOfGivingUp() {
+        val run = PackRun(listOf(tool("doc_a")), emptyMap(),
+            calls("early", "doc_a"), calls("open", "use_pack", "pack" to "office"), calls("again", "doc_a"), ModelReply.Text("done"))
+        val early = run.feedback("early")
+        assertTrue(early, early.startsWith("DENIED: PACK_NOT_MOUNTED: use_pack(office)\n"))
+        assertTrue(early, early.contains("Nothing was executed") && early.contains("use_pack with pack=\"office\"") && early.contains("then retry"))
+        assertFalse(early, early.contains("Do not repeat"))
+        assertEquals("executed", run.feedback("again"))
+        assertEquals(RunPhase.COMPLETED, run.result.phase)
+    }
+    @Test fun lockedPackStillTellsTheModelNotToRepeat() {
+        val run = PackRun(listOf(tool("doc_a")), mapOf("office" to "off"), calls("locked", "doc_a"), ModelReply.Text("done"))
+        val locked = run.feedback("locked")
+        assertTrue(locked, locked.startsWith("DENIED: PACK_OFF: office\n") && locked.contains("Do not repeat the denied call"))
+        assertFalse(locked, locked.contains("then retry"))
+    }
+    @Test fun callsMadeBeforeThePackWasOpenDoNotBlockItAfterwards() {
+        val run = PackRun(listOf(tool("doc_a")), emptyMap(),
+            calls("1", "doc_a"), calls("2", "doc_a"), calls("3", "doc_a"),
+            calls("open", "use_pack", "pack" to "office"), calls("again", "doc_a"), ModelReply.Text("done"))
+        assertEquals("executed", run.feedback("again"))
+    }
+    @Test fun openingThePackAgainDoesNotResetRealFailures() {
+        var executed = 0
+        val broken = object : AgentTool {
+            override val spec = ToolSpec("doc_a", "doc_a", emptyMap())
+            override val risk = ToolRisk.READ
+            override fun execute(call: ToolCall): ToolOutput { executed++; return ToolOutput(ToolStatus.ERROR, "broken sheet") }
+        }
+        val run = PackRun(listOf(broken), emptyMap(), calls("early", "doc_a"), calls("open", "use_pack", "pack" to "office"),
+            calls("1", "doc_a"), calls("2", "doc_a"), calls("3", "doc_a"),
+            calls("reopen", "use_pack", "pack" to "office"), calls("4", "doc_a"), ModelReply.Text("stopped"))
+        assertEquals(3, executed)
+        assertTrue(run.feedback("4").contains("LOOP_GUARD"))
+    }
+
     @Test fun originalConstraintSurvivesSeveralCompactions() {
         val quote = "必须保留  两个空格。"
         var summary = ContextCompactor.summarizeConversationTurns(listOf("user" to quote))

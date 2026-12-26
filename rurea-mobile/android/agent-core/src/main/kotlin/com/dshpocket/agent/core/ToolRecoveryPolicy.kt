@@ -5,6 +5,7 @@ enum class ToolErrorCategory {
     INVALID_ARGS,
     NOT_FOUND,
     PERMISSION_DENIED,
+    PACK_NOT_OPEN,
     TRANSIENT,
     STALE_UI,
     LOOP_BLOCKED,
@@ -26,6 +27,8 @@ object ToolRecoveryPolicy {
         val lower = content.lowercase()
         if (lower.contains("unknown tool")) return ToolErrorCategory.UNKNOWN_TOOL
         if (lower.startsWith("loop_guard:") || lower.contains("loop_guard")) return ToolErrorCategory.LOOP_BLOCKED
+        // Checked before DENIED: nobody refused this call, its pack only has to be opened first.
+        if (lower.startsWith("pack_not_mounted:")) return ToolErrorCategory.PACK_NOT_OPEN
         if (status == ToolStatus.DENIED || lower.contains("permission denied") || lower.contains("hard_deny") || lower.contains("rejected")) {
             return ToolErrorCategory.PERMISSION_DENIED
         }
@@ -204,6 +207,9 @@ object ToolRecoveryPolicy {
             }
             ToolErrorCategory.STALE_UI -> "UI state changed or element is stale; call phone_screen first to get a fresh snapshot."
             ToolErrorCategory.PERMISSION_DENIED -> "Do not repeat the denied call; inform the user or pick a safer alternative."
+            ToolErrorCategory.PACK_NOT_OPEN ->
+                "Nothing was executed; the pack of this tool is not open yet. Call use_pack with pack=\"${ToolPacks.owner(call.name)}\", " +
+                    "then retry with a name and parameters from the updated tool list."
             ToolErrorCategory.LOOP_BLOCKED -> "Same call failed repeatedly; switch strategy or summarize the blocker for the user."
             ToolErrorCategory.TRANSIENT -> "Transient failure occurred; retry with different scope or report if it persists."
             ToolErrorCategory.FATAL -> ""
