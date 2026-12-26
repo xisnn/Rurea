@@ -17,8 +17,10 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import kotlin.streams.toList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -814,6 +816,10 @@ class LinuxSandboxExecutor(
         val stderr = BoundedReader(process.errorStream, SandboxPackPolicy.MAX_OUTPUT_BYTES)
         val outThread = Thread { stdout.read() }.apply { isDaemon = true; start() }
         val errThread = Thread { stderr.read() }.apply { isDaemon = true; start() }
+        // Android checks a timed Process.waitFor only every 100 ms, which made each short command that much longer.
+        // The blocking call returns at once, so a thread waits there and the loop below keeps checking pause and timeout.
+        val exited = CountDownLatch(1)
+        Thread { runCatching { process.waitFor() }.onSuccess { exited.countDown() } }.apply { isDaemon = true; start() }
         try {
             val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxTimeout)
             var finished = false
@@ -826,7 +832,7 @@ class LinuxSandboxExecutor(
                 val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
                 if (remainingMs <= 0L) break
                 val slice = minOf(remainingMs, 100L)
-                if (process.waitFor(slice, TimeUnit.MILLISECONDS)) {
+                if (exited.await(slice, TimeUnit.MILLISECONDS)) {
                     finished = true
                     break
                 }
@@ -929,7 +935,7 @@ class LinuxSandboxExecutor(
             }
         }
 
-        fun text() = bytes.toString(Charsets.UTF_8)
+        fun text() = String(bytes.toByteArray(), Charsets.UTF_8)
     }
 }
 

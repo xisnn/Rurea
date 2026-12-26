@@ -48,6 +48,19 @@ test('1. offline WebGL2 asset bundle is complete, ~0.91 MB, and contains zero ex
   }
 });
 
+// Phones whose WebView is no longer updated stay on old versions: a vivo with Android 12 has 91.
+test('1b. both portrait pages avoid methods that WebView 91 lacks', () => {
+  const assets = path.join(mobileRoot, 'android/app/src/main/assets');
+  const scripts = [...walkFiles(path.join(assets, 'rurea-webgl2/assets')), ...walkFiles(path.join(assets, 'rurea-sketch'))]
+    .filter((f) => f.endsWith('.js'));
+  assert.equal(scripts.length, 2);
+  const tooNew = /\.(?:at|findLast|findLastIndex|toSorted|toReversed|toSpliced|with)\(|\bObject\.(?:hasOwn|groupBy)\b|\bPromise\.withResolvers\b|\bArray\.fromAsync\b|\bstructuredClone\(|\bstatic\s*\{/;
+  for (const file of scripts) {
+    const found = fs.readFileSync(file, 'utf8').match(tooNew);
+    assert.equal(found?.[0], undefined, `${path.basename(file)} uses ${found?.[0]}`);
+  }
+});
+
 test('2. Android RureaCallLive2DView uses WebViewAssetLoader, blocks external origins, and handles render crashes', () => {
   const kt = readMobile('android/app/src/main/java/com/dshpocket/agent/RureaCallLive2DView.kt');
   assert.match(kt, /class RureaCallLive2DViewManager\s*:\s*SimpleViewManager<RureaCallLive2DView>/);

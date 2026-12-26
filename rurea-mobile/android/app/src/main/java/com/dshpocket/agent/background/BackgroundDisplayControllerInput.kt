@@ -76,7 +76,11 @@ internal fun BackgroundDisplayController.injectKeyForTool(key: String): String {
     }
     if (remote == null || id <= 0) return "BACKGROUND_DISPLAY_UNAVAILABLE"
     return try {
-        remote.injectKey(id, key)
+        when {
+            BackgroundDisplayHomePolicy.sendsAsKey(key) -> remote.injectKey(id, key)
+            key == "home" -> launchDefaultHome(remote, id)
+            else -> return "BACKGROUND_KEY_UNSUPPORTED"
+        }
         "OK"
     } catch (error: Throwable) {
         "KEY_FAILED: ${error.message ?: error.javaClass.simpleName}"

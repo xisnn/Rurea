@@ -19,6 +19,18 @@ class BackgroundDisplayHomePolicyTest {
     }
 
     @Test
+    fun onlyBackIsSentAsAKeyBecauseHomeAndRecentsReachTheMainScreen() {
+        assertTrue(BackgroundDisplayHomePolicy.sendsAsKey("back"))
+        assertFalse(BackgroundDisplayHomePolicy.sendsAsKey("home"))
+        assertFalse(BackgroundDisplayHomePolicy.sendsAsKey("recents"))
+
+        assertTrue(BackgroundDisplayHomePolicy.supportsKey("back"))
+        assertTrue(BackgroundDisplayHomePolicy.supportsKey("home"))
+        assertFalse(BackgroundDisplayHomePolicy.supportsKey("recents"))
+        assertFalse(BackgroundDisplayHomePolicy.supportsKey("power"))
+    }
+
+    @Test
     fun onlyRureaItselfCountsAsTheHomeOfTheBackgroundDisplay() {
         assertTrue(BackgroundDisplayHomePolicy.isHomeForegroundPackage(selfPkg, selfPkg))
         assertFalse(BackgroundDisplayHomePolicy.isHomeForegroundPackage("com.miui.home", selfPkg))

@@ -208,6 +208,9 @@ object ActionSafetyPolicy {
             PAYMENT_EXACT_LATIN_KEYWORDS.any { SensitiveWordMatch.matchesExactWord(value, it) }
     }
 
+    /** For labels on screen: a product card that says "4000+人付款" is not a payment button. */
+    fun isPaymentLabel(value: String?): Boolean = value != null && isPaymentText(SalesCountText.strip(value))
+
     fun isOutwardText(value: String?): Boolean {
         if (value.isNullOrBlank()) return false
         return SensitiveWordMatch.anySensitive(value, OUTWARD_KEYWORDS)
@@ -393,15 +396,24 @@ object ActionSafetyPolicy {
         }
         // Tier 1: payment hard-deny takes priority over every tool except user handoff.
         if (ctx.toolName != "phone_handoff") {
-            if (isPaymentPackage(ctx.targetPackage) || isPaymentPackage(ctx.screenPackage) ||
-                ctx.toolName == "phone_gesture" && ctx.screenPackage?.let(AppCatalog::isPaymentRestricted) == true
-            ) {
+            if (isPaymentPackage(ctx.targetPackage)) {
                 return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED", "payment or banking app is hard-denied")
             }
+            // Leaving a payment app is always possible, otherwise the background display stays stuck on it.
+            val leaving = ctx.toolName in setOf("phone_key", "phone_open") && SensitiveEscapePolicy.allowsEscape(
+                ctx.toolName, ctx.arguments, ctx.sensitivePackage,
+                (ctx.arguments["package"] as? String)?.let { AppCatalog.isPaymentRestricted(it.trim()) } == true,
+            )
+            if (!leaving && (isPaymentPackage(ctx.screenPackage) ||
+                    ctx.toolName == "phone_gesture" && ctx.screenPackage?.let(AppCatalog::isPaymentRestricted) == true)
+            ) {
+                return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED",
+                    "payment or banking app is hard-denied. ${SensitiveEscapePolicy.RECOVERY_HINT}")
+            }
             if (ctx.toolName in setOf("phone_tap", "phone_tap_xy", "phone_type", "phone_gesture")) {
-                val combined = listOfNotNull(ctx.targetText, ctx.targetDescription).joinToString(" ")
+                val combined = listOfNotNull(ctx.targetText, ctx.targetDescription).joinToString(" ") { SalesCountText.strip(it) }
                 if (isPaymentText(combined) || isPaymentText(ctx.screenSensitiveReason) ||
-                    ctx.semanticLabels().any { isPaymentText(normalizeTarget(it)) } ||
+                    ctx.semanticLabels().any { isPaymentText(normalizeTarget(SalesCountText.strip(it))) } ||
                     (ctx.toolName == "phone_type" && isPaymentText(ctx.arguments["text"] as? String))
                 ) {
                     return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED", "payment action is hard-denied")

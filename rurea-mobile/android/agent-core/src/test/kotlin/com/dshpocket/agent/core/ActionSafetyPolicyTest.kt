@@ -115,6 +115,20 @@ class ActionSafetyPolicyTest {
     }
 
     @Test
+    fun `a product card with a sales count can be tapped but payment buttons cannot`() {
+        fun tap(label: String, mode: ActionSafetyPolicy.ApprovalMode) = ActionSafetyPolicy.evaluate(
+            ActionSafetyPolicy.ActionContext(toolName = "phone_tap", risk = ToolRisk.PHONE, arguments = mapOf("element" to "n1"),
+                screenPackage = "com.taobao.taobao", targetText = label, approvalMode = mode, targetResolved = true,
+                targetClickable = true, screenVerified = true))
+        for (mode in ActionSafetyPolicy.ApprovalMode.entries) {
+            assertTrue(tap("加厚男士手套 ¥15.9 4000+人付款", mode).tier != ActionSafetyPolicy.Tier.HARD_DENY)
+            for (label in listOf("付款", "4000+人付款 去付款", "4000+人付款 立即购买", "¥30人付款", "2人付款码")) {
+                assertEquals(label, "PAYMENT_HARD_DENIED", tap(label, mode).code)
+            }
+        }
+    }
+
+    @Test
     fun `chinese payment buttons are hard denied on phone tap and type`() {
         for (label in listOf("立即支付", "确认付款 ¥99", "转账给好友", "发红包", "去结算")) {
             val tapVerdict = ActionSafetyPolicy.evaluate(

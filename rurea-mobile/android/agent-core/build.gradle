@@ -12,6 +12,16 @@ kotlin {
     jvmToolchain(17)
 }
 
+// A call that older Android lacks builds fine against Java 17 and then fails on the phone.
+// The app code is compiled against the Java 8 API, so that such a call does not build.
+tasks.named('compileJava') { options.release = 8 }
+tasks.named('compileKotlin') {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+        freeCompilerArgs.add('-Xjdk-release=8')
+    }
+}
+
 dependencies {
     implementation 'org.snakeyaml:snakeyaml-engine:2.10'
     implementation 'com.squareup.okhttp3:okhttp:4.9.2'

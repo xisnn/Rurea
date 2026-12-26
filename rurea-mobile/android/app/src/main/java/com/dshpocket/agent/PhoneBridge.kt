@@ -16,6 +16,7 @@ import android.view.Display
 import com.dshpocket.agent.background.BackgroundDisplayController
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AppCatalog
+import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
 import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.MainScreenSpillPolicy
@@ -199,16 +200,12 @@ object PhoneBridge {
     private fun backgroundTarget(id: Int) = if (id > Display.DEFAULT_DISPLAY) id else -1
 
     /**
-     * Virtual display key injection supports back/home/recents via Shizuku
-     * `input -d <displayId> keyevent`, keeping actions scoped to the target
-     * display. Any key outside the supported set is refused before approval.
+     * The virtual display knows Back and Home. Recents would open on the user's
+     * main screen, so it is refused before approval like any unknown key.
      */
     fun isUnsupportedBackgroundKey(key: String?, displayId: Int): Boolean {
         val normalized = key?.lowercase() ?: return false
-        // P6-next candidate 2: back/home/recents are all display-targeted now;
-        // only keys outside the supported set remain unsupported on secondary.
-        return displayId > 0 && displayId != Display.DEFAULT_DISPLAY &&
-            normalized !in setOf("back", "home", "recents")
+        return displayId > Display.DEFAULT_DISPLAY && !BackgroundDisplayHomePolicy.supportsKey(normalized)
     }
 
     fun isCancelled(): Boolean =

@@ -77,6 +77,35 @@ class FullAccessModeTest {
     }
 
     @Test
+    fun aPaymentAppCanBeLeftButNotUsedInAnyMode() {
+        for (mode in ApprovalMode.entries) for (unattended in listOf(false, true)) {
+            val pay = base.copy(screenPackage = "com.eg.android.AlipayGphone", approvalMode = mode, unattended = unattended,
+                targetText = null, targetResolved = false, targetClickable = false)
+            val leave = listOf(
+                pay.copy(toolName = "phone_key", arguments = mapOf("key" to "back")),
+                pay.copy(toolName = "phone_key", arguments = mapOf("key" to "home")),
+                pay.copy(toolName = "phone_open", arguments = mapOf("package" to "com.taobao.taobao"),
+                    targetPackage = "com.taobao.taobao"),
+            )
+            for (ctx in leave) assertEquals(ctx.toString(), Tier.AUTONOMOUS, evaluate(ctx).tier)
+            val use = listOf(
+                pay.copy(toolName = "phone_key", arguments = mapOf("key" to "recents")),
+                pay.copy(toolName = "phone_open", arguments = mapOf("package" to "cmb.pb"), targetPackage = "cmb.pb"),
+                pay.copy(toolName = "phone_screen", risk = ToolRisk.READ, arguments = emptyMap()),
+                pay.copy(toolName = "phone_tap", arguments = mapOf("element" to "n1")),
+                pay.copy(toolName = "phone_tap_xy", arguments = mapOf("x" to 1, "y" to 2)),
+                pay.copy(toolName = "phone_type", arguments = mapOf("element" to "n1", "text" to "你好")),
+                pay.copy(toolName = "phone_scroll", arguments = mapOf("direction" to "down")),
+                pay.copy(toolName = "phone_gesture", arguments = mapOf("action" to "drag")),
+            )
+            for (ctx in use) {
+                assertEquals(ctx.toString(), Tier.HARD_DENY, evaluate(ctx).tier)
+                assertEquals("PAYMENT_HARD_DENIED", evaluate(ctx).code)
+            }
+        }
+    }
+
+    @Test
     fun passwordFieldsAreHardDeniedInEveryModeWithNoApprovalChannel() {
         for (mode in ApprovalMode.entries) {
             for (tool in listOf("phone_tap", "phone_tap_xy", "phone_type", "phone_gesture")) {

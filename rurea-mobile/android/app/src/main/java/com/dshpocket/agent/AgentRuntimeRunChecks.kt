@@ -121,7 +121,7 @@ internal fun AgentRuntime.refusalBeforeApproval(
             PhoneBridge.currentDisplayId(),
         )
     ) {
-        ToolOutput(ToolStatus.ERROR, "BACKGROUND_KEY_UNSUPPORTED")
+        ToolOutput(ToolStatus.ERROR, "BACKGROUND_KEY_UNSUPPORTED: use home, or phone_open for another app")
     } else {
         null
     }
