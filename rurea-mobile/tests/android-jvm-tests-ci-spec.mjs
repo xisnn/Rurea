@@ -160,6 +160,8 @@ const EXPECTED = {
   'PhoneDataPolicyTest.kt': 9,
   'StopSummaryBuilderTest.kt': 2,
   'ScreenOcrFallbackPolicyTest.kt': 3,
+  'PointTapReviewTest.kt': 6,
+  'ButtonInkTest.kt': 3,
   'FloatingCapsulePolicyTest.kt': 5,
   'FloatingCapsuleAppearanceTest.kt': 11,
   'DemonstrationRecorderTest.kt': 4,

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Point tap page">
+        <activity android:name="com.dshpocket.agent.PointTapPage" android:exported="true"
+            android:process=":page" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>

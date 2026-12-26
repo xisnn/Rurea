@@ -44,11 +44,11 @@ internal fun OutpostAccessibilityService.captureFullScreenApp(displayId: Int, wi
     return captureDisplayJpegApi30(displayId, 1280, 3_500L, windowId).getOrNull()
 }
 
-internal fun OutpostAccessibilityService.captureOcrWindow(displayId: Int, windowId: Int): Pair<ByteArray, Rect>? {
+internal fun OutpostAccessibilityService.captureOcrWindow(displayId: Int, windowId: Int, maxSidePx: Int = 1600): Pair<ByteArray, Rect>? {
     if (Build.VERSION.SDK_INT < 34) return null
     val root = rootFor(displayId)?.takeIf { it.windowId == windowId } ?: return null
     val bounds = Rect().also(root::getBoundsInScreen)
-    val shot = captureDisplayJpegApi30(displayId, 1600, 2500, windowId).getOrElse {
+    val shot = captureDisplayJpegApi30(displayId, maxSidePx, 2500, windowId).getOrElse {
         Log.d("RureaOcr", "Window capture unavailable: " + it.message?.substringBefore(':'))
         return null
     }

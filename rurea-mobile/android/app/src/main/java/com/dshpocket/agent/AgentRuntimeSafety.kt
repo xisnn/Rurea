@@ -3,6 +3,7 @@ package com.dshpocket.agent
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
+import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.ScreenGuard
 import com.dshpocket.agent.core.SystemAssistantGuard
 import com.dshpocket.agent.core.SystemAssistantMcp
@@ -106,6 +107,8 @@ internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall):
     if (call.name in setOf("directory_list", "directory_read", "directory_write")) return if (activeUnattended) ActionSafetyPolicy.unattendedDenied()
         else ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "DIRECTORY_APPROVAL", "访问此伙伴已授权的手机目录")
     if (tool is PhoneGestureTool) tool.verdict(call)?.let { return it }
+    if (tool is PhoneTapXyTool) return tool.verdict(call, verdict)
+    if (tool is PhoneTapTool && tool.paysByPicture(call)) return PointTapReview.payment()
     if (ctx.toolName == "phone_tap" &&
         ctx.targetResolved && verdict.tier != ActionSafetyPolicy.Tier.HARD_DENY &&
         verdict.code != ActionSafetyPolicy.WECHAT_FILE_TRANSFER_AUTONOMOUS
