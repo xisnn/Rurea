@@ -378,6 +378,86 @@ class LinuxSandboxTest {
     }
 
     @Test
+    fun seesTheExitWithoutTheTimedWaitThatAndroidPolls() {
+        val base = Files.createTempDirectory("rurea-sandbox-wait-")
+        val manager = LinuxSandboxPackManager(base.resolve("packs"), "x86_64")
+        val zipBytes = validPackZip()
+        manager.importSaf(ByteArrayInputStream(zipBytes), manifestFor(zipBytes))
+
+        val timedWaits = AtomicBoolean(false)
+        val fakeProcess = object : Process() {
+            override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
+            override fun getInputStream(): InputStream = ByteArrayInputStream("done".toByteArray())
+            override fun getErrorStream(): InputStream = ByteArrayInputStream(ByteArray(0))
+            override fun waitFor(): Int = 0
+            override fun waitFor(timeout: Long, unit: TimeUnit): Boolean {
+                timedWaits.set(true)
+                return true
+            }
+            override fun exitValue(): Int = 0
+            override fun destroy() {}
+        }
+        val executor = LinuxSandboxExecutor(manager, base.resolve("workspace"), processFactory = { _, _, _ -> fakeProcess })
+        val result = executor.execute(SandboxExecRequest("true"))
+        assertEquals(ToolStatus.OK, result.status)
+        assertEquals("done", result.stdout)
+        assertFalse(timedWaits.get())
+    }
+
+    @Test
+    fun keepsChineseOutputWholeAcrossReads() {
+        val base = Files.createTempDirectory("rurea-sandbox-chinese-")
+        val manager = LinuxSandboxPackManager(base.resolve("packs"), "x86_64")
+        val zipBytes = validPackZip()
+        manager.importSaf(ByteArrayInputStream(zipBytes), manifestFor(zipBytes))
+
+        // Three bytes a character, so the 8 KiB reads cut characters in half.
+        val said = "报表已生成".repeat(1_000)
+        val fakeProcess = object : Process() {
+            override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
+            override fun getInputStream(): InputStream = ByteArrayInputStream(said.toByteArray())
+            override fun getErrorStream(): InputStream = ByteArrayInputStream("警告".toByteArray())
+            override fun waitFor(): Int = 0
+            override fun exitValue(): Int = 0
+            override fun destroy() {}
+        }
+        val executor = LinuxSandboxExecutor(manager, base.resolve("workspace"), processFactory = { _, _, _ -> fakeProcess })
+        val result = executor.execute(SandboxExecRequest("true"))
+        assertEquals(said, result.stdout)
+        assertEquals("警告", result.stderr)
+    }
+
+    @Test
+    fun pausingStopsACommandThatIsAlreadyRunning() {
+        val base = Files.createTempDirectory("rurea-sandbox-pause-running-")
+        val manager = LinuxSandboxPackManager(base.resolve("packs"), "x86_64")
+        val zipBytes = validPackZip()
+        manager.importSaf(ByteArrayInputStream(zipBytes), manifestFor(zipBytes))
+
+        val paused = AtomicBoolean(false)
+        val ended = CountDownLatch(1)
+        val fakeProcess = object : Process() {
+            override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
+            override fun getInputStream(): InputStream = ByteArrayInputStream("partial".toByteArray())
+            override fun getErrorStream(): InputStream = ByteArrayInputStream(ByteArray(0))
+            override fun waitFor(): Int {
+                paused.set(true)
+                ended.await()
+                return 137
+            }
+            override fun exitValue(): Int = if (ended.count == 0L) 137 else throw IllegalThreadStateException()
+            override fun destroy() = ended.countDown()
+        }
+        val executor = LinuxSandboxExecutor(manager, base.resolve("workspace"), paused = { paused.get() },
+            processFactory = { _, _, _ -> fakeProcess })
+        val result = executor.execute(SandboxExecRequest("sleep 60", timeoutMs = 30_000L))
+        assertEquals(ToolStatus.DENIED, result.status)
+        assertEquals(SandboxPackPolicy.RUREA_PAUSED, result.code)
+        assertEquals("partial", result.stdout)
+        assertEquals(0L, ended.count)
+    }
+
+    @Test
     fun truncatesOversizedStdoutToProtectMemory() {
         val base = Files.createTempDirectory("rurea-sandbox-trunc-")
         val manager = LinuxSandboxPackManager(base.resolve("packs"), "x86_64")
