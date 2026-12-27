@@ -256,6 +256,20 @@ class AgentThreadStoreTest {
         assertTrue(store.priorMessagesIn("default", null).none { "白鹭" in it.toString() || "附件" in it.toString() })
     }
 
+    @Test fun `an answer in bold type comes back in the next turn`() {
+        val store = open(directory())
+        val answer = "1. **搜索框**：已输入。\n2. **Phone 框**：没有写入。"
+        store.appendToSession("default", "user", "打开网页", runId = "r", modelContext = "打开网页\n[App record: browser_open OK]")
+        store.appendToSession("default", "assistant", answer, runId = "r")
+        val replayed = store.priorMessagesIn("default", null)
+        assertEquals(answer, (replayed.last() as AgentMessage.Assistant).text)
+        assertTrue("[App record: browser_open OK]" in (replayed.first() as AgentMessage.User).text)
+        assertEquals("r", store.lastRunIn("default"))
+        assertNull(store.lastRunIn("missing"))
+        store.appendToSession("default", "user", "谢谢")
+        assertNull("a row without a task says nothing about tools", store.lastRunIn("default"))
+    }
+
     @Test fun `reply to an archived private prompt stays private`() {
         val dir = directory()
         val index = MemoryIndex()

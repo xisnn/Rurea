@@ -111,7 +111,8 @@ data class CompactionReport(
  * 0. Age tool outputs beyond [ContextBudget.keepRecentToolResults] while preserving callId/name pairing.
  * 1. Proactively prune oversized recent tool outputs (head+tail slice) above soft threshold.
  * 2. Summarize older middle conversation turns while strictly guarding Assistant(calls)+Tool groups
- *    and verifying net token reduction before applying.
+ *    and verifying net token reduction before applying. The running task's own user messages
+ *    ([AgentMessage.User.task]) are never summarized: they are put back whole after the summary.
  */
 object ContextCompactor {
     private const val PRUNE_SINGLE_TOOL_THRESHOLD = 2_000
@@ -133,13 +134,23 @@ object ContextCompactor {
     const val IMAGE_PRUNE_BATCH_TRIGGER = 8
     private const val SCREENSHOT_BASE64_BUDGET = 512L * 1024
 
+    /** The pinned task may take a quarter of the usable window; a longer one keeps its start and end. */
+    private const val TASK_SHARE = 4
+    private const val TASK_ROLE = "task"
+
+    private const val SUMMARY_LINE_CHARS = 180
+    private const val BRIEF_LINE_CHARS = 60
+    private const val RECENT_SUMMARY_LINES = 8
+    private const val ROLLED = "[早先记录已滚动压缩]"
+    private val summaryHeads = listOf("[Compacted Context Summary", "[历史对话压缩摘要", ROLLED)
+
     /** Marker appended when a tool result's images are dropped in a batch cleanup. */
     const val IMAGE_AGE_MARK = "omitted after inspection"
 
     fun compactForRequest(
         messages: List<AgentMessage>,
         budget: ContextBudget = ContextBudget(),
-        summaryEligible: (String) -> Boolean = ChatSearchText::safeQuote,
+        summaryEligible: (String) -> Boolean = ChatSearchText::safeInRun,
     ): Pair<List<AgentMessage>, CompactionReport> {
         val tokensBefore = TokenEstimator.estimateMessagesTokens(messages)
         if (messages.isEmpty()) {
@@ -159,10 +170,9 @@ object ContextCompactor {
         val protectedToolIndices = (
             toolIndices.takeLast(budget.keepRecentToolResults.coerceAtLeast(0)) + unseenToolIndices
         ).toSet()
-        fun omitted(name: String) = "[earlier $name result omitted to fit the context window]"
         val candidates = toolIndices.filter { idx ->
             val tool = messages[idx] as AgentMessage.Tool
-            idx !in protectedToolIndices && tool.content != omitted(tool.name)
+            idx !in protectedToolIndices && tool.content != omitted(tool)
         }
         // R27.12：batch 固定为批上限，不再因「已有锚点」退回 2。
         // 旧实现在第 14 步左右就会提前回改整段工具历史，把长会话的前缀缓存一次性打穿；
@@ -177,11 +187,7 @@ object ContextCompactor {
         } else {
             messages.mapIndexed { idx, msg ->
                 if (idx in staleToolIndices && msg is AgentMessage.Tool) {
-                    AgentMessage.Tool(
-                        msg.callId,
-                        msg.name,
-                        omitted(msg.name),
-                    )
+                    msg.copy(content = omitted(msg), images = emptyList())
                 } else {
                     msg
                 }
@@ -223,7 +229,7 @@ object ContextCompactor {
         if (expiredImages.isNotEmpty()) {
             for (idx in expiredImages) {
                 val msg = current[idx] as AgentMessage.Tool
-                val summary = (msg.content + "\n[earlier tool image $IMAGE_AGE_MARK; call ${msg.name} again if needed]").trim()
+                val summary = (msg.content + "\n[earlier tool image $IMAGE_AGE_MARK; ${imageAgain(msg)}]").trim()
                 current[idx] = msg.copy(content = summary, images = emptyList())
             }
             applied = true
@@ -239,8 +245,7 @@ object ContextCompactor {
                 if (i >= lastUserIdx) break
                 val msg = current[i]
                 if (msg is AgentMessage.User && msg.images.isNotEmpty()) {
-                    val summary = (msg.text + "\n[earlier image attachment omitted to fit context window]").trim()
-                    current[i] = AgentMessage.User(text = summary, images = emptyList())
+                    current[i] = msg.withoutImages()
                     prunedImages = true
                 }
             }
@@ -256,7 +261,7 @@ object ContextCompactor {
                     if (i >= latestToolImgIdx) break
                     val msg = current[i]
                     if (msg is AgentMessage.Tool && msg.images.isNotEmpty()) {
-                        val summary = (msg.content + "\n[earlier tool image omitted to fit context window; call ${msg.name} again if needed]").trim()
+                        val summary = (msg.content + "\n[earlier tool image omitted to fit context window; ${imageAgain(msg)}]").trim()
                         current[i] = msg.copy(content = summary, images = emptyList())
                         prunedImages = true
                     }
@@ -284,7 +289,7 @@ object ContextCompactor {
                     val dropped = message.content.length - PRUNE_HEAD_CHARS - PRUNE_TAIL_CHARS
                     val text = ScreenModelReceipt.project(message.name, message.content, PRUNE_HEAD_CHARS + PRUNE_TAIL_CHARS)
                         ?: (message.content.take(PRUNE_HEAD_CHARS) +
-                            "\n…[pruned $dropped chars to fit context window]…\n" + message.content.takeLast(PRUNE_TAIL_CHARS))
+                            "\n…[pruned $dropped chars to fit context window${if (message.number > 0) "; recall_result(number=${message.number}) with an offset shows them" else ""}]…\n" + message.content.takeLast(PRUNE_TAIL_CHARS))
                     current[idx] = message.copy(content = text)
                 }
                 prunedTools += oversized.size
@@ -307,17 +312,32 @@ object ContextCompactor {
                 if (suffixStart > minIdx) {
                     val middle = current.subList(minIdx, suffixStart)
                     val suffix = current.subList(suffixStart, current.size)
-                    val turns = safeSummaryTurns(extractSummaryPairs(middle), summaryEligible)
-                    if (turns.isNotEmpty() || middle.size >= 2) {
+                    val asked = middle.filterIsInstance<AgentMessage.User>().filter { it.task }
+                    val task = fitTask(asked, budget.usableTokens / TASK_SHARE)
+                    // The task stays in the list while privacy is decided, so replies to a private request stay hidden.
+                    // An earlier summary is continued line by line; as one more user turn it would shrink to a single line.
+                    val summaries = middle.indices.filter { index ->
+                        val answer = current.getOrNull(minIdx + index + 1)
+                        middle[index] is AgentMessage.User && answer is AgentMessage.Assistant && answer.closesCompactedHistory
+                    }
+                    val fresh = middle.filterIndexed { index, _ -> index !in summaries && index - 1 !in summaries }
+                    val earlier = summaries.flatMap { (middle[it] as AgentMessage.User).text.lines() }
+                        .filter(summaryEligible).joinToString("\n")
+                    val turns = safeSummaryTurns(extractSummaryPairs(fresh), summaryEligible).filterNot { it.first == TASK_ROLE }
+                    val archived = fresh.size - asked.size
+                    if (archived > 0 || task != asked) {
                         val summary = summarizeConversationTurns(
                             turns = turns,
-                            existingSummary = null,
+                            existingSummary = earlier,
                             maxSummaryChars = 2_800,
-                        ).ifBlank { "Archived ${middle.size} earlier context entries to fit window." }
+                            eligible = summaryEligible,
+                        ).ifBlank { "Archived $archived earlier context entries to fit window." }
                         val folded = buildList {
                             addAll(leadingSystems)
-                            add(AgentMessage.User("[Compacted Context Summary — ${middle.size} earlier messages]\n$summary"))
+                            val howToRecall = if (numberedLine.containsMatchIn(summary)) "; recall_result(number) shows the result marked #number whole" else ""
+                            add(AgentMessage.User("[Compacted Context Summary — earlier messages, oldest first$howToRecall]\n$summary"))
                             add(AgentMessage.Assistant("Understood; continuing with the compacted context.", closesCompactedHistory = true))
+                            addAll(task)
                             addAll(suffix)
                         }
                         val tokensAfterFold = TokenEstimator.estimateMessagesTokens(folded)
@@ -328,7 +348,7 @@ object ContextCompactor {
                                 stage = "turn_summary",
                                 tokensBefore = tokensBefore,
                                 tokensAfter = tokensAfterFold,
-                                droppedTurns = middle.size,
+                                droppedTurns = archived,
                                 prunedToolResults = prunedTools,
                                 summaryText = summary,
                             )
@@ -348,11 +368,50 @@ object ContextCompactor {
         )
     }
 
+    private val numberedLine = Regex("(?m)^- \\[tool\\(#\\d")
+
+    private fun omitted(tool: AgentMessage.Tool) = "[earlier ${tool.name} result omitted to fit the context window" +
+        (if (tool.number > 0) "; recall_result(number=${tool.number}) shows it again]" else "]")
+
+    private fun imageAgain(tool: AgentMessage.Tool) =
+        if (tool.number > 0) "recall_result(number=${tool.number}) shows the same image again" else "call ${tool.name} again if needed"
+
+    private fun AgentMessage.User.withoutImages() =
+        copy(text = (text + "\n[earlier image attachment omitted to fit context window]").trim(), images = emptyList())
+
+    /** Whole while it fits. Short messages are served first, so one long paste cannot cost the others a word. */
+    private fun fitTask(task: List<AgentMessage.User>, maxTokens: Int): List<AgentMessage.User> {
+        val fitted = task.toMutableList()
+        var left = maxTokens
+        task.indices.sortedBy { TokenEstimator.estimateMessageTokens(task[it]) }.forEachIndexed { served, index ->
+            fitted[index] = shorten(task[index], left / (task.size - served))
+            left -= TokenEstimator.estimateMessageTokens(fitted[index])
+        }
+        return fitted
+    }
+
+    private fun shorten(message: AgentMessage.User, maxTokens: Int): AgentMessage.User {
+        if (TokenEstimator.estimateMessageTokens(message) <= maxTokens) return message
+        val plain = if (message.images.isEmpty()) message else message.withoutImages()
+        val tokens = TokenEstimator.estimateMessageTokens(plain)
+        if (tokens <= maxTokens || plain.text.length <= PRUNE_TAIL_CHARS) return plain
+        var keep = (plain.text.length.toLong() * maxTokens / tokens).toInt().coerceAtLeast(PRUNE_TAIL_CHARS)
+        while (true) {
+            val head = keep * 3 / 4
+            val cut = plain.copy(text = plain.text.take(head) +
+                "\n…[${plain.text.length - keep} chars in the middle of this message left out to fit context window]…\n" +
+                plain.text.takeLast(keep - head))
+            // Must really fit, or every later fold would trim the same message again.
+            if (keep == PRUNE_TAIL_CHARS || TokenEstimator.estimateMessageTokens(cut) <= maxTokens) return cut
+            keep = (keep * 9 / 10).coerceAtLeast(PRUNE_TAIL_CHARS)
+        }
+    }
+
     private fun extractSummaryPairs(messages: List<AgentMessage>): List<Pair<String, String>> {
         val pairs = mutableListOf<Pair<String, String>>()
         for (msg in messages) {
             when (msg) {
-                is AgentMessage.User -> if (!msg.reminder) pairs += "user" to msg.text
+                is AgentMessage.User -> if (!msg.reminder) pairs += (if (msg.task) TASK_ROLE else "user") to msg.text
                 is AgentMessage.Assistant -> {
                     val callNames = msg.calls.joinToString(",") { it.name }
                     val content = listOfNotNull(
@@ -362,7 +421,9 @@ object ContextCompactor {
                     if (content.isNotBlank()) pairs += "assistant" to content
                 }
                 is AgentMessage.Tool -> {
-                    pairs += "tool(${msg.name})" to msg.content
+                    // The number stands first, so a line cut short still says how to get the whole result back.
+                    if (msg.number > 0) pairs += "tool(#${msg.number} ${msg.name})" to (if (msg.content == omitted(msg)) "omitted" else msg.content)
+                    else pairs += "tool(${msg.name})" to msg.content
                 }
                 is AgentMessage.System -> Unit
             }
@@ -374,7 +435,7 @@ object ContextCompactor {
         var privatePrompt = false
         return turns.map { (role, text) ->
             val safe = eligible(text)
-            if (role == "user") privatePrompt = !safe
+            if (role == "user" || role == TASK_ROLE) privatePrompt = !safe
             role to if (safe && !privatePrompt) text else "[REDACTED]"
         }
     }
@@ -382,19 +443,24 @@ object ContextCompactor {
     private const val QUOTES = "\n【用户原话】\n"
     private val instruction = Regex("""(?i)请|必须|务必|禁止|不[要许得能]|只[能许用保]|保留|记住|改[成为]|纠正|更正|别|限制|至少|至多|恰好|不得|严格|\b(must|never|only|please|always|instead|keep|do not|don.t|exactly|correction|require)\b""")
 
-    fun withUserQuotes(summary: String, previous: String?, turns: List<Pair<String, String>>, maxChars: Int): String {
+    fun withUserQuotes(
+        summary: String,
+        previous: String?,
+        turns: List<Pair<String, String>>,
+        maxChars: Int,
+        eligible: (String) -> Boolean = ChatSearchText::safeQuote,
+    ): String {
         val candidates = linkedSetOf<String>()
         fun inherit(source: String?) {
             source?.substringAfter(QUOTES, "")?.lineSequence()?.filter { it.startsWith("› ") }
-                ?.map { it.removePrefix("› ") }?.filter(ChatSearchText::safeQuote)?.forEach(candidates::add)
+                ?.map { it.removePrefix("› ") }?.filter(eligible)?.forEach(candidates::add)
         }
         inherit(previous)
         for ((role, text) in turns) {
             if (role != "user") continue
-            if (text.startsWith("[Compacted Context Summary") || text.startsWith("[历史对话压缩摘要")) { inherit(text); continue }
-            if (!ChatSearchText.safeQuote(text)) continue
+            if (!eligible(text)) continue
             text.lineSequence().flatMap { it.split(Regex("(?<=[。！？])")).asSequence() }
-                .filter { instruction.containsMatchIn(it) && ChatSearchText.safeQuote(it) }.forEach(candidates::add)
+                .filter { instruction.containsMatchIn(it) && eligible(it) }.forEach(candidates::add)
         }
         val body = summary.substringBefore(QUOTES).trimEnd()
         if (candidates.isEmpty()) return body.take(maxChars)
@@ -411,20 +477,22 @@ object ContextCompactor {
         return body.take((maxChars - block.length).coerceAtLeast(0)) + block
     }
 
+    /** [eligible] is strict by default because the summary of a chat is stored; the running task passes its own. */
     fun summarizeConversationTurns(
         turns: List<Pair<String, String>>,
         existingSummary: String? = null,
         maxSummaryChars: Int = 3_200,
+        eligible: (String) -> Boolean = ChatSearchText::safeQuote,
     ): String {
-        val lines = mutableListOf<String>()
-        existingSummary?.substringBefore(QUOTES)?.trim()?.takeIf { it.isNotEmpty() }?.let { prev ->
-            lines += prev.lines().take(12).joinToString("\n")
+        val lines = existingSummary?.lines().orEmpty().filterTo(mutableListOf()) { line ->
+            line.isNotBlank() && !line.startsWith("› ") && line != QUOTES.trim() &&
+                !line.endsWith("] [REDACTED]") && summaryHeads.none(line::startsWith)
         }
-        val safeTurns = safeSummaryTurns(turns, ChatSearchText::safeQuote)
+        val safeTurns = safeSummaryTurns(turns, eligible)
         for ((role, rawText) in safeTurns) {
             val singleLine = sanitizeRunEventDetail(
                 rawText.replace(Regex("\\s+"), " ").trim(),
-                maxLen = 180,
+                maxLen = SUMMARY_LINE_CHARS,
             )
             if (singleLine.isEmpty()) continue
             val tag = when {
@@ -434,20 +502,34 @@ object ContextCompactor {
             }
             lines += "- [$tag] $singleLine"
         }
-        if (lines.isEmpty()) return ""
-        val joined = lines.joinToString("\n")
-        if (joined.length <= maxSummaryChars) return withUserQuotes(joined, existingSummary, safeTurns, maxSummaryChars)
-        // Keep oldest baseline heading + newest trajectory items inside character cap.
-        val kept = mutableListOf<String>()
-        var len = 0
-        for (line in lines.asReversed()) {
-            val nextLen = len + line.length + 1
-            if (nextLen > maxSummaryChars - 40) break
-            kept += line
-            len = nextLen
+        // Quotes take their room first; cutting the finished text would lose the newest lines.
+        val quotes = withUserQuotes("", existingSummary, safeTurns, maxSummaryChars, eligible)
+        return fitLines(lines, maxSummaryChars - quotes.length).joinToString("\n") + quotes
+    }
+
+    /**
+     * Sheds what can be fetched again first: old tool results, then old steps, then notes. Each kind is made
+     * brief before anything is dropped, oldest first, and the newest lines are touched only when nothing else is left.
+     */
+    private fun fitLines(lines: List<String>, maxChars: Int): List<String> {
+        var length = lines.sumOf { it.length + 1 } - 1
+        if (length <= maxChars) return lines
+        length += ROLLED.length + 1
+        val kept = lines.toMutableList<String?>()
+        val kinds = lines.map { if (it.startsWith("- [tool(")) 0 else if (it.startsWith("- [")) 1 else 2 }
+        val recent = (lines.size - RECENT_SUMMARY_LINES).coerceAtLeast(0)
+        for (range in listOf(0 until recent, recent until lines.size)) {
+            for ((kind, drop) in listOf(0 to false, 1 to false, 0 to true, 1 to true, 2 to false, 2 to true)) {
+                for (index in range) {
+                    if (length <= maxChars) return listOf(ROLLED) + kept.filterNotNull()
+                    val line = kept[index]?.takeIf { kinds[index] == kind } ?: continue
+                    val brief = if (line.length <= BRIEF_LINE_CHARS) line else line.take(BRIEF_LINE_CHARS - 1) + "…"
+                    kept[index] = if (drop) null else brief
+                    length -= if (drop) line.length + 1 else line.length - brief.length
+                }
+            }
         }
-        kept.reverse()
-        return withUserQuotes("[早先记录已滚动压缩]\n" + kept.joinToString("\n"), existingSummary, safeTurns, maxSummaryChars)
+        return emptyList()
     }
 
     fun buildManualCompactionRequest(

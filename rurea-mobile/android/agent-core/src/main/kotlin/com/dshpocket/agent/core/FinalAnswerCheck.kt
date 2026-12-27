@@ -1,0 +1,127 @@
+package com.dshpocket.agent.core
+
+/**
+ * "It is done" is only the model's word. Actions of the running task that never came back with a success receipt are
+ * kept here: the last answer is sent back once with the list, and if it still does not mention them the app adds a
+ * line of its own. It looks at actions only; whether a price or a name in the answer is right is not checked.
+ */
+class FinalAnswerCheck(
+    private val sends: UncertainSends? = null,
+    /** False where an answer is spoken while it arrives: asking again would say it twice. */
+    private val askAgain: Boolean = true,
+    /** The user's own words, without the memory and date the app adds: "save" in a memory is not a request. */
+    request: String = "",
+    /**
+     * Words the line for the user. True: the action went out and may have worked. False: it did not succeed.
+     * An empty list: nothing was done at all, although the answer says so.
+     */
+    private val note: (List<String>, Boolean) -> String,
+) {
+    private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED }
+
+    private val open = linkedMapOf<String, State>()
+    private var asked = false
+    private var askedToAct = false
+    private var acted = false
+    private val wantsAction = asksForAction(request)
+
+    fun record(call: ToolCall, risk: ToolRisk, result: ToolResult) {
+        acted = true
+        if (risk == ToolRisk.READ || call.name in WITHOUT_LASTING_EFFECT || result.content in NOT_AN_ATTEMPT) return
+        // A later success of the same kind counts as the retry: retries often use another element or file name.
+        open.keys.removeAll { it == call.name || it in TOUCH && call.name in TOUCH }
+        if (result.status == ToolStatus.OK) return
+        open[call.name] = when {
+            UncertainSends.mayHaveWorked(result.status, result.content) -> State.MAY_HAVE_WORKED
+            result.status == ToolStatus.DENIED -> State.REFUSED
+            else -> State.FAILED
+        }
+    }
+
+    /** What the model has to look at again before its answer is taken. Asked at most once for each reason. */
+    fun notice(answer: String): String? {
+        // Judged by the receipts and not by the wording: the model also said "I can do it if you like" or "I have no browser
+        // tools in this turn" while the tools were there. Asking once costs one short call when the reply was right after all.
+        if (askAgain && !askedToAct && !acted && wantsAction) {
+            askedToAct = true
+            return "[Harness Notice: No tool was called for this request, so nothing was opened, pressed, typed or sent. Your reply was " +
+                "not shown to the user. They already asked for this, so do not offer it and do not ask whether to start: call the first tool now " +
+                "instead of writing text. The tools in your list work in this turn, and use_pack opens the others. Results of earlier messages " +
+                "do not count. Send your reply again unchanged only if the request needs no tool, if you must refuse it, or if you cannot start " +
+                "without an answer from the user. If they ask about something done earlier, answer that and do not do it again.]"
+        }
+        val unclear = open.values.any { it != State.REFUSED } || sends?.any() == true
+        if (!askAgain || asked || !unclear && (open.isEmpty() || admits(answer))) return null
+        asked = true
+        // Words on a button come from the page or the app, so they stay out of a message the model is told to follow.
+        val failed = titles { it != State.MAY_HAVE_WORKED }
+        val unsure = (titles { it == State.MAY_HAVE_WORKED } + listOfNotNull("a button press".takeIf { sends?.any() == true })).distinct()
+        return "[Harness Notice: " +
+            (if (failed.isEmpty()) "" else "No success receipt for: ${failed.joinToString()}. ") +
+            (if (unsure.isEmpty()) "" else "Carried out without a visible result, so it may have worked: ${unsure.joinToString()}. Do not say that it did not happen. ") +
+            "Look at the current state if you still can, but do not press a send button again. Then answer the user and say plainly " +
+            "what did not happen or is not certain. If your answer already says so, send it again unchanged.]"
+    }
+
+    fun close(answer: String): String {
+        if (invented(answer)) return answer.trimEnd() + "\n\n" + note(emptyList(), false)
+        val failed = titles { it != State.MAY_HAVE_WORKED }
+        val pressed = sends?.labels().orEmpty().map { it.take(MAX_LABEL) }
+        val unsure = pressed + titles { it == State.MAY_HAVE_WORKED }.filterNot { pressed.isNotEmpty() && it in PRESS_TITLES }
+        val lines = listOfNotNull(
+            note(failed, false).takeIf { failed.isNotEmpty() && !admits(answer) },
+            note(unsure, true).takeIf { unsure.isNotEmpty() && !UNSURE.containsMatchIn(plain(answer)) },
+        )
+        return if (lines.isEmpty()) answer else answer.trimEnd() + "\n\n" + lines.joinToString("\n")
+    }
+
+    /** Seen on a phone: asked to open a page and press a button, the model retold the last attempt and did nothing. */
+    private fun invented(answer: String): Boolean =
+        !acted && wantsAction && CLAIMS_ACTION.containsMatchIn(plain(answer))
+
+    private fun titles(of: (State) -> Boolean): List<String> = open.filterValues(of).keys.map(ToolTitles::of).distinct()
+
+    companion object {
+        /** Whether the user's own words ask for something that needs a tool, and not only about earlier work. */
+        internal fun asksForAction(request: String): Boolean =
+            ASKS_FOR_ACTION.containsMatchIn(request) && !ASKS_ABOUT_EARLIER.containsMatchIn(request)
+
+        private val TOUCH = setOf("phone_tap", "phone_tap_xy", "phone_gesture", "phone_do_steps")
+        private val PRESS_TITLES = (TOUCH + "browser_click").map(ToolTitles::of)
+        private const val MAX_LABEL = 40
+        private val WITHOUT_LASTING_EFFECT = setOf("phone_open", "app_shortcut_open", "phone_scroll", "phone_key", "phone_wait_for",
+            "browser_open", "browser_scroll", "browser_close_tab", "use_pack", "drop_pack", "app_playbook_save")
+        private val NOT_AN_ATTEMPT = setOf("skipped_for_new_message", "CANCELLED", "RUREA_PAUSED")
+        private val ADMISSION = Regex(
+            "没有?(?:能|办法|成功|完成|发|点|提交|保存|付|执行|收到|看到|确认)|未(?:能|完成|成功|发|提交|付|确认|保存)|不确定|失败|无法|被(?:拦|拒)|拒绝|" +
+                "(?:需要|请|由)你|(?i:\\b(?:couldn't|could not|can't|cannot|didn't|did not|wasn't|was not|unable|failed|refused|declined|blocked|unconfirmed|" +
+                "not (?:sent|done|completed|confirmed|saved|certain|sure))\\b)|できませ|できなか|失敗|未完了|確認でき|していません",
+        )
+
+        /** Only what needs a tool. "I changed the wording" can be true without one. */
+        private val ASKS_FOR_ACTION = Regex(
+            "打开|点击|点开|点一下|发送|发给|发到|提交|填写|填到|填进|输入|搜索|搜一下|查一下|下载|上传|删除|保存|播放|闹钟|提醒我|截图|截屏|安装|转发|关掉|关闭|" +
+                "(?i:\\b(?:open|click|tap|press|type|send|submit|fill|search|download|upload|delete|save|play|install|screenshot|alarm|remind me|turn (?:on|off))\\b)|開いて|クリック|タップ|押して|送って|送信|入力|検索|保存|削除",
+        )
+
+        /** "Did you send it?" is answered from the conversation. Pushing for an action there could send it twice. */
+        private val ASKS_ABOUT_EARLIER = Regex("了吗|了没|了么|过吗|过没|有没有|(?i:\\b(?:did|have|has|was|were) (?:you|it|that|the)\\b)|ましたか")
+        private val CLAIMS_ACTION = Regex(
+            "已经?(?:帮你|为你|给你)?(?:打开|点击|点开|发送|发出|提交|填写|填入|输入|搜索|下载|上传|删除|保存)|" +
+                "(?:打开|点击|点开|发送|提交|填写|输入|搜索|下载|上传|删除|保存|点|按|发|填|搜|删|存)(?:好|完|过|成功|出去)?了|" +
+                "(?i:\\bI(?:'ve| have)?(?: just| already| also| then)? (?:opened|clicked|tapped|pressed|typed|sent|submitted|filled|searched|" +
+                "downloaded|uploaded|deleted|saved)\\b)|(?i:\\b(?:re-?ran|ran (?:it|them|the tools?))\\b)|" +
+                "(?im:^[\\s>*_\\d.)-]*(?:opened|clicked|tapped|pressed|typed|sent|submitted|filled|searched|downloaded|uploaded|deleted|saved)\\b)|(?:開き|クリックし|タップし|押し|送り|送信し|入力し|検索し|保存し|削除し)ました",
+        )
+
+        /** "It did not go through" is as much a guess as "it is done" when nobody saw the result. */
+        private val UNSURE = Regex(
+            "不确定|不清楚|说不准|未确认|可能(?:已经|已)|(?:无法|不能|没法)确(?:认|定)|没有?(?:看到|收到)(?:结果|反应|变化|回应)|" +
+                "(?i:\\b(?:may|might)(?: already)? have\\b|\\b(?:unconfirmed|uncertain|unclear|not (?:certain|sure|confirmed))\\b|" +
+                "\\b(?:can't|cannot|couldn't|could not) (?:tell|confirm|verify|be sure)\\b)|かもしれ|確認でき|不明",
+        )
+
+        private fun admits(answer: String): Boolean = ADMISSION.containsMatchIn(plain(answer))
+        private fun plain(answer: String): String = answer.replace('’', '\'')
+    }
+}

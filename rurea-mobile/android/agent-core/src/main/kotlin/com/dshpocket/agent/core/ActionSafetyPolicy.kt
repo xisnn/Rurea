@@ -193,6 +193,7 @@ object ActionSafetyPolicy {
     )
     private val exploreNavigationIds = Regex("^(?:nav|tab|navigation|bottom nav) (.+)$")
     private val BALANCED_LOCAL_TOOLS = setOf("workspace_write", "workspace_append", "phone_clipboard_write", "phone_remind", "memory_save")
+    const val PERSONAL_DATA_APPROVAL = "PERSONAL_DATA_APPROVAL"
     const val WECHAT_FILE_TRANSFER_AUTONOMOUS = "WECHAT_FILE_TRANSFER_AUTONOMOUS"
 
     fun isPaymentPackage(packageName: String?): Boolean {
@@ -484,6 +485,17 @@ if (ctx.toolName == "phone_open") {
             return Verdict(Tier.HARD_DENY, "GESTURE_SENSITIVE_HARD_DENIED", "gestures are blocked on sensitive screens and password fields")
         }
         if (shortcut != null) return shortcut
+
+        // Every mode: whoever owns the page has the text as soon as it is typed or the link is opened.
+        if (ctx.toolName == "phone_type") {
+            val text = ctx.arguments["text"] as? String
+            if (OutgoingPrivacy.inText(text) || !text.isNullOrBlank() && OutgoingPrivacy.wantedBy(
+                    ctx.targetHintText, ctx.targetText.takeIf { ctx.targetTextIsHint }, ctx.targetResourceId)
+            ) return Verdict(Tier.REQUIRE_APPROVAL, PERSONAL_DATA_APPROVAL, "要填的内容像是个人信息，填进去对方可能马上就能看到")
+        }
+        if (ctx.toolName in setOf("phone_open_url", "web_fetch") && OutgoingPrivacy.inUrl(ctx.arguments["url"] as? String)) {
+            return Verdict(Tier.REQUIRE_APPROVAL, PERSONAL_DATA_APPROVAL, "网址里带着像是个人信息的内容，打开后对方就能看到")
+        }
 
         // R16 FULL_ACCESS: maximum autonomy for verified non-payment actions.
         // The iron rules and payment hard-denies above already ran; sensitive

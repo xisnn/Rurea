@@ -29,9 +29,11 @@
       (el.labels && el.labels.length ? textOf(el.labels[0], 160) : '') || textOf(el, 160) || el.name || el.title);
     let ref = registry.nodes.get(el);
     if (!ref) { ref = registry.documentId + '-' + (++registry.next); registry.nodes.set(el, ref); }
+    // Whether a text box holds something, never what. An always empty value read as "nothing was typed".
+    const textBox = !secret && (kind === 'textarea' || kind === 'input' && ['text','email','url','tel','search','number'].includes(type));
     const href = kind === 'a' ? el.href : null;
     const destination = el.form ? (el.hasAttribute('formaction') ? el.formAction : el.form.action) : null;
-    return {ref, kind, type, label, name: el.name || '', value:'', isPassword:secret, submit,
+    return {ref, kind, type, label, name: el.name || '', filled: textBox ? !!el.value : null, isPassword:secret, submit,
       payment:payment.test([label, el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)].join(' ')), href, destination};
   }
   if (!registry.guarded) {

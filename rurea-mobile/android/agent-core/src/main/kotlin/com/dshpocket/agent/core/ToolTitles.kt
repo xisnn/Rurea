@@ -63,6 +63,7 @@ object ToolTitles {
         "use_pack" to "准备工具",
         "drop_pack" to "收起工具",
         "read_skill" to "阅读技能说明",
+        "recall_result" to "翻看之前的结果",
         "do_each" to "逐项处理",
         "app_catalog_search" to "查找应用",
         "app_playbook_get" to "查看应用操作经验",

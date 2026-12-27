@@ -100,6 +100,19 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
   assert.equal(dangerous.riskTone, 'danger');
   assert.equal(dangerous.previewArgs.length, 2);
 
+  const filling = summarizeApprovalAction({
+    toolName: 'browser_type',
+    risk: 'phone',
+    arguments: { ref: '12-34-2', tabId: 'tab-1', text: '13800000000' },
+    argumentLabels: { text: '输入内容' },
+  });
+  assert.deepEqual(Array.from(filling.previewArgs, (item) => item.label + '：' + item.value), ['输入内容：13800000000'], 'the user sees what goes into the page');
+  assert.match(filling.headline, /13800000000/);
+  const remote = summarizeApprovalAction({
+    toolName: 'mcp__pc__run', risk: 'write', arguments: { target_host: 'nas', zz: 1, command: 'rm a' }, argumentLabels: { command: '执行命令' },
+  });
+  assert.deepEqual(Array.from(remote.previewArgs, (item) => item.label), ['执行命令', 'target_host']);
+
   const runningSummary = summarizeTimelineSteps(
     [{ seq: 1, type: 'tool_started', toolName: 'phone_screen', status: null, detail: '', at: 1 }],
     true,

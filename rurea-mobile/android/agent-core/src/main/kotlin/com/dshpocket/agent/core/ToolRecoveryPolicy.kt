@@ -9,6 +9,7 @@ enum class ToolErrorCategory {
     TRANSIENT,
     STALE_UI,
     LOOP_BLOCKED,
+    UNCONFIRMED,
     FATAL,
 }
 
@@ -24,6 +25,8 @@ data class RetryConfig(
  */
 object ToolRecoveryPolicy {
     fun classifyToolError(toolName: String, status: ToolStatus, content: String): ToolErrorCategory {
+        // Checked first: "timeout" in such a code must not read as an invitation to try again.
+        if (UncertainSends.mayHaveWorked(status, content)) return ToolErrorCategory.UNCONFIRMED
         val lower = content.lowercase()
         if (lower.contains("unknown tool")) return ToolErrorCategory.UNKNOWN_TOOL
         if (lower.startsWith("loop_guard:") || lower.contains("loop_guard")) return ToolErrorCategory.LOOP_BLOCKED
@@ -212,6 +215,9 @@ object ToolRecoveryPolicy {
                     "then retry with a name and parameters from the updated tool list."
             ToolErrorCategory.LOOP_BLOCKED -> "Same call failed repeatedly; switch strategy or summarize the blocker for the user."
             ToolErrorCategory.TRANSIENT -> "Transient failure occurred; retry with different scope or report if it persists."
+            ToolErrorCategory.UNCONFIRMED ->
+                "The action was carried out but no result was seen, so it may have worked. Look at the current state first. " +
+                    "Do not say that it did not happen, and do not repeat it unless the state shows that nothing happened."
             ToolErrorCategory.FATAL -> ""
         }
         val extraLoopWarning = if (repeatFailureCount == 2 && category != ToolErrorCategory.LOOP_BLOCKED) {

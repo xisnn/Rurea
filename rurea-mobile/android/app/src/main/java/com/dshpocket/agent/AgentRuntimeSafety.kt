@@ -9,6 +9,7 @@ import com.dshpocket.agent.core.SystemAssistantGuard
 import com.dshpocket.agent.core.SystemAssistantMcp
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolRisk
+import com.dshpocket.agent.core.UncertainSends
 import com.dshpocket.agent.core.WeChatFileTransfer
 
 // What an action would touch, and the safety verdict on it.
@@ -82,6 +83,15 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         weChatFileTransfer = weChatConfirmation,
         unattended = activeUnattended,
     )
+}
+
+/** The send button a phone tap would press, or null when it is another control. */
+internal fun AgentRuntime.sendTarget(tool: AgentTool, call: ToolCall): UncertainSends.Target? {
+    if (call.name != "phone_tap" && call.name != "phone_tap_xy") return null
+    val target = buildSafetyContext(tool, call)
+    val label = listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId)
+        .firstOrNull { it != null && ActionSafetyPolicy.isPublicationLabel(it) } ?: return null
+    return UncertainSends.Target(target.screenPackage.orEmpty(), label.substringAfterLast('/'))
 }
 
 internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {

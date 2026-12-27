@@ -123,6 +123,13 @@ class AgentThreadStore internal constructor(
         return { text -> com.dshpocket.agent.core.ChatSearchText.safeQuote(text) && secrets.none(text::contains) }
     }
 
+    /** For the running task's own summary and earlier results: the same model sees them again and nothing is stored. */
+    @Synchronized fun runFilter(): (String) -> Boolean {
+        updateExclusions()
+        val secrets = exclusions
+        return { text -> com.dshpocket.agent.core.ChatSearchText.safeInRun(text) && secrets.none(text::contains) }
+    }
+
     private fun searchable(text: String) = com.dshpocket.agent.core.ChatSearchText.safe(text) && exclusions.none(text::contains)
 
     private fun outputPathSearchable(path: String) = exclusions.none(path::contains) &&
@@ -310,6 +317,11 @@ class AgentThreadStore internal constructor(
         outputAvailable: (String) -> Boolean = { true },
     ): List<AgentMessage> = loadState().sessions.firstOrNull { it.id == sessionId }
         ?.let { priorMessagesForSession(it, attachmentStore, outputAvailable) }.orEmpty()
+
+    /** The task behind the newest row, so that the next turn can be told what it really did. */
+    @Synchronized
+    internal fun lastRunIn(sessionId: String): String? = loadState().sessions.firstOrNull { it.id == sessionId }
+        ?.messages?.lastOrNull { it.role != "voice_marker" && it.childId == null }?.runId
 
     @Synchronized
     internal fun hasDeliverable(sessionId: String, relativePath: String): Boolean {

@@ -303,6 +303,7 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   use_pack: { title: '准备工具', icon: 'toolbox', category: 'other' },
   drop_pack: { title: '收起工具', icon: 'toolbox', category: 'other' },
   read_skill: { title: '阅读技能说明', icon: 'book', category: 'other' },
+  recall_result: { title: '翻看之前的结果', icon: 'book', category: 'other' },
   do_each: { title: '逐项处理', icon: 'list', category: 'other' },
   app_catalog_search: { title: '查找应用', icon: 'search', category: 'phone' },
   app_playbook_get: { title: '查看应用操作经验', icon: 'book', category: 'phone' },
@@ -412,7 +413,10 @@ export function summarizeApprovalAction(
     { label: '结束', value: new Date(Number(args.endMs)).toLocaleString() },
     { label: '地点', value: String(args.location || '未指定') },
   ] : Object.entries(args)
-    .filter(([, value]) => value !== undefined && value !== null && String(value).length > 0)
+    .filter(([key, value]) => value !== undefined && value !== null && String(value).length > 0
+      && !(approval.toolName.startsWith('browser_') && (key === 'ref' || key === 'tabId')))
+    // What has a readable name comes first; the full list is one tap away.
+    .sort(([a], [b]) => Number(!approval.argumentLabels?.[a]) - Number(!approval.argumentLabels?.[b]))
     .slice(0, 2)
     .map(([key, value]) => ({
       label: approval.argumentLabels?.[key] ?? key,
@@ -527,7 +531,7 @@ function briefToolResult(event: AgentRunEvent, expired: boolean): string {
     return expired ? '等待确认超时，已自动拒绝' : '你没有允许这一步';
   }
   // What these answer is a note to the model.
-  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot', 'miniapp_read_source'].includes(event.toolName ?? '')) return '';
+  if (event.status === 'OK' && ['use_pack', 'drop_pack', 'phone_screenshot', 'miniapp_read_source', 'recall_result'].includes(event.toolName ?? '')) return '';
   if (event.status !== 'OK') {
     const coded = /^(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|CANCELLED|skipped_for_new_message)(?::\s*|$)([\s\S]*)/.exec(detail.trim());
     if (coded) {

@@ -77,6 +77,7 @@ const READ_ONLY_TOOLS = new Set([
   'phone_device_info',
   'phone_clipboard_read',
   'memory_search',
+  'recall_result',
   'web_search',
   'web_fetch',
   'phone_handoff',

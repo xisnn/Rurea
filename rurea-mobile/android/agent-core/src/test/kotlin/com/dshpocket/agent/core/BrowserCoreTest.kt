@@ -197,6 +197,9 @@ class BrowserCoreTest {
     fun rejectsAmbiguousReferencesAndDropsUnrequestedProperties() {
         val one = """{"ref":"r1","kind":"input","value":"private","outerHTML":"private"}"""
         assertFalse(project("[$one]").toString().contains("private"))
+        fun filled(control: String) = project("[$control]").getValue("controls").jsonArray.single().jsonObject.getValue("filled").toString()
+        assertEquals("a filled box must not look empty", "true", filled("""{"ref":"r1","kind":"input","type":"text","filled":true}"""))
+        assertEquals("null", filled("""{"ref":"r1","kind":"input","type":"password","filled":true}"""))
         assertEquals(
             "BROWSER_INVALID_REF",
             runCatching { project("[$one,$one]") }.exceptionOrNull()?.message,
