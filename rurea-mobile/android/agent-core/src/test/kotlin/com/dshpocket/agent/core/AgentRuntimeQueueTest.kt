@@ -45,7 +45,7 @@ class AgentRuntimeQueueTest {
         assertEquals(1L, cancelled.count)
         assertSame(edited, inbox.promoteQueuedToSteer("edited"))
         assertEquals(RunPhase.COMPLETED, run.get(5, TimeUnit.SECONDS).phase)
-        assertEquals(listOf(AgentMessage.User("first"), edited), requests.last().messages.filterIsInstance<AgentMessage.User>())
+        assertEquals(listOf(AgentMessage.User("first", task = true), edited.copy(task = true)), requests.last().messages.filterIsInstance<AgentMessage.User>())
         assertEquals(2, requests.size)
         assertNull(inbox.nextQueued())
     }

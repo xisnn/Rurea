@@ -5,9 +5,11 @@ enum class ToolErrorCategory {
     INVALID_ARGS,
     NOT_FOUND,
     PERMISSION_DENIED,
+    PACK_NOT_OPEN,
     TRANSIENT,
     STALE_UI,
     LOOP_BLOCKED,
+    UNCONFIRMED,
     FATAL,
 }
 
@@ -23,9 +25,13 @@ data class RetryConfig(
  */
 object ToolRecoveryPolicy {
     fun classifyToolError(toolName: String, status: ToolStatus, content: String): ToolErrorCategory {
+        // Checked first: "timeout" in such a code must not read as an invitation to try again.
+        if (UncertainSends.mayHaveWorked(status, content)) return ToolErrorCategory.UNCONFIRMED
         val lower = content.lowercase()
         if (lower.contains("unknown tool")) return ToolErrorCategory.UNKNOWN_TOOL
         if (lower.startsWith("loop_guard:") || lower.contains("loop_guard")) return ToolErrorCategory.LOOP_BLOCKED
+        // Checked before DENIED: nobody refused this call, its pack only has to be opened first.
+        if (lower.startsWith("pack_not_mounted:")) return ToolErrorCategory.PACK_NOT_OPEN
         if (status == ToolStatus.DENIED || lower.contains("permission denied") || lower.contains("hard_deny") || lower.contains("rejected")) {
             return ToolErrorCategory.PERMISSION_DENIED
         }
@@ -204,8 +210,14 @@ object ToolRecoveryPolicy {
             }
             ToolErrorCategory.STALE_UI -> "UI state changed or element is stale; call phone_screen first to get a fresh snapshot."
             ToolErrorCategory.PERMISSION_DENIED -> "Do not repeat the denied call; inform the user or pick a safer alternative."
+            ToolErrorCategory.PACK_NOT_OPEN ->
+                "Nothing was executed; the pack of this tool is not open yet. Call use_pack with pack=\"${ToolPacks.owner(call.name)}\", " +
+                    "then retry with a name and parameters from the updated tool list."
             ToolErrorCategory.LOOP_BLOCKED -> "Same call failed repeatedly; switch strategy or summarize the blocker for the user."
             ToolErrorCategory.TRANSIENT -> "Transient failure occurred; retry with different scope or report if it persists."
+            ToolErrorCategory.UNCONFIRMED ->
+                "The action was carried out but no result was seen, so it may have worked. Look at the current state first. " +
+                    "Do not say that it did not happen, and do not repeat it unless the state shows that nothing happened."
             ToolErrorCategory.FATAL -> ""
         }
         val extraLoopWarning = if (repeatFailureCount == 2 && category != ToolErrorCategory.LOOP_BLOCKED) {

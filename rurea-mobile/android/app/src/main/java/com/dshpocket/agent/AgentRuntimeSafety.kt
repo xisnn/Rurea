@@ -3,11 +3,13 @@ package com.dshpocket.agent
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
+import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.ScreenGuard
 import com.dshpocket.agent.core.SystemAssistantGuard
 import com.dshpocket.agent.core.SystemAssistantMcp
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolRisk
+import com.dshpocket.agent.core.UncertainSends
 import com.dshpocket.agent.core.WeChatFileTransfer
 
 // What an action would touch, and the safety verdict on it.
@@ -83,6 +85,15 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
     )
 }
 
+/** The send button a phone tap would press, or null when it is another control. */
+internal fun AgentRuntime.sendTarget(tool: AgentTool, call: ToolCall): UncertainSends.Target? {
+    if (call.name != "phone_tap" && call.name != "phone_tap_xy") return null
+    val target = buildSafetyContext(tool, call)
+    val label = listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId)
+        .firstOrNull { it != null && ActionSafetyPolicy.isPublicationLabel(it) } ?: return null
+    return UncertainSends.Target(target.screenPackage.orEmpty(), label.substringAfterLast('/'))
+}
+
 internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {
     // R27.9.8 本机系统助手：第二层护栏优先于一切审批模式。资金/凭据/外发/
     // 破坏性指令在任何模式（含完全访问）下都硬拒；只读查询全自主；其余按
@@ -106,6 +117,8 @@ internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall):
     if (call.name in setOf("directory_list", "directory_read", "directory_write")) return if (activeUnattended) ActionSafetyPolicy.unattendedDenied()
         else ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "DIRECTORY_APPROVAL", "访问此伙伴已授权的手机目录")
     if (tool is PhoneGestureTool) tool.verdict(call)?.let { return it }
+    if (tool is PhoneTapXyTool) return tool.verdict(call, verdict)
+    if (tool is PhoneTapTool && tool.paysByPicture(call)) return PointTapReview.payment()
     if (ctx.toolName == "phone_tap" &&
         ctx.targetResolved && verdict.tier != ActionSafetyPolicy.Tier.HARD_DENY &&
         verdict.code != ActionSafetyPolicy.WECHAT_FILE_TRANSFER_AUTONOMOUS

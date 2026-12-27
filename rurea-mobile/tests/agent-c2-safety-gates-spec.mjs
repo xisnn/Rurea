@@ -64,6 +64,17 @@ test('AgentRuntime wires ActionSafetyPolicy, bounded TTL/RunDeadline waits, and 
   assert.match(runtime, /override fun stopReason\(\): String/);
 });
 
+test('a touch by position or on a picture is read from the screen before it is judged and before it lands', () => {
+  const source = name => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${name}.kt`, import.meta.url), 'utf8');
+  const checks = source('AgentRuntimeRunChecks');
+  assert.match(checks, /tool is PhoneTapXyTool\) \{\s*tool\.prepare\(call\)/);
+  assert.match(checks, /tool is PhoneTapTool\) \{\s*tool\.prepare\(call\)/);
+  const safety = source('AgentRuntimeSafety');
+  assert.match(safety, /tool is PhoneTapXyTool\) return tool\.verdict\(call, verdict\)/);
+  assert.match(safety, /tool is PhoneTapTool && tool\.paysByPicture\(call\)\) return PointTapReview\.payment\(\)/);
+  assert.match(source('PhoneTools'), /check\.refusalBeforeTouch\([^\n]*\?\.let \{ return it \}[\s\S]*?tapCoordinates\(/);
+});
+
 test('PhoneBridge, PhoneTools, and AgentService enforce C2 safety invariants and cancellable waits', () => {
   const bridge = fs.readFileSync(
     new URL('../android/app/src/main/java/com/dshpocket/agent/PhoneBridge.kt', import.meta.url),

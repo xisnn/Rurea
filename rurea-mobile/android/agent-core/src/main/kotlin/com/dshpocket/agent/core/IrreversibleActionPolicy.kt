@@ -101,7 +101,7 @@ object IrreversibleActionPolicy {
         "phone_tap", "phone_tap_xy", "phone_gesture", "phone_type", "phone_scroll", "phone_key",
         "phone_wait_for", "phone_device_info", "phone_clipboard_read",
         "web_search", "web_fetch", "workspace_read", "workspace_list", "memory_search",
-        "app_playbook_get", "read_skill",
+        "app_playbook_get", "read_skill", "recall_result",
     )
 
     /** Tools that write something outward; trimmed from a read-only run. */

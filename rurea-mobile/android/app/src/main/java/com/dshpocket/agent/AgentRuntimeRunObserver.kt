@@ -28,7 +28,9 @@ internal fun AgentRuntime.runObserver(
     playbookRunTracker: PlaybookRunTracker,
     stopSummary: com.dshpocket.agent.core.StopSummaryBuilder,
     outwardCalls: MutableSet<String>,
+    sends: com.dshpocket.agent.core.UncertainSends,
 ): RunObserver {
+    val sendTargets = ConcurrentHashMap<String, com.dshpocket.agent.core.UncertainSends.Target>()
     val toolStartTimes = ConcurrentHashMap<String, Long>()
     val toolArgsPreviews = ConcurrentHashMap<String, String>()
     return object : RunObserver {
@@ -157,9 +159,9 @@ internal fun AgentRuntime.runObserver(
             if (call.name in setOf("phone_type", "workspace_export_public", "workspace_export_media", "phone_clipboard_write")) outwardCalls += call.id
             if (call.name == "phone_tap" || call.name == "phone_tap_xy") {
                 val tool = toolList.firstOrNull { it.spec.name == call.name }
-                if (tool != null) {
-                    val target = buildSafetyContext(tool, call)
-                    if (listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId).filterNotNull().any(ActionSafetyPolicy::isPublicationLabel)) outwardCalls += call.id
+                if (tool != null) sendTarget(tool, call)?.let {
+                    outwardCalls += call.id
+                    sendTargets[call.id] = it
                 }
             }
             toolStartTimes[call.id] = System.currentTimeMillis()
@@ -188,6 +190,7 @@ internal fun AgentRuntime.runObserver(
         override fun onToolFinished(call: com.dshpocket.agent.core.ToolCall, result: ToolResult) {
             toolLoopRunning = false
             playbookRunTracker.record(result)
+            sendTargets.remove(call.id)?.let { sends.tapped(it, result.status, result.content) }
             if (approvalBoundCall?.id == call.id) {
                 approvalBoundCall = null; approvalNodeIdentity = null; approvalBoundElement = false
             }

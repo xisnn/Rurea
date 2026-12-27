@@ -42,6 +42,8 @@ data class BrowserControl(
     val payment: Boolean = false,
     val submit: Boolean = false,
     val href: String? = null,
+    /** The HTML input type, such as "tel" or "email". */
+    val type: String = "",
 )
 
 data class BrowserDecision(
@@ -165,6 +167,8 @@ object BrowserSecurityPolicy {
         action: BrowserAction,
         tab: BrowserTab? = null,
         control: BrowserControl? = null,
+        /** The text about to be typed, or the address about to be opened. */
+        outgoing: String? = null,
     ): BrowserDecision {
         if (tab?.url?.let(SoulPersonaPolicy::reserved) == true || control?.href?.let(SoulPersonaPolicy::reserved) == true)
             return BrowserDecision(false, code = SoulPersonaPolicy.RESERVED)
@@ -174,6 +178,20 @@ object BrowserSecurityPolicy {
             return BrowserDecision(false, code = "PASSWORD_FIELD_DENIED")
         if (control != null && isPaymentControl(control))
             return BrowserDecision(false, code = "PAYMENT_HARD_DENIED")
+        val personal =
+            when (action) {
+                BrowserAction.TYPE ->
+                    OutgoingPrivacy.inText(outgoing) ||
+                        !outgoing.isNullOrBlank() && control != null &&
+                            OutgoingPrivacy.wantedBy(control.label, control.name, control.type)
+                BrowserAction.OPEN,
+                BrowserAction.DOWNLOAD -> OutgoingPrivacy.inUrl(outgoing)
+                else -> false
+            }
+        // Full access included: the page has the text as soon as it is typed, and it cannot be taken back.
+        if (personal)
+            return if (mode == BrowserMode.UNATTENDED) BrowserDecision(false, code = "UNATTENDED_PERSONAL_DATA_DENIED")
+            else BrowserDecision(true, approvalRequired = true, code = "PERSONAL_DATA_APPROVAL_REQUIRED")
         if (
             action == BrowserAction.CLICK &&
                 control != null &&
@@ -289,7 +307,8 @@ object BrowserPageExtractor {
                     put("isPassword", secret)
                     put("label", if (secret) "" else c.text("label", 240))
                     put("name", if (secret) "" else c.text("name", 240))
-                    put("value", "")
+                    val filled = (c["filled"] as? JsonPrimitive)?.booleanOrNull
+                    put("filled", if (secret || filled == null) JsonNull else JsonPrimitive(filled))
                     put("submit", c.flag("submit"))
                     put("payment", c.flag("payment"))
                     for (field in listOf("href", "destination")) {

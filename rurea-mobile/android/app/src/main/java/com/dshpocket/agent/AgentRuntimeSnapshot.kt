@@ -80,7 +80,7 @@ fun AgentRuntime.overlaySnapshot(): JSONObject {
                 .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
                 .put("reason", ApprovalWording.reason(request.reason))
                 .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
-                .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
+                .put("arguments", if (request.fileDiff == null) JSONObject(request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
                 .put("risk", request.risk.name.lowercase())
                 .put("backgroundLost", request.risk == ToolRisk.PHONE && PhoneBridge.runBackgroundLost()),
@@ -162,7 +162,7 @@ internal fun AgentRuntime.snapshotLocked(): JSONObject {
             .put("reason", ApprovalWording.reason(request.reason))
             .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
             .put("code", request.code ?: JSONObject.NULL)
-            .put("arguments", if (request.fileDiff == null) JSONObject(if (request.call.name == "browser_type") request.call.arguments - "text" else request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
+            .put("arguments", if (request.fileDiff == null) JSONObject(request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
             .put("risk", request.risk.name.lowercase())
             .put(

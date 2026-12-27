@@ -85,8 +85,8 @@ class FileRunStoreTest {
         listOf("source", "item", "evidence").map { row.jsonObject.getValue(it).jsonPrimitive.content }
     }
 
-    @Test fun aProductNameInTheGoalStillLetsTheRunningBatchReadItsOwnResults() {
-        for (goal in listOf("去淘宝和京东收集 iPhone16 的价格", "查一下 MA5800 的参数")) {
+    @Test fun anUnknownProductNameInTheGoalStillLetsTheRunningBatchReadItsOwnResults() {
+        for (goal in listOf("去淘宝和京东收集 QX7731 的价格", "查一下 MA5800 的参数")) {
             val root = temporary.newFolder().toPath()
             val ledger = privateRun(root, "prices", goal)
             val output = collectPrices(ledger, mapOf("山野店" to "到手价 5999 元", "海岸店" to "到手价 6099 元"))
@@ -105,7 +105,7 @@ class FileRunStoreTest {
     }
 
     @Test fun credentialsStayHiddenFromThePrivateBatchThatCollectedThem() {
-        val output = collectPrices(privateRun(runs(), "prices", "收集 iPhone16 的价格"),
+        val output = collectPrices(privateRun(runs(), "prices", "收集 QX7731 的价格"),
             mapOf("山野店" to "到手价 5999 元", "海岸店" to "登录密码：sample", "森林店" to "验证码 204816"))
         assertEquals(listOf("到手价 5999 元", FileRunStore.PRIVATE_TURN, FileRunStore.PRIVATE_TURN), entries(output).map { it.last() })
     }

@@ -287,7 +287,7 @@ export function SettingsSafetyPage({
         </Text>
         {approvalMode === 'full_access' ? (
           <Text style={[styles.hint, { color: tv.colors.danger }]}>
-            完全访问已开启：外发、分享、删除等动作将不再逐次询问，请确认当前任务可信。如需收回，随时切回均衡或严格。
+            完全访问已开启：外发、分享、删除等动作将不再逐次询问，填写电话、邮箱、证件号这类个人信息时仍会先问。请确认当前任务可信。如需收回，随时切回均衡或严格。
           </Text>
         ) : null}
       </HandCard>

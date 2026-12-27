@@ -87,18 +87,26 @@ data class RunResult(
 
 sealed interface AgentMessage {
     data class System(val text: String) : AgentMessage
-    data class User(val text: String, val images: List<ModelImagePart> = emptyList(), val reminder: Boolean = false) : AgentMessage
+    /** [task]: what the user asked for in the running task. Folding old history keeps it word for word. */
+    data class User(
+        val text: String,
+        val images: List<ModelImagePart> = emptyList(),
+        val reminder: Boolean = false,
+        val task: Boolean = false,
+    ) : AgentMessage
     data class Assistant(
         val text: String?,
         val calls: List<ToolCall> = emptyList(),
         val closesCompactedHistory: Boolean = false,
         val carry: ModelCarry? = null,
     ) : AgentMessage
+    /** [number]: how [RecallResultTool] finds this result again; 0 when it cannot be recalled. */
     data class Tool(
         val callId: String,
         val name: String,
         val content: String,
         val images: List<ModelImagePart> = emptyList(),
+        val number: Int = 0,
     ) : AgentMessage
 }
 

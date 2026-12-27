@@ -115,6 +115,12 @@ internal fun AgentRuntime.refusalBeforeApproval(
         ToolOutput(ToolStatus.DENIED, "SCREEN_OFF_MAIN_DISPLAY")
     } else if (tool is PhoneGestureTool) {
         tool.prepare(call)
+    } else if (tool is PhoneTapXyTool) {
+        tool.prepare(call)
+        null
+    } else if (tool is PhoneTapTool) {
+        tool.prepare(call)
+        null
     } else if (tool.spec.name == "phone_key" &&
         PhoneBridge.isUnsupportedBackgroundKey(
             call.arguments["key"] as? String,
