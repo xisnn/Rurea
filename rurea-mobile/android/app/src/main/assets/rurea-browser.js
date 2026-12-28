@@ -7,26 +7,65 @@
   const compact = (value, limit = 240) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit);
   const visible = el => !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
     el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
-  const excluded = 'input,textarea,select,script,style,template,noscript,[contenteditable],nav,footer,[hidden],[inert],[aria-hidden="true"]';
+  const excluded = 'input,textarea,select,script,style,template,noscript,[contenteditable],[hidden],[inert],[aria-hidden="true"]';
   function textOf(root, limit) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let out = '', node;
     while (out.length < limit && (node = walker.nextNode())) {
       const el = node.parentElement;
-      if (el && !el.closest(excluded) && visible(el)) out += ' ' + node.data.slice(0, limit - out.length);
+      // Menus and footers are left out of a page's text, but a button inside one keeps its own words.
+      const aside = el && el.closest('nav,footer');
+      if (el && !el.closest(excluded) && !(aside && root.contains(aside)) && visible(el)) out += ' ' + node.data.slice(0, limit - out.length);
     }
     return compact(out, limit);
   }
+  // What the eye meets on a control. Its spoken label may say something else, and the words may be decoration,
+  // the description of a picture, or drawn by the style sheet. Never what somebody typed.
+  function seenOn(el) {
+    if (el.localName === 'input') return ['submit','button','reset','image'].includes(el.type) ? compact(el.value + ' ' + el.alt, 160) : '';
+    const words = [], range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let left = 120, length = 0;
+    const add = word => { if (word) { words.push(word); length += word.length; } };
+    for (let node = el; node && left-- > 0 && length < 160; node = walker.nextNode()) {
+      const text = node.nodeType === Node.TEXT_NODE, holder = text ? node.parentElement : node;
+      if (holder.closest('textarea,select,script,style,template,noscript,[contenteditable]')) continue;
+      if (text) range.selectNodeContents(node);
+      if (!(text ? range : node).getClientRects().length || getComputedStyle(holder).visibility !== 'visible') continue;
+      if (text) { add(node.data); continue; }
+      if (node !== el) { add(node.getAttribute('aria-label')); add(node.getAttribute('title')); }
+      add(node.getAttribute('alt'));
+      if (node.localName === 'svg') add(node.querySelector('title')?.textContent);
+      for (const part of ['::before', '::after'])
+        for (const drawn of getComputedStyle(node, part).content.matchAll(/"((?:[^"\\]|\\.)*)"/g)) add(drawn[1]);
+    }
+    return compact(words.join(' '), 160);
+  }
+  const invisible = /[\u200b-\u200f\u2060\ufeff\u00ad]/g;
+  const bare = value => String(value || '').normalize('NFKC').replace(invisible, '');
+  // Both when they differ: the model and the approval card must not be told only the harmless half.
+  function together(spoken, seen) {
+    const [a, b] = [spoken, seen].map(value => bare(value).replace(/\s+/g, '').toLowerCase());
+    if (a.includes(b) || (b.match(/[\p{L}\p{N}]/gu) || []).length < 2) return spoken;
+    return !a || b.includes(a) ? seen : compact(spoken + ' / ' + seen);
+  }
   const payment = /\b(pay|checkout|confirm payment|purchase|place order|bank transfer)\b|付款|支付|转账|轉帳|结账|結帳/i;
+  // "4000+人付款" says how many people bought it. Same rule as SalesCountText on the phone side.
+  const salesCount = /(?<![¥￥$\d.,])\d[\d.,]*\s*[万千wWkK]?\s*\+?\s*人已?付款(?!\p{Script=Han})/gu;
+  const charge = value => bare(value).replace(salesCount, ' ');
+  const pays = (...parts) => payment.test(parts.map(charge).join(' '));
+  // "付 款" on a button is still one word.
+  const closed = value => charge(value).replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '');
   const challenge = /captcha|turnstile|challenges.cloudflare.com|verify (?:that )?you(?: are|'re) (?:a )?human|not a robot|人机校验|人机验证|人機驗證|验证码|驗證碼/i;
   const login = /\blog\s*in\b|\bsign[ -]?in\b|登录|登入/i;
   function describe(el) {
     const kind = el.localName, type = String(el.type || '').toLowerCase();
     const secret = type === 'password' || /password|one-time-code/i.test(el.autocomplete || '');
     const submit = el.hasAttribute('onclick') || kind === 'button' || el.getAttribute('role') === 'button' || ['submit','image','button'].includes(type);
-    const label = secret ? '' : compact(el.getAttribute('aria-label') ||
+    const seen = secret ? '' : seenOn(el);
+    const label = secret ? '' : (together(compact(el.getAttribute('aria-label') ||
       (submit && kind === 'input' ? el.getAttribute('value') : '') ||
-      (el.labels && el.labels.length ? textOf(el.labels[0], 160) : '') || textOf(el, 160) || el.name || el.title);
+      (el.labels && el.labels.length ? textOf(el.labels[0], 160) : '') || textOf(el, 160)), seen) || compact(el.name || el.title)).replace(invisible, '');
     let ref = registry.nodes.get(el);
     if (!ref) { ref = registry.documentId + '-' + (++registry.next); registry.nodes.set(el, ref); }
     // Whether a text box holds something, never what. An always empty value read as "nothing was typed".
@@ -34,13 +73,13 @@
     const href = kind === 'a' ? el.href : null;
     const destination = el.form ? (el.hasAttribute('formaction') ? el.formAction : el.form.action) : null;
     return {ref, kind, type, label, name: el.name || '', filled: textBox ? !!el.value : null, isPassword:secret, submit,
-      payment:payment.test([label, el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)].join(' ')), href, destination};
+      payment:pays(label, seen, closed(label), closed(seen), el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)), href, destination};
   }
   if (!registry.guarded) {
     const guard = event => {
       const el = event.submitter || event.target.closest?.('a,button,input,[role="button"]');
       const form = event.type === 'submit' ? event.target : el?.form;
-      const blocked = el && describe(el).payment || form && payment.test(form.action + ' ' + textOf(form, 600));
+      const blocked = el && describe(el).payment || form && pays(form.action, textOf(form, 600));
       if (blocked) { event.preventDefault(); event.stopImmediatePropagation(); }
     };
     window.addEventListener('click', guard, true);
