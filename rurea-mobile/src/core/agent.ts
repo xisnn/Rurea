@@ -157,6 +157,8 @@ export interface AgentStreamEvent {
   progressEvent?: AgentRunEvent;
   deliverables?: AgentDeliverable[];
   streamText: string | null;
+  /** 本次任务里没通过核查、被打回重做的回答数。变了就说明屏幕上那段话已经作废。 */
+  repliesRejected?: number;
   thinkingText?: string | null;
   thinkingLive?: boolean;
   thinkingMs?: number | null;
@@ -315,6 +317,8 @@ export interface AgentSnapshot {
   paused: boolean;
   backgroundLost: boolean;
   streamText: string | null;
+  /** 本次任务里没通过核查、被打回重做的回答数。变了就说明屏幕上那段话已经作废。 */
+  repliesRejected?: number;
   thinkingText?: string | null;
   thinkingLive?: boolean;
   thinkingMs?: number | null;

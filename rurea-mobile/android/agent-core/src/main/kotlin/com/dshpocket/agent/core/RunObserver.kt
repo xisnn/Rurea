@@ -5,6 +5,9 @@ interface RunObserver {
     fun onStepStarted(step: Int) {}
     fun onText(delta: String) {}
     fun onThinking(delta: String) {}
+
+    /** The reply just streamed did not pass the check and goes back to the model: it must not stay on screen. */
+    fun onReplyRejected() {}
     fun onUsage(usage: TokenUsage) {}
     fun onToolStarted(call: ToolCall) {}
     fun onToolFinished(call: ToolCall, result: ToolResult) {}

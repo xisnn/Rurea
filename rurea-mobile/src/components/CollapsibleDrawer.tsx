@@ -6,7 +6,7 @@ import { useTheme } from '../design/theme';
 import { MotionPressable } from './MotionPressable';
 import { useReveal } from './useReveal';
 
-export function CollapsibleDrawer({ title, subtitle, header, headerStyle, accessibilityLabel, accessibilityHint, testID, open, onToggle, disabled = false, overlay, style, children }: {
+export function CollapsibleDrawer({ title, subtitle, header, headerStyle, accessibilityLabel, accessibilityHint, testID, open, onToggle, disabled = false, plain = false, overlay, style, children }: {
   title?: string;
   header?: React.ReactNode;
   headerStyle?: StyleProp<ViewStyle>;
@@ -17,6 +17,8 @@ export function CollapsibleDrawer({ title, subtitle, header, headerStyle, access
   open: boolean;
   onToggle: () => void;
   disabled?: boolean;
+  /** 展开后不垫底色，只在按住时有反馈。底色是半透明的，抽屉套抽屉会越叠越深。 */
+  plain?: boolean;
   overlay?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
@@ -32,7 +34,7 @@ export function CollapsibleDrawer({ title, subtitle, header, headerStyle, access
   }, [children, open, visible]);
 
   return (
-    <View style={[styles.clip, style, (visible || pressed) && { backgroundColor: pressed ? colors.fillControl : colors.brandWash }]}>
+    <View style={[styles.clip, style, ((visible && !plain) || pressed) && { backgroundColor: pressed ? colors.fillControl : colors.brandWash }]}>
       {overlay}
       <MotionPressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title}
         testID={testID} accessibilityHint={accessibilityHint}

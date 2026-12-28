@@ -141,6 +141,7 @@ internal fun AgentRuntime.snapshotLocked(): JSONObject {
         .put("error", lastError ?: JSONObject.NULL)
         .put("output", if (currentGoal == "P6 demo: read input and write output") outputText() else JSONObject.NULL)
         .put("streamText", if (active && liveText.isNotEmpty()) liveText.toString() else JSONObject.NULL)
+        .put("repliesRejected", repliesRejected)
         .put(
             "backgroundDisplayId",
             if (scheduler.owns(id) && PhoneBridge.runUsesBackground() && PhoneBridge.runDisplayId() > 0) {

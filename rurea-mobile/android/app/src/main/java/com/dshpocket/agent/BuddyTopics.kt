@@ -137,109 +137,152 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
         db.delete("card", "title=?", arrayOf(title))
     }
 
+    /** What one stretch of chat came to. [read] is 0 when there was nothing to read or it has to wait. */
+    private class Step(val read: Int, val changes: List<String> = emptyList(), val unproven: Int = 0,
+                       val waiting: Boolean = false, val undo: String? = null)
+
+    /**
+     * Reads the chats since the last time, oldest first, and notes what is worth keeping. The place in the chats moves on
+     * only over what was really read: a long backlog goes stretch by stretch, and the rest is due next time.
+     */
     fun dream(
         turns: (Long, Set<String>) -> List<AgentThreadMessage>,
         todayIsoDate: String = currentIsoDate(),
-        semanticExtractor: ((String, List<SemanticDream.Card>, List<SemanticDream.Turn>) -> SemanticDream.Plan?)? = null,
+        now: Long = System.currentTimeMillis(),
+        reader: ((String, List<SemanticDream.Card>, List<SemanticDream.Turn>) -> SemanticDream.Reading)? = null,
     ): JSONObject {
-        val readSnapshot = transaction { db ->
+        val changes = mutableListOf<String>()
+        var unproven = 0
+        var undo: String? = null
+        var step = Step(0)
+        for (round in 0 until MAX_STRETCHES) {
+            step = readStretch(turns, todayIsoDate, now, undo, reader)
+            if (step.read == 0) {
+                if (round == 0) return state().put("notice", if (step.waiting) "这次没连上模型，聊天先留着，稍后再整理" else "没有新的可整理对话")
+                break
+            }
+            changes += step.changes
+            unproven += step.unproven
+            undo = undo ?: step.undo
+        }
+        val more = step.waiting || (step.read > 0 && transaction { place(it) }.let { (cursor, seen) -> turns(cursor, seen).isNotEmpty() })
+        val result = listOfNotNull(
+            if (changes.isEmpty()) "没有新内容要记" else changes.distinct().joinToString(" · "),
+            if (unproven > 0) "$unproven 条没找到你的原话，没有记" else null,
+            if (more) MORE_TO_READ else null,
+        ).joinToString(" · ")
+        return transaction { db ->
+            val old = state(db)
+            // The summary stands next to the undo button and says what undo takes back. A run that noted nothing only reports.
+            val undoable = if (changes.isEmpty() && old.getBoolean("canUndo")) old.getString("summary").removeSuffix(" · $MORE_TO_READ") else null
+            val summary = if (undoable == null) result else listOfNotNull(undoable, if (more) MORE_TO_READ else null).joinToString(" · ")
+            db.execSQL("UPDATE journal SET summary=?", arrayOf(summary))
+            state(db).also { if (undoable != null) it.put("notice", result) }
+        }
+    }
+
+    private fun place(db: SQLiteDatabase): Pair<Long, Set<String>> = db.rawQuery("SELECT cursor,anchors FROM journal", null).use { c ->
+        c.moveToFirst()
+        val anchors = JSONArray(c.getString(1))
+        c.getLong(0) to (0 until anchors.length()).map(anchors::getString).toSet()
+    }
+
+    private fun readStretch(
+        turns: (Long, Set<String>) -> List<AgentThreadMessage>,
+        todayIsoDate: String,
+        now: Long,
+        undo: String?,
+        reader: ((String, List<SemanticDream.Card>, List<SemanticDream.Turn>) -> SemanticDream.Reading)?,
+    ): Step {
+        fun List<JSONObject>.asCards() = map { SemanticDream.Card(it.getString("title"), it.getString("body"), it.getString("pin")) }
+        val (from, cardsForModel, stretch) = transaction { db ->
             val privacy = policy()
             refreshPrivacy(db, privacy)
             val safe = privacy.second
             val protectedTitles = withheldTitles(db)
-            val before = cards(db).filter { it.getString("title") !in protectedTitles && eligible(it, safe) }
-            val previous = db.rawQuery("SELECT cursor,anchors FROM journal", null).use { c ->
-                c.moveToFirst()
-                c.getLong(0) to JSONArray(c.getString(1))
-            }
-            val seen = (0 until previous.second.length()).map(previous.second::getString).toSet()
-            val recent = turns(previous.first, seen)
-            if (recent.isEmpty()) {
-                return@transaction Triple(state(db).put("notice", "没有新的可整理对话"), null, emptyList<AgentThreadMessage>())
-            }
-            val cardsForModel = before.map {
-                SemanticDream.Card(it.getString("title"), it.getString("body"), it.getString("pin"))
-            }
-            Triple(null, Triple(previous, cardsForModel, safe), recent)
+            val from = place(db)
+            val due = turns(from.first, from.second)
+            // The local rules cost nothing and read all at once. The model gets no more than one request can hold.
+            val size = if (reader == null) due.size else SemanticDream.batchSize(due.map(::forModel), safe)
+            Triple(from, cards(db).filter { it.getString("title") !in protectedTitles && eligible(it, safe) }.asCards(), due.take(size))
         }
-        readSnapshot.first?.let { return it }
-        val (previous, cardsForModel, _) = requireNotNull(readSnapshot.second)
-        val recent = readSnapshot.third
+        if (stretch.isEmpty()) return Step(0)
+        val shown = stretch.map(::forModel)
+        val lastAt = stretch.maxOf { it.at }
 
-        val recentTurns = recent.map {
-            SemanticDream.Turn(role = it.role, text = it.text, at = it.at, excludeFromMemory = it.excludeFromMemory)
+        // The model is asked outside the SQLite transaction, so that waiting for it never blocks the cards.
+        val plan = when (val reading = reader?.invoke(todayIsoDate, cardsForModel, shown)) {
+            is SemanticDream.Reading.Done -> reading.plan
+            SemanticDream.Reading.Interrupted -> return Step(0, waiting = true)
+            SemanticDream.Reading.OutOfReach -> if (SemanticDream.keepForLater(lastAt, now)) return Step(0, waiting = true) else null
+            SemanticDream.Reading.Rules, null -> null
         }
-        // Run optional semantic extraction outside the SQLite transaction so background LLM I/O never blocks DB access.
-        val semanticPlan = if (semanticExtractor != null) {
-            runCatching { semanticExtractor(todayIsoDate, cardsForModel, recentTurns) }.getOrNull()
-        } else null
 
         return transaction { db ->
+            // Someone else read on in the meantime: this stretch is done already.
+            if (place(db) != from) return@transaction Step(0)
             val privacy = policy()
             refreshPrivacy(db, privacy)
             val safe = privacy.second
             val protectedTitles = withheldTitles(db)
             val before = cards(db).filter { it.getString("title") !in protectedTitles && eligible(it, safe) }
-            val lastAt = recent.maxOf { it.at }
-            val seen = (0 until previous.second.length()).map(previous.second::getString).toSet()
-            val anchors = (if (lastAt == previous.first) seen else emptySet()) + recent.filter { it.at == lastAt }.map { it.anchor }
-
-            if (semanticPlan != null) {
-                val currentCards = before.map {
-                    SemanticDream.Card(it.getString("title"), it.getString("body"), it.getString("pin"))
-                }
-                val applied = SemanticDream.applyPlan(currentCards, semanticPlan, protectedTitles, safe)
-                if (applied.appliedCount > 0) {
-                    val snapshot = JSONObject().put("cards", JSONArray(before)).put("cursor", previous.first).put("anchors", previous.second)
-                    for (removed in applied.removedTitles) {
-                        if (removed !in protectedTitles) deleteCard(db, removed)
-                    }
-                    for (card in applied.cards) {
-                        if (card.title !in protectedTitles) write(db, card.title, card.body, card.pin, safe)
-                    }
-                    db.execSQL("UPDATE journal SET snapshot=?", arrayOf(snapshot.toString()))
-                }
-                val summary = if (applied.changes.isEmpty()) {
-                    "语义整理完成 · 无需变更"
-                } else {
-                    (applied.changes.distinct() + "跳过 ${applied.skippedCount} 条").joinToString(" · ")
-                }
-                db.execSQL("UPDATE journal SET cursor=?,anchors=?,summary=?", arrayOf(lastAt, JSONArray(anchors).toString(), summary))
-                return@transaction state(db)
-            }
-
-            // Offline / no-model / invalid-output fallback: deterministic local rule extraction.
+            val anchors = (if (lastAt == from.first) from.second else emptySet()) + stretch.filter { it.at == lastAt }.map { it.anchor }
             val changes = mutableListOf<String>()
-            val draft = before.associateBy { it.getString("title") }.mapValues { JSONObject(it.value.toString()) }.toMutableMap()
-            var duplicates = 0
-            for (turn in recent.filter { it.role == "user" && !it.excludeFromMemory && safe(it.text) }) for (fact in BuddyMemory.facts(turn.text)) {
-                if (fact.topic in protectedTitles) continue
-                val card = draft.getOrPut(fact.topic) { JSONObject().put("title", fact.topic).put("body", "").put("pin", "") }
-                val original = card.getString("body")
-                val lines = if (original.isEmpty()) mutableListOf() else original.lines().toMutableList()
-                val prefix = "- " + fact.key + "："
-                val matches = lines.filter { it.startsWith(prefix) }
-                val line = prefix + fact.value
-                if (line in matches && matches.size == 1) { duplicates++; continue }
-                val first = lines.indexOfFirst { it.startsWith(prefix) }
-                if (first < 0) lines.add(line) else {
-                    lines[first] = line
-                    for (i in lines.lastIndex downTo first + 1) if (lines[i].startsWith(prefix)) lines.removeAt(i)
+            var unproven = 0
+            if (plan != null) {
+                val applied = SemanticDream.applyPlan(before.asCards(), plan, shown, todayIsoDate, protectedTitles, safe)
+                if (applied.appliedCount > 0) {
+                    for (removed in applied.removedTitles) deleteCard(db, removed)
+                    for (card in applied.cards) write(db, card.title, card.body, card.pin, safe)
                 }
-                val body = lines.joinToString("\n")
-                if (body.length > 12000) continue
-                card.put("body", body)
-                changes += if (matches.isEmpty()) "新增「" + fact.key + "」" else "更新「" + fact.key + "」"
+                changes += applied.changes
+                unproven = applied.unprovenCount
+            } else {
+                changes += noteByRules(db, before, stretch, protectedTitles, safe)
             }
-            if (changes.isNotEmpty()) {
-                val snapshot = JSONObject().put("cards", JSONArray(before)).put("cursor", previous.first).put("anchors", previous.second)
-                for (card in draft.values) write(db, card.getString("title"), card.getString("body"), card.getString("pin"), safe)
-                db.execSQL("UPDATE journal SET snapshot=?", arrayOf(snapshot.toString()))
-            }
-            val summary = (changes.distinct() + "合并重复 $duplicates 条").joinToString(" · ")
-            db.execSQL("UPDATE journal SET cursor=?,anchors=?,summary=?", arrayOf(lastAt, JSONArray(anchors).toString(), summary))
-            state(db)
+            // One undo takes back the whole run, so it keeps the cards from before the first stretch.
+            val saved = undo ?: if (changes.isEmpty()) null else JSONObject().put("cards", JSONArray(before)).toString()
+            if (saved != null) db.execSQL("UPDATE journal SET snapshot=?", arrayOf(saved))
+            db.execSQL("UPDATE journal SET cursor=?,anchors=?", arrayOf(lastAt, JSONArray(anchors).toString()))
+            Step(stretch.size, changes, unproven, undo = saved)
         }
+    }
+
+    private fun forModel(turn: AgentThreadMessage) =
+        SemanticDream.Turn(role = turn.role, text = turn.text, at = turn.at, excludeFromMemory = turn.excludeFromMemory)
+
+    /** Without a model: sentences of a few fixed forms, such as “我喜欢……”. Returns what changed. */
+    private fun noteByRules(
+        db: SQLiteDatabase,
+        before: List<JSONObject>,
+        stretch: List<AgentThreadMessage>,
+        protectedTitles: Set<String>,
+        safe: (String) -> Boolean,
+    ): List<String> {
+        val changes = mutableListOf<String>()
+        val draft = before.associateBy { it.getString("title") }.mapValues { JSONObject(it.value.toString()) }.toMutableMap()
+        for (turn in stretch.filter { it.role == "user" && !it.excludeFromMemory && safe(it.text) }) for (fact in BuddyMemory.facts(turn.text)) {
+            if (fact.topic in protectedTitles) continue
+            val title = SemanticDream.cardFor(fact.topic, draft.keys)
+            val card = draft.getOrPut(title) { JSONObject().put("title", title).put("body", "").put("pin", "") }
+            val original = card.getString("body")
+            val lines = if (original.isEmpty()) mutableListOf() else original.lines().toMutableList()
+            val prefix = "- " + fact.key + "："
+            val matches = lines.filter { it.startsWith(prefix) }
+            val line = prefix + SemanticDream.dated(fact.value, turn.at)
+            if (line in matches && matches.size == 1) continue
+            val first = lines.indexOfFirst { it.startsWith(prefix) }
+            if (first < 0) lines.add(line) else {
+                lines[first] = line
+                for (i in lines.lastIndex downTo first + 1) if (lines[i].startsWith(prefix)) lines.removeAt(i)
+            }
+            val body = lines.joinToString("\n")
+            if (body.length > 12000) continue
+            card.put("body", body)
+            changes += if (matches.isEmpty()) "新增「" + fact.key + "」" else "更新「" + fact.key + "」"
+        }
+        if (changes.isNotEmpty()) for (card in draft.values) write(db, card.getString("title"), card.getString("body"), card.getString("pin"), safe)
+        return changes
     }
     /** All cards, and how far the chats have been read for them. */
     fun exportJson(): JSONObject = readableDatabase.let { db ->
@@ -262,6 +305,7 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
         refreshPrivacy(db, policy())
     }
 
+    /** Puts the cards back as they were before the last run. The chats of that run stay read, or the same mistake would come back. */
     fun undo(): JSONObject = transaction { db ->
         val privacy = policy()
         refreshPrivacy(db, privacy)
@@ -276,11 +320,15 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
             val title = row.getString("title")
             if (title !in withheld) write(db, title, row.getString("body"), row.getString("pin"), safe)
         }
-        db.execSQL("UPDATE journal SET snapshot=NULL,summary='已恢复整理前的主题卡',cursor=?,anchors=?", arrayOf(snapshot.getLong("cursor"), snapshot.getJSONArray("anchors").toString()))
+        db.execSQL("UPDATE journal SET snapshot=NULL,summary='已恢复整理前的主题卡'")
         state(db)
     }
 
     companion object {
+        /** Requests to the model in one run. The next run goes on from there. */
+        private const val MAX_STRETCHES = 3
+        private const val MORE_TO_READ = "还有聊天没读完，下次接着读"
+
         fun checkBackup(saved: JSONObject): List<JSONObject> {
             require(saved.getLong("cursor") >= 0 && saved.getJSONArray("anchors").length() <= 10_000)
             val rows = saved.getJSONArray("cards")

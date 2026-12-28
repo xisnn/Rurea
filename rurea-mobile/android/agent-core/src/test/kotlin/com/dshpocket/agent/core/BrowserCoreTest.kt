@@ -26,6 +26,17 @@ class BrowserCoreTest {
         }
     }
 
+    @Test
+    fun aSalesCountIsNotAPaymentButtonButTheWordsBesideItAre() {
+        fun click(label: String) = BrowserSecurityPolicy.decide(
+            BrowserMode.FULL_ACCESS, BrowserAction.CLICK, null, BrowserControl("ref-1", "a", label),
+        )
+        assertTrue(click("台灯 4000+人付款 包邮").allowed)
+        for (label in listOf("4000+人付款 去付款", "2人付款码", "¥30人付款", "下一页 / 立即付款")) {
+            assertEquals(label, "PAYMENT_HARD_DENIED", click(label).code)
+        }
+    }
+
     private fun project(controls: String = "[]", tables: String = "[]") =
         BrowserPageExtractor.project(
             """{"url":"https://example.org","documentId":"document","title":"Report","text":"Local news","controls":$controls,"tables":$tables}"""

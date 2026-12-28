@@ -53,7 +53,8 @@ function normalizeReplyFences(text: string) {
 type ParsedBlock =
   | (Extract<Block, { kind: 'heading' | 'paragraph' | 'quote' }> & { inlines: Inline[] })
   | (Extract<Block, { kind: 'list' }> & { itemInlines: Inline[][] })
-  | Extract<Block, { kind: 'code' | 'hr' | 'table' }>;
+  | (Extract<Block, { kind: 'table' }> & { headerInlines: Inline[][]; rowInlines: Inline[][][] })
+  | Extract<Block, { kind: 'code' | 'hr' }>;
 
 const styleCache = new WeakMap<object, Map<string, ReturnType<typeof makeStyles>>>();
 
@@ -100,6 +101,13 @@ export const MarkdownView = wrapMemo(function MarkdownView({
       }
       if (b.kind === 'list') {
         return { ...b, itemInlines: b.items.map((it) => parseInline(it)) };
+      }
+      if (b.kind === 'table') {
+        return {
+          ...b,
+          headerInlines: b.header.map((cell) => parseInline(cell)),
+          rowInlines: b.rows.map((row) => b.header.map((_, i) => parseInline(row[i] ?? ''))),
+        };
       }
       return b;
     });
@@ -217,17 +225,17 @@ const BlockView = wrapMemo(function BlockView({
       return (
         <View style={styles.table}>
           <View style={[styles.tr, styles.thead]}>
-            {block.header.map((c, i) => (
+            {block.headerInlines.map((cell, i) => (
               <Text raw key={i} style={[styles.th, styles.td]} numberOfLines={3} {...textProps}>
-                {c}
+                {inlineText(cell, styles, true)}
               </Text>
             ))}
           </View>
-          {block.rows.map((r, ri) => (
+          {block.rowInlines.map((row, ri) => (
             <View key={ri} style={styles.tr}>
-              {block.header.map((_, ci) => (
+              {row.map((cell, ci) => (
                 <Text raw key={ci} style={styles.td} numberOfLines={4} {...textProps}>
-                  {r[ci] ?? ''}
+                  {inlineText(cell, styles, true)}
                 </Text>
               ))}
             </View>
@@ -243,6 +251,7 @@ const BlockView = wrapMemo(function BlockView({
 function inlineText(
   parts: Inline[],
   styles: ReturnType<typeof makeStyles>,
+  inTable = false,
 ): React.ReactNode[] {
   return parts.map((p, i) => {
     switch (p.kind) {
@@ -260,7 +269,7 @@ function inlineText(
         );
       case 'code':
         return (
-          <Text raw key={i} style={styles.inlineCode}>
+          <Text raw key={i} style={[styles.inlineCode, inTable && styles.tdCode]}>
             {p.text}
           </Text>
         );
@@ -374,6 +383,7 @@ function makeStyles(tv: ReturnType<typeof useTheme>, reading: boolean, reply: bo
     tr: { flexDirection: 'row' },
     thead: { backgroundColor: C.bgCard },
     th: { fontWeight: tv.weight.semibold },
+    tdCode: { fontSize: tv.type.xs },
     td: {
       flex: 1,
       color: C.text,

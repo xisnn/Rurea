@@ -80,6 +80,7 @@ internal fun AgentRuntime.buildStreamUpdateLocked(immediate: Boolean): StreamUpd
         phase = visiblePhase(),
         step = currentStep,
         streamText = text,
+        repliesRejected = repliesRejected,
         thinkingText = thinking,
         thinkingLive = thinkingLive,
         thinkingMs = thinkingMsLocked(),

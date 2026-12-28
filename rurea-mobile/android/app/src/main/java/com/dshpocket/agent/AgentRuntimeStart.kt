@@ -232,6 +232,7 @@ private fun AgentRuntime.startRunLocked(goal: String? = null, attachmentIds: Set
     // this run is about to ask for.
     finishUnobserved = false
     liveText.setLength(0)
+    repliesRejected = 0
     liveThinking.setLength(0)
     thinkingStartedAt = 0L
     thinkingFinishedAt = 0L

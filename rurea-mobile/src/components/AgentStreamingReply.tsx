@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { AgentStreamingBubble } from './AgentStreamingBubble';
@@ -35,7 +35,12 @@ export function AgentStreamingReply({
   const targetLen = bubble.targetText.length;
   const instantReveal = reduceMotion || bubble.mode === 'settling' || bubble.mode === 'stopping';
   const [revealedLen, setRevealedLen] = useState(() => advanceRevealedLength(0, targetLen, instantReveal));
-  const text = instantReveal ? bubble.targetText : safeSlice(bubble.targetText, revealedLen);
+  // 每一步开始时原生端会清空上一句。先留着，等有新的字再换，否则正文每一步都会缩一下再长出来。
+  const lastWords = useRef('');
+  if (bubble.targetText) lastWords.current = bubble.targetText;
+  const text = !bubble.targetText && (bubble.mode === 'working' || bubble.mode === 'settling')
+    ? lastWords.current
+    : instantReveal ? bubble.targetText : safeSlice(bubble.targetText, Math.max(1, revealedLen));
 
   useEffect(() => {
     if (instantReveal || revealedLen > targetLen) {
@@ -55,7 +60,7 @@ export function AgentStreamingReply({
     if (active && text.length > 0) onAdvance();
   }, [active, onAdvance, text.length]);
 
-  if (bubble.mode === 'hidden') return null;
+  if (bubble.mode === 'hidden' || (bubble.mode === 'settling' && !text)) return null;
   const statusLabel =
     bubble.mode === 'settling' && settledLabel
       ? settledLabel

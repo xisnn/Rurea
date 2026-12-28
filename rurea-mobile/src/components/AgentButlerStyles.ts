@@ -635,6 +635,8 @@ export function makeAgentButlerStyles(tv: Theme) {
     usagePillWrap: {
       flexDirection: 'row',
       justifyContent: 'flex-start',
+      paddingHorizontal: tv.layout.screenPadding,
+      marginTop: tv.space.sm,
       marginBottom: tv.space.xs,
     },
     usagePill: {

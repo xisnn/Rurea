@@ -160,7 +160,7 @@ object BrowserSecurityPolicy {
         }
 
     fun isPaymentControl(control: BrowserControl): Boolean =
-        control.payment || isPaymentText(control.label)
+        control.payment || isPaymentText(SalesCountText.strip(control.label))
 
     fun decide(
         mode: BrowserMode,

@@ -90,7 +90,7 @@ fun AgentRuntime.compactActiveSession(): JSONObject {
             .put("summaryChars", existingSummary?.length ?: 0)
             .put("sessions", thread.sessionsStateJson())
     }
-    val toSummarize = turns.dropLast(keepRecent).filterNot { it.excludeFromMemory }.map { it.role to it.text }
+    val toSummarize = turns.dropLast(keepRecent).filterNot { it.excludeFromMemory }.map { it.role to it.textForSummary() }
     var usedModel = false
     var summaryText: String? = null
     val cfg = modelForThread().second

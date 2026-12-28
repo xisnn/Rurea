@@ -266,6 +266,7 @@ class AgentLoop(
             when (reply) {
                 is ModelReply.Text -> {
                     if (finalNotice != null) {
+                        observer.onReplyRejected()
                         messages += AgentMessage.Assistant(reply.text)
                         messages += AgentMessage.User(finalNotice, reminder = true)
                         continue

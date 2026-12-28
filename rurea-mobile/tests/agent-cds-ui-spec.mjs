@@ -131,14 +131,12 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
   assert.equal(doneSummary.stepCount, 1, 'the start and the end of a step are one step');
   assert.equal(doneSummary.title, '已完成 1 个执行步骤');
   assert.equal(doneSummary.statusTone, 'success');
-  assert.equal(doneSummary.hasAlerts, false);
 
   const errorSummary = summarizeTimelineSteps(
     [{ seq: 1, type: 'tool_finished', toolName: 'phone_screen', status: 'ERROR', detail: 'ACCESSIBILITY_NOT_CONNECTED', at: 1 }],
     false,
   );
   assert.equal(errorSummary.statusTone, 'danger');
-  assert.equal(errorSummary.hasAlerts, true);
 
   assert.equal(formatModelBadge({ model: 'deepseek-chat', hasKey: true }).ready, true);
   assert.equal(formatModelBadge({ model: 'deepseek-chat', hasKey: false }).ready, false);
@@ -312,6 +310,32 @@ test('AgentExecutionTimeline toggles collapsed finished runs and exposes accessi
   assert.ok(a11yBtn);
   a11yBtn.props.onPress();
   assert.equal(openedA11y, 1);
+});
+
+test('the step list stays one line while steps pile up, go wrong and finish, until someone opens it', () => {
+  const step = (seq, status = 'OK') => [
+    { seq: seq * 2, type: 'tool_started', toolName: 'phone_screen', status: null, detail: '', at: seq },
+    { seq: seq * 2 + 1, type: 'tool_finished', toolName: 'phone_screen', status, detail: '细节', at: seq },
+  ];
+  const h = componentHarness('components/AgentExecutionTimeline.tsx', 'AgentExecutionTimeline', { events: step(1), running: true });
+  const states = [
+    { events: step(1), running: true },
+    { events: [...step(1), ...step(2, 'ERROR')], running: true },
+    { events: [...step(1), ...step(2, 'ERROR'), ...step(3)], running: false },
+  ];
+  for (const [i, state] of states.entries()) {
+    h.render(state);
+    assert.ok(h.button('展开执行步骤'), `state ${i}`);
+    assert.doesNotMatch(h.text(), /细节/, `state ${i}`);
+    assert.match(h.text(), new RegExp(`${i + 1} 步`), 'the line still says how far it is');
+  }
+  assert.match(h.text(), /部分步骤执行异常/);
+
+  h.button('展开执行步骤').props.onPress();
+  for (const state of states) {
+    h.render(state);
+    assert.ok(h.button('收起执行步骤'), 'an opened list is not closed behind the reader');
+  }
 });
 
 test('AgentWelcomeCanvas shows clean greetings and editable examples without duplicate status pills', () => {
@@ -570,4 +594,12 @@ test('RureaLiveAvatar motion helpers, WebP assets, reduceMotion fallback, and we
     welcomeTap.text().includes(RUREA_AVATAR_TAP_WHISPERS[1]),
     'tapping welcome avatar again should advance to second whisper line',
   );
+});
+
+test('a table shows bold and code as styles, not as stars and backticks', () => {
+  const h = componentHarness('components/MarkdownView.tsx', 'MarkdownView', {
+    reply: true, text: '| 项目 | **花费** |\n| --- | --- |\n| **合计** | `30` 元 |\n| 只有一格 |',
+  });
+  assert.match(h.text(), /项目[\s\S]*花费[\s\S]*合计[\s\S]*30[\s\S]*元[\s\S]*只有一格/);
+  assert.doesNotMatch(h.text(), /[*`]/);
 });

@@ -59,7 +59,7 @@ const EXPECTED = {
   'TcpKeepalivePolicyTest.kt': 7,
   'ScrollFallbackPolicyTest.kt': 4,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
-  'BrowserCoreTest.kt': 13,
+  'BrowserCoreTest.kt': 14,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 20,
@@ -208,8 +208,10 @@ const EXPECTED = {
   // R27.11：总结要点 / 提炼待办结构化解析与纯文本回退。
   'FloatingQuickCardEngineTest.kt': 3,
   'SelfStyleDreamTest.kt': 6,
-  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 原生本地视频理解契约与采样策略（4）。
-  'SemanticDreamTest.kt': 6,
+  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4）
+  // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
+  'SemanticDreamTest.kt': 17,
+  'SpokenDatesTest.kt': 10,
   'VideoInspectPolicyTest.kt': 4,
   // R27.13 副屏资料搜索：增量读屏回执与树质量读字（17）/ 视觉双角色与证据账本核查（18）/
   // 不可逆硬拒、页数预算、屏幕诊断、停滞熔断与唯一执行入口（18）/ 资料研究编排、任务卡与运行记录（16）。

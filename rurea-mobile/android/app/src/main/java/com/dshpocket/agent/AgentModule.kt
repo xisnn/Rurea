@@ -363,6 +363,7 @@ class AgentModule(internal val react: ReactApplicationContext) : ReactContextBas
             .put("phase", update.phase)
             .put("step", update.step)
             .put("streamText", update.streamText ?: JSONObject.NULL)
+            .put("repliesRejected", update.repliesRejected)
             .put("thinkingText", update.thinkingText ?: JSONObject.NULL)
             .put("thinkingLive", update.thinkingLive)
             .put("thinkingMs", update.thinkingMs ?: JSONObject.NULL)
