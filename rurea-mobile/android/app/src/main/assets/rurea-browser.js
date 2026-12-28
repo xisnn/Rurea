@@ -95,6 +95,25 @@
     registry.guarded = true;
   }
   if (request.op === 'guard') return {ok:true};
+  // No finger is on the screen, so the browser drops a new window without a word. It opens in this tab, as for a tap.
+  function clickHere(el) {
+    const leaves = name => !!name && !/^_(?:self|parent|top)$/i.test(name) && !document.querySelector('iframe[name="' + CSS.escape(name) + '"],frame[name="' + CSS.escape(name) + '"]');
+    const base = document.querySelector('base[target]')?.target, link = el.closest('a[href]'), open = window.open, undo = [];
+    for (const [node, name] of [[link, 'target'], [el.form, 'target'], [el.form && el, 'formtarget']]) {
+      const own = node?.getAttribute(name);
+      if (!node || !leaves(own ?? (name === 'target' && base))) continue;
+      node.setAttribute(name, '_self');
+      undo.push(() => own === null ? node.removeAttribute(name) : node.setAttribute(name, own));
+    }
+    // A page may have locked window.open. Then it stays as it is and the click still happens.
+    Reflect.set(window, 'open', (address, name, ...rest) => {
+      if (!leaves(name || '_blank')) return open.call(window, address, name, ...rest);
+      const next = address ? new URL(address, document.baseURI) : null;
+      if (next && /^https?:$/.test(next.protocol)) location.assign(next.href);
+      return window;
+    });
+    try { el.click(); } finally { Reflect.set(window, 'open', open); undo.forEach(restore => restore()); }
+  }
   const nodes = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')).filter(visible).slice(0,250);
   const controls = nodes.map(describe);
   const root = document.querySelector('main,article,[role="main"]') || document.body;
@@ -123,7 +142,7 @@
   if (control.isPassword) return {error:'PASSWORD_FIELD_DENIED'};
   if (request.op==='click') {
     if (control.type==='file') return {error:'BROWSER_USE_WORKSPACE_UPLOAD'};
-    el.click();
+    clickHere(el);
   } else if (request.op==='type') {
     if (el.readOnly || !(el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && ['text','email','url','tel','search','number'].includes(el.type)))) return {error:'BROWSER_FIELD_DENIED'};
     el.value=request.text;

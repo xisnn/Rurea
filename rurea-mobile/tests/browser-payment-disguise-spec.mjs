@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {loadPage, skipWithoutBrowser as skip} from './support/real-browser.mjs';
 
 // The page script decides from layout and style, so it is tried in a real browser, offline, on a page made here.
 const script = fs.readFileSync(path.join(import.meta.dirname, '../android/app/src/main/assets/rurea-browser.js'), 'utf8');
@@ -43,18 +43,7 @@ const allowed = {
   'picture without words': ['<button name="b1"><img width="80" height="30"></button>', 'b1'],
 };
 
-function browserPath() {
-  const under = (base, ...rest) => base && path.join(base, ...rest);
-  return [
-    process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    ...[process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].flatMap(base => [
-      under(base, 'Google/Chrome/Application/chrome.exe'), under(base, 'Microsoft/Edge/Application/msedge.exe'),
-    ]),
-  ].find(file => file && fs.existsSync(file));
-}
-
-function tryButtons(browser, sections) {
+async function tryButtons(sections) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'rurea-buttons-'));
   try {
     const page = path.join(folder, 'page.html');
@@ -75,26 +64,18 @@ out.id = 'result';
 out.textContent = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(found))));
 document.body.append(out);
 </script>`);
-    const shown = spawnSync(browser, [
-      '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions', '--host-resolver-rules=MAP * ~NOTFOUND',
-      ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-      `--user-data-dir=${path.join(folder, 'profile')}`, '--dump-dom', pathToFileURL(page).href,
-    ], {encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024});
-    const result = /<pre id="result">([^<]+)<\/pre>/.exec(shown.stdout || '');
-    assert.ok(result, `the browser gave no result: ${shown.error || shown.stderr}`);
+    const shown = await loadPage(pathToFileURL(page).href);
+    const result = /<pre id="result">([^<]+)<\/pre>/.exec(shown);
+    assert.ok(result, 'the page script did not finish');
     return JSON.parse(Buffer.from(result[1], 'base64').toString('utf8'));
   } finally {
     fs.rmSync(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
   }
 }
 
-const browser = browserPath();
-const skip = browser || process.env.CI ? false : 'no Chrome or Edge on this computer';
-
-test('a payment button is refused whatever it pretends to be, and harmless ones still work', {skip}, () => {
-  assert.ok(browser, 'CI needs Chrome for this test');
+test('a payment button is refused whatever it pretends to be, and harmless ones still work', {skip}, async () => {
   const names = [...Object.keys(refused), ...Object.keys(allowed)];
-  const found = tryButtons(browser, [...Object.values(refused), ...Object.values(allowed).map(([html]) => html)]);
+  const found = await tryButtons([...Object.values(refused), ...Object.values(allowed).map(([html]) => html)]);
   assert.equal(found.length, names.length);
   for (const {index, label, payment, error, reached} of found) {
     const name = names[index];
