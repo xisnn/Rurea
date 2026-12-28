@@ -31,8 +31,8 @@ internal fun AgentRuntime.dream(background: Boolean = false): JSONObject {
     return topics.dream(
         turns = { after, seen -> thread.safeTurns(buddyId, after, 400, seen = seen) },
         todayIsoDate = todayIso,
-        semanticExtractor = { today, currentCards, recentTurns ->
-            extractSemanticDreamPlan(config, today, currentCards, recentTurns, background)
+        reader = config?.let { model ->
+            { today, currentCards, recentTurns -> readForCards(model, today, currentCards, recentTurns, background) }
         },
     ).also { runCatching { rebuildWelcomeCache() } }
 }
@@ -50,17 +50,17 @@ private fun AgentRuntime.refineSelfStyle(background: Boolean) {
     }
 }
 
-private fun AgentRuntime.extractSemanticDreamPlan(
-    config: ModelConfig?,
+private fun AgentRuntime.readForCards(
+    config: ModelConfig,
     todayIso: String,
     currentCards: List<SemanticDream.Card>,
     recentTurns: List<SemanticDream.Turn>,
     background: Boolean,
-): SemanticDream.Plan? {
-    if (config == null) return null
-    if (background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused())) return null
+): SemanticDream.Reading {
+    fun interrupted() = background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused())
+    if (interrupted()) return SemanticDream.Reading.Interrupted
     val safe = thread.memoryPolicy().second
-    val request = SemanticDream.buildRequest(todayIso, currentCards, recentTurns, safe) ?: return null
+    val request = SemanticDream.buildRequest(todayIso, currentCards, recentTurns, safe) ?: return SemanticDream.Reading.Rules
     val dreamConfig = config.copy(
         maxOutputTokens = SemanticDream.DREAM_MAX_OUTPUT_TOKENS,
         thinkingEffort = ThinkingEffort.OFF,
@@ -68,13 +68,14 @@ private fun AgentRuntime.extractSemanticDreamPlan(
     val transport = UrlConnectionTransport(
         timeoutCapMs = SemanticDream.DREAM_TIMEOUT_MS.toInt(),
         cancelled = {
-            !thread.hasSession(threadId) ||
-                (background && (anyActive() || schedules.quietNow() || AgentSettingsStore(app).paused()))
+            !thread.hasSession(threadId) || interrupted()
         },
     )
-    val reply = runCatching { CloudModelClient(dreamConfig, transport).complete(request) }.getOrNull()
-    val text = (reply as? ModelReply.Text)?.text ?: return null
-    return SemanticDream.parsePlan(text, safe)
+    return when (val reply = runCatching { CloudModelClient(dreamConfig, transport).complete(request) }.getOrNull()) {
+        is ModelReply.Text -> SemanticDream.parsePlan(reply.text, safe)?.let(SemanticDream.Reading::Done) ?: SemanticDream.Reading.Rules
+        is ModelReply.Calls -> SemanticDream.Reading.Rules
+        is ModelReply.Failure, null -> if (interrupted()) SemanticDream.Reading.Interrupted else SemanticDream.Reading.OutOfReach
+    }
 }
 
 private fun AgentRuntime.welcomeCacheFile(): File =

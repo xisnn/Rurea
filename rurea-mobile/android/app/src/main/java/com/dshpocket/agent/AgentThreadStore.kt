@@ -42,6 +42,10 @@ data class AgentThreadMessage(
     val modelContext: String? = null,
 )
 
+/** The text for a summary, which is read on later days: “下周六” gets its date there. */
+internal fun AgentThreadMessage.textForSummary(): String =
+    if (role == "user") com.dshpocket.agent.core.SemanticDream.dated(text, at) else text
+
 internal fun modelTimeSuffix(label: String?) = com.dshpocket.agent.core.ModelUserText.timeSuffix(label)
 
 /**
@@ -1021,7 +1025,7 @@ class AgentThreadStore internal constructor(
             if (summary != null && (!summaryFilter()(summary) || session.archivedRows().any { it.excludeFromMemory })) {
                 session.compactedSummary = ContextCompactor.summarizeConversationTurns(session.archivedRows().filter {
                     !it.excludeFromMemory && it.role != "voice_marker"
-                }.map { it.role to it.text }.toList(), maxSummaryChars = MAX_SUMMARY_CHARS).ifBlank { null }
+                }.map { it.role to it.textForSummary() }.toList(), maxSummaryChars = MAX_SUMMARY_CHARS).ifBlank { null }
             }
             trimSessionMessages(session, System.currentTimeMillis())
         }
@@ -1227,7 +1231,7 @@ class AgentThreadStore internal constructor(
             session.archived.added += removed
             removed.attachments.mapTo(session.compactedAttachmentIds) { it.id }
             total -= removed.text.length
-            val summaryText = removed.text.ifBlank {
+            val summaryText = removed.textForSummary().ifBlank {
                 if (removed.attachments.isNotEmpty()) {
                     "[附件: ${removed.attachments.joinToString("、") { it.name }}]"
                 } else {

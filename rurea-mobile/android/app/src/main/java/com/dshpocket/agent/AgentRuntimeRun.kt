@@ -186,7 +186,9 @@ internal fun AgentRuntime.executeRun(
         // 当前轮用户消息尾部的确定性上下文块注入。它随 modelContext 一起持久化，
         // 跨轮回放逐字节一致 —— 既保住 systemPrompt 100% 字节不变，又不会让历史消息变字节。
         // 旧对话只回放文字，看不到用过的工具；把上一轮的执行记录也放进这一块，同样随消息原样保存。
+        // “下周六”是哪天由程序算好附上，不让模型自己数。
         val dynamicContext = dynamicContextBlock(thread.projectOf(targetSessionId), clockLabel) +
+            com.dshpocket.agent.core.ModelUserText.dayNote(cleanGoal, clockLabel) +
             com.dshpocket.agent.core.EarlierTools.note(targetSessionId?.let(thread::lastRunIn)?.let(runs::snapshot))
         val effectiveGoal = composeModelUserText(
             cleanGoal,
@@ -487,7 +489,8 @@ internal fun AgentRuntime.executeRun(
                         val (appendix, images) = attachmentStore.buildModelPayload(task.attachments)
                         lock.withLock { quickPassGoal += "\n" + task.goal; updateQuickPassRunLocked() }
                         val privateTurn = protectInput(task.goal, appendix, task.attachments)
-                        val body = listOf(task.goal, appendix).filter { it.isNotBlank() }.joinToString("\n\n")
+                        val body = listOf(task.goal, appendix).filter { it.isNotBlank() }.joinToString("\n\n") +
+                            com.dshpocket.agent.core.ModelUserText.dayNote(task.goal, steerClock)
                         Triple(task, AgentMessage.User(body, images), privateTurn)
                     }
                     if (recordThread && (claimed.first != null || steered.isNotEmpty())) emitThreadChanged()

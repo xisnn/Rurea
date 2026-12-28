@@ -1,5 +1,7 @@
 package com.dshpocket.agent.core
 
+import java.time.LocalDate
+
 /**
  * R27.12：用户消息「发给模型」的唯一拼装函数。
  *
@@ -14,6 +16,17 @@ package com.dshpocket.agent.core
  * 敏感轮次不得持久化这份上下文；存储层负责在写入及旧数据重载时将其清除。
  */
 object ModelUserText {
+
+    /**
+     * The days meant by words such as 下周六 in the user's [text], counted from the local date at the start of [clockLabel].
+     * On a phone a model once took the Saturday of the same week for it. Part of the checkpoint, so it is stored and replayed with the message.
+     */
+    fun dayNote(text: String, clockLabel: String?): String {
+        val today = runCatching { LocalDate.parse(clockLabel.orEmpty().take(10)) }.getOrNull() ?: return ""
+        val days = SpokenDates.explainInChat(text, today) ?: return ""
+        return "\n[App record, not written by the user: the days meant in the user's words, counted from the local date, with weeks starting on Monday: $days. " +
+            "Use these days and do not count them yourself.${if (" or " in days) " Where two are possible, take the one that makes sense and name its date." else ""}]"
+    }
 
     /** Fallback body when the user sent only attachments and no typed text. */
     const val ATTACHMENT_ONLY_BODY = "请仔细查看我上传的附件内容，并结合你的分析直接帮助我处理或回答。"

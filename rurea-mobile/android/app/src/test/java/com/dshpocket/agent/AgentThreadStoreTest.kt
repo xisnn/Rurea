@@ -270,6 +270,17 @@ class AgentThreadStoreTest {
         assertNull("a row without a task says nothing about tools", store.lastRunIn("default"))
     }
 
+    @Test fun `a summary read later still says which day was meant`() {
+        val store = open(directory())
+        store.appendToSession("default", "user", "必须记住明天去体检")
+        store.appendToSession("default", "assistant", "好的，明天提醒你")
+        val said = java.time.Instant.ofEpochMilli(store.list().first().at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        repeat(50) { store.appendToSession("default", "user", "普通记录 $it") }
+        val summary = store.compactionContext("default").summary.orEmpty()
+        assertTrue(summary, "- [用户] 必须记住${said.plusDays(1)}（明天）去体检" in summary)
+        assertTrue("words of the model stay as they are", "好的，明天提醒你" in summary)
+    }
+
     @Test fun `reply to an archived private prompt stays private`() {
         val dir = directory()
         val index = MemoryIndex()

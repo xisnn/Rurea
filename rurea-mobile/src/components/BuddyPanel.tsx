@@ -11,6 +11,7 @@ import {typography} from '../design/typography';
 import {BuddyAvatar, builtinAvatars} from './BuddyAvatar';
 import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from './MotionModal';
 import {MotionPressable} from './MotionPressable';
+import {useDialog} from './RureaDialog';
 import {SlideSegmented} from './SlideSegmented';
 import {SoulPersonaEditor} from './SoulPersonaEditor';
 import {ThemedTextInput} from './ThemedTextInput';
@@ -67,6 +68,7 @@ export function BuddyPanel({
   onDispatch: () => void;
 }) {
   const tv = useTheme();
+  const showDialog = useDialog();
   const c = tv.colors;
   const styles = useMemo(() => makeStyles(tv), [tv]);
   const id = session?.id ?? null;
@@ -191,9 +193,25 @@ export function BuddyPanel({
 
   const runDream = () =>
     void work(async () => {
-      await agentClient.buddy<Memory & {notice?: string}>(id, 'dream');
+      const done = await agentClient.buddy<Memory & {notice?: string}>(id, 'dream');
       await reload();
+      setNotice(done.notice ?? '');
     });
+
+  const undoDream = () =>
+    showDialog('撤回上次整理？', '主题卡会回到上次整理之前。那次记下的内容会去掉，以后也不会再从那段聊天里记。', [
+      {text: '取消', style: 'cancel'},
+      {
+        text: '撤回',
+        style: 'destructive',
+        onPress: () =>
+          void work(async () => {
+            await agentClient.buddy(id, 'undo');
+            setCard(null);
+            await reload();
+          }),
+      },
+    ]);
 
   const remove = (keep: boolean) =>
     void work(async () => {
@@ -367,7 +385,9 @@ export function BuddyPanel({
               <>
                 <View style={styles.sectionCard}>
                   {toggleRow('dream', '闲时做梦', '空闲时安静沉淀对话里的长期记忆')}
+                  {!!data?.summary && <Text style={styles.hint}>上次整理 · {data.summary}</Text>}
                   <View style={styles.formActions}>
+                    {data?.canUndo && button('撤回上次整理', undoDream)}
                     {button('立即整理', runDream)}
                   </View>
                 </View>
