@@ -587,6 +587,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
 
           {compactVisibility.showThinking ? (
             <AgentThinkingAccordion
+              key={`thinking:${snapshot?.runId ?? ''}`}
               thinkingText={snapshot?.thinkingText}
               live={Boolean(snapshot?.thinkingLive)}
               durationMs={snapshot?.thinkingMs}
@@ -628,6 +629,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
 
           {compactVisibility.showExecutionTimeline ? (
             <AgentExecutionTimeline
+              key={`steps:${snapshot?.runId ?? ''}`}
               events={visibleTimelineEvents}
               running={running}
               onOpenAccessibility={

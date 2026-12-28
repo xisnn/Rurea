@@ -309,6 +309,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     /** Set when a run ended while no service had registered a callback yet. */
     internal var finishUnobserved by process::finishUnobserved
     internal val liveText = StringBuilder()
+    /** Replies of this run that failed the check. The chat keeps the last words between two steps, but never these. */
+    internal var repliesRejected = 0
     internal val liveThinking = StringBuilder()
     internal var thinkingStartedAt: Long = 0L
     internal var thinkingFinishedAt: Long = 0L
@@ -331,6 +333,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val phase: String,
         val step: Int,
         val streamText: String?,
+        val repliesRejected: Int,
         val thinkingText: String?,
         val thinkingLive: Boolean,
         val thinkingMs: Long?,

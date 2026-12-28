@@ -448,6 +448,17 @@ test('R27.19 idle compact avatar hides the online dot and keeps active and setup
   assert.equal(taps, 1);
 });
 
+test('a drawer inside a drawer puts no second colour under its content', () => {
+  const h = componentHarness('components/CollapsibleDrawer.tsx', 'CollapsibleDrawer', {
+    title: '步骤', open: true, plain: true, onToggle() {}, children: '内容',
+  });
+  assert.equal(flattenStyle(h.render().props.style).backgroundColor, undefined);
+  h.button('步骤').props.onPressIn();
+  assert.equal(flattenStyle(h.render().props.style).backgroundColor, h.theme.colors.fillControl, 'a press is still answered');
+  const timeline = readFileSync(new URL('../src/components/AgentExecutionTimeline.tsx', import.meta.url), 'utf8');
+  assert.equal(timeline.split('<CollapsibleDrawer').length, timeline.split('<CollapsibleDrawer plain').length);
+});
+
 test('drawer highlights the group, exposes content on toggle and respects reduced motion', () => {
   const h = componentHarness('components/CollapsibleDrawer.tsx', 'CollapsibleDrawer', {
     title: '文件', open: false, onToggle() {}, children: '内容',

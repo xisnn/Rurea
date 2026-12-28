@@ -97,6 +97,15 @@ internal fun AgentRuntime.runObserver(
             emitStream(update)
         }
 
+        override fun onReplyRejected() {
+            emitStream(lock.withLock {
+                if (!active) return
+                liveText.setLength(0)
+                repliesRejected += 1
+                buildStreamUpdateLocked(immediate = true)
+            })
+        }
+
         override fun onUsage(usage: TokenUsage) {
             if (model !is CloudModelClient) recordRunAttempt(id, ModelAttempt(usage))
         }

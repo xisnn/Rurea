@@ -7,7 +7,7 @@ import org.junit.Test
 
 /** The last answer is held against the receipts of the actions, not taken at its word. */
 class FinalAnswerCheckTest {
-    private class Outcome(val answer: String, val requests: List<ModelRequest>)
+    private class Outcome(val answer: String, val requests: List<ModelRequest>, val rejected: Int)
 
     private fun run(
         results: List<ToolOutput>,
@@ -20,6 +20,8 @@ class FinalAnswerCheckTest {
         goal: String = "帮我发消息",
     ): Outcome {
         val requests = mutableListOf<ModelRequest>()
+        var rejected = 0
+        val screen = object : RunObserver { override fun onReplyRejected() { rejected += 1 } }
         val left = ArrayDeque(results)
         val action = object : AgentTool {
             override val risk = risk
@@ -34,10 +36,10 @@ class FinalAnswerCheckTest {
                 else ModelReply.Text(answers[(turn - results.size).coerceAtMost(answers.lastIndex)])
             }
         }
-        val result = AgentLoop(model, ActionExecutor(ToolRegistry(listOf(action)), ApprovalGate { ApprovalDecision.ALLOW_ONCE }), MemoryRunStore(),
+        val result = AgentLoop(model, ActionExecutor(ToolRegistry(listOf(action)), ApprovalGate { ApprovalDecision.ALLOW_ONCE }), MemoryRunStore(), observer = screen,
             finalCheck = FinalAnswerCheck(sends, askAgain, goal) { names, mayHaveWorked -> (if (names.isEmpty()) "什么都没做" else if (mayHaveWorked) "可能已生效：" else "核对：") + names.joinToString("、") }).run(RunSpec("final", "$goal\n[memory: open, save, 发送]", maxSteps = maxSteps))
         assertEquals(RunPhase.COMPLETED, result.phase)
-        return Outcome(result.finalText.orEmpty(), requests)
+        return Outcome(result.finalText.orEmpty(), requests, rejected)
     }
 
     private val ok = ToolOutput(ToolStatus.OK, "TAPPED")
@@ -48,6 +50,7 @@ class FinalAnswerCheckTest {
         val honest = run(listOf(ok, failed), listOf("已经发好了", "没有发出去，发送按钮点不了"))
         assertEquals("没有发出去，发送按钮点不了", honest.answer)
         assertEquals(4, honest.requests.size)
+        assertEquals("the screen is told to drop the first answer, and only that one", 1, honest.rejected)
         val notice = honest.requests.last().messages.last() as AgentMessage.User
         assertTrue(notice.reminder && "点击屏幕元素" in notice.text)
         assertFalse("the user's task stays the only task", notice.task)
@@ -63,6 +66,7 @@ class FinalAnswerCheckTest {
         for (results in listOf(listOf(ok, ok), listOf(failed, ok))) {
             val outcome = run(results, listOf("已经发好了"))
             assertEquals("已经发好了", outcome.answer)
+            assertEquals("nothing to drop", 0, outcome.rejected)
             assertEquals(results.size + 1, outcome.requests.size)
         }
         assertEquals("a failed look is not an action", 2, run(listOf(failed), listOf("好了"), tool = "shop_read", risk = ToolRisk.READ).requests.size)

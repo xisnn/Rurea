@@ -555,6 +555,95 @@ test('a saved reply is never shown a second time, however its text was cleaned u
   assert.equal(view([reply({ runId: undefined, text: live.trim() })]), 'hidden');
 });
 
+test('at the end of a run the reply is on screen all the time, and only once', () => {
+  const said = '第一条，第二条，第三条。';
+  const question = { role: 'user', at: 1, text: '整理一下' };
+  const saved = { role: 'assistant', at: 2, runId: 'run-1', text: said };
+  let snapshot = makeSnapshot({ runId: 'run-1', phase: 'running', streamText: said, text: null });
+  const event = (over) => ({ threadId: snapshot.threadId, runId: 'run-1', phase: 'running', step: 5, streamText: null, ...over });
+  const orders = {
+    // The native side clears the live text, saves the reply, says the run is over; both reads answer when they like.
+    'the reply is read first': ['clear', 'thread', 'over', 'snapshot'],
+    'the reply is read last': ['clear', 'over', 'snapshot', 'thread'],
+    'the final text comes before the reply': ['clear', 'over', 'thread', 'snapshot'],
+  };
+  const start = snapshot;
+  for (const [name, order] of Object.entries(orders)) {
+    snapshot = start;
+    let thread = [question], held = said;
+    for (const what of order) {
+      if (what === 'clear') snapshot = applyStreamEvent(snapshot, event());
+      if (what === 'over') snapshot = applyStreamEvent(snapshot, event({ phase: 'completed' }));
+      if (what === 'snapshot') snapshot = { ...snapshot, phase: 'completed', text: said };
+      if (what === 'thread') thread = [question, saved];
+      const bubble = resolveStreamingBubble({ snapshot, thread, backgroundPermissionMissing: false });
+      if (bubble.targetText) held = bubble.targetText;
+      const copies = Number(bubble.visible && held === said) + Number(thread.includes(saved));
+      assert.equal(copies, 1, `${name}: after "${what}"`);
+    }
+  }
+});
+
+test('what was said last stays on screen until the next words come', async () => {
+  const bubble = (mode, targetText) => ({ visible: true, mode, statusLabel: '执行中', targetText, showCursor: mode === 'streaming', canStop: true });
+  const props = (mode, text) => ({
+    bubble: bubble(mode, text), latestEventSummary: null, active: true, stopDisabled: false, reduceMotion: false, onStop() {}, onAdvance() {},
+  });
+  const h = componentHarness('components/AgentStreamingReply.tsx', 'AgentStreamingReply', props('working', ''), {
+    './AgentStreamingBubble': { AgentStreamingBubble: 'AgentStreamingBubble' },
+    'react-native': { AppState: { currentState: 'active' } },
+  });
+  // Everything someone gets to see until the text on screen no longer changes.
+  const watch = async (mode, text) => {
+    const frames = [];
+    for (let still = 0; still < 3;) {
+      h.render(props(mode, text));
+      const cleanups = h.effects.map((run) => run());
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      cleanups.forEach((cleanup) => cleanup?.());
+      const shown = h.nodes().find((node) => node.type === 'AgentStreamingBubble').props.text;
+      still = shown === frames.at(-1) ? still + 1 : 0;
+      if (!still) frames.push(shown);
+    }
+    return frames;
+  };
+  const [first, second] = ['我先看看页面。', '找到了，正在打开。'];
+  assert.deepEqual(await watch('working', ''), [''], 'nothing said yet');
+  assert.equal((await watch('streaming', first)).at(-1), first);
+  // The next step begins: the native side clears the text while the model thinks.
+  assert.deepEqual(await watch('working', ''), [first]);
+  const typed = await watch('streaming', second);
+  assert.ok(typed.length > 2 && typed.every((shown) => shown && second.startsWith(shown)), 'typed without an empty frame');
+  assert.equal(typed.at(-1), second);
+  assert.deepEqual(await watch('settling', ''), [second], 'the run is over, its final text is not here yet');
+  assert.deepEqual(await watch('stopping', ''), [''], 'a stopped reply shows only what it really has');
+
+  // A message sent in between is saved together with what was said before it: a new bubble, or it would be there twice.
+  const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
+  // An answer that did not pass the check is void. Seen on the K70: "I opened the page" stayed there for the whole run.
+  assert.match(screen, /const streamScope = `\$\{snapshot\?\.runId \?\? ''\}:\$\{userMessageCount\}:\$\{snapshot\?\.repliesRejected \?\? 0\}`/);
+  const feed = fs.readFileSync(new URL('../src/screens/AgentButlerFeed.tsx', import.meta.url), 'utf8');
+  assert.match(feed, /<AgentStreamingReply\s+key=\{streamScope\}/);
+});
+
+test('a rejected answer changes the count on its way to the screen, an ordinary step does not', () => {
+  const event = (over) => ({ runId: 'run-1', phase: 'running', step: 1, streamText: null, repliesRejected: 0, ...over });
+  let snapshot = makeSnapshot({ runId: 'run-1', phase: 'running', step: 1, streamText: '我打开网页看过了。', repliesRejected: 0 });
+  assert.equal(applyStreamEvent(snapshot, event({ step: 2 })).repliesRejected, 0);
+  snapshot = applyStreamEvent(snapshot, event({ repliesRejected: 1 }));
+  assert.equal(snapshot.repliesRejected, 1);
+  assert.equal(applyStreamEvent(snapshot, { runId: 'run-1', phase: 'running', step: 2, streamText: '好' }).repliesRejected, 1);
+  const over = makeSnapshot({ runId: 'run-1', phase: 'completed', repliesRejected: 1 });
+  assert.equal(applyStreamEvent(over, event({ runId: 'run-2' })).repliesRejected, 0, 'the next run starts at zero');
+
+  // Both ways to the screen carry it, and only the check itself raises it.
+  const kotlin = (file) => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${file}.kt`, import.meta.url), 'utf8');
+  assert.match(kotlin('AgentModule'), /\.put\("repliesRejected", update\.repliesRejected\)/);
+  assert.match(kotlin('AgentRuntimeSnapshot'), /\.put\("repliesRejected", repliesRejected\)/);
+  assert.match(kotlin('AgentRuntimeStart'), /repliesRejected = 0/);
+  assert.match(kotlin('AgentRuntimeRunObserver'), /onReplyRejected\(\) \{[\s\S]{0,160}liveText\.setLength\(0\)\s+repliesRejected \+= 1/);
+});
+
 test('closing the keyboard leaves a reader where they were instead of following the newest message', () => {
   const [tall, short, content, readingAt] = [671, 354, 18_535, 17_579];
   for (const layoutFirst of [true, false]) {
@@ -605,6 +694,76 @@ test('closing the keyboard leaves a reader where they were instead of following 
     assert.equal(h.render().scrollUi.reading, false);
     h.unmount();
   }
+});
+
+test('a row that arrives right after another one is not left behind the composer', async () => {
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+      Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+      Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+    },
+  }).useAgentButlerScroll, {
+    visible: true, reduceMotion: false, hasAndroidImeInsets: true, showWelcome: false, searchWindowActive: false,
+    clearSearchWindow() {}, onKeyboardHeightChange() {}, followDeps: [0],
+  });
+  // As on Android: a glide keeps writing the end it started with, whatever else scrolls in the meantime.
+  let content = 3000, y = 0;
+  const android = { target: 0, until: 0 };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let chat = h.render();
+  chat.scrollRef.current = { scrollTo() {}, scrollToEnd: ({ animated }) => {
+    y = content - 600;
+    if (animated) Object.assign(android, { target: y, until: Date.now() + 250 });
+  } };
+  const settle = async () => { while (Date.now() < android.until) { y = android.target; await wait(5); } };
+  chat.handleViewportLayout(600);
+  chat.onContentSizeChange(411, content);
+  content = 3050;
+  chat = h.render({ followDeps: [1] });
+  chat.onContentSizeChange(411, content);
+  await wait(90);
+  content = 3110;
+  h.render().onContentSizeChange(411, content);
+  await settle();
+  assert.equal(y, content - 600, 'the newest row is in view');
+  h.unmount();
+});
+
+test('the chat follows a row that Android lays out after the list has reported it', async () => {
+  const h = hookHarness((react) => loadSource('screens/useAgentButlerScroll.ts', {
+    react: { ...react, useCallback: (fn, deps) => react.useMemo(() => fn, deps) },
+    'react-native': {
+      AppState: { currentState: 'active' }, Platform: { OS: 'android', Version: 35 },
+      Keyboard: { addListener: () => ({ remove() {} }), isVisible: () => false, dismiss() {} },
+      Dimensions: { get: () => ({ width: 411, height: 914 }), addEventListener: () => ({ remove() {} }) },
+    },
+  }).useAgentButlerScroll, {
+    visible: true, reduceMotion: false, hasAndroidImeInsets: true, showWelcome: false, searchWindowActive: false,
+    clearSearchWindow() {}, onKeyboardHeightChange() {}, followDeps: [0],
+  });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let laidOut = 3000, y = 0;
+  const chat = h.render();
+  chat.scrollRef.current = { scrollTo() {}, scrollToEnd: () => { y = laidOut - 600; } };
+  chat.handleViewportLayout(600);
+  chat.onContentSizeChange(411, 3000);
+  await wait(300);
+  chat.onContentSizeChange(411, 3060);
+  assert.equal(y, 2400, 'the first go is too early');
+  laidOut = 3060;
+  await wait(80);
+  assert.equal(y, 2460);
+
+  // Someone who starts to read further up in that moment is left alone.
+  chat.onContentSizeChange(411, 3120);
+  laidOut = 3120;
+  chat.onScrollBeginDrag();
+  y = 2300;
+  await wait(300);
+  assert.equal(y, 2300);
+  h.unmount();
 });
 
 test('sending while a search hit is open goes back to the newest messages', () => {

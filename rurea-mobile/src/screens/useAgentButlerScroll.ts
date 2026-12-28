@@ -29,6 +29,10 @@ export interface ButlerScrollUiState {
 
 const isAppForeground = () => AppState.currentState === 'active';
 
+// Android may still have the old height when it is told to go to the end, because the list reports a new
+// row before the row is laid out. Go there again once it is; the second time is for a busy phone.
+const SETTLE_MS = [50, 250];
+
 export function useAgentButlerScroll(params: {
   visible: boolean;
   reduceMotion: boolean;
@@ -68,6 +72,8 @@ export function useAgentButlerScroll(params: {
   const userMomentumRef = useRef(false);
   const kbLiftTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const attentionCardYRef = useRef({ approval: 0, handoff: 0 });
+
+  const settleTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   const autoScrollUntilRef = useRef(0);
 
@@ -120,16 +126,16 @@ export function useAgentButlerScroll(params: {
     if (!visible || searchWindowActive) return;
     if (nearBottomRef.current) {
       const timer = setTimeout(() => {
-        if (isAppForeground() && nearBottomRef.current) {
-          scrollToLatest(!reduceMotion);
-        }
+        // Never a glide here: Android does not stop one for a plain scroll, so a row that arrives
+        // meanwhile would stay hidden behind the composer.
+        if (isAppForeground() && nearBottomRef.current) scrollToLatest(false);
       }, 60);
       return () => clearTimeout(timer);
     }
     setScrollUi((prev) => (prev.hasNewBelow ? prev : { ...prev, hasNewBelow: true }));
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, searchWindowActive, reduceMotion, ...followDeps]);
+  }, [visible, searchWindowActive, ...followDeps]);
 
   const clearKbLiftTimers = useCallback(() => {
     for (const t of kbLiftTimersRef.current) clearTimeout(t);
@@ -307,10 +313,17 @@ export function useAgentButlerScroll(params: {
       scrollContentHeightRef.current = contentHeight;
       if (visible && !searchWindowActive && nearBottomRef.current && isAppForeground()) {
         scrollToLatest(false);
+        for (const timer of settleTimersRef.current) clearTimeout(timer);
+        settleTimersRef.current = SETTLE_MS.map((ms) => setTimeout(() => {
+          if (nearBottomRef.current && !userDraggingRef.current && isAppForeground()) scrollToLatest(false);
+        }, ms));
       }
     },
     [scrollToLatest, searchWindowActive, visible],
   );
+  useEffect(() => () => {
+    for (const timer of settleTimersRef.current) clearTimeout(timer);
+  }, [searchWindowActive, visible]);
 
   return {
     scrollUi,

@@ -1,11 +1,11 @@
 /**
  * Rurea × CDS 独立思考折叠面板：
- * - 运行思考中自动展开并显示轻微脉动与动态计时；思考结束切换正文或工具后自动收起；
- * - 用户可随时手动展开/收起阅读或一键复制推理过程；
+ * - 始终只占一行：思考中显示轻微脉动与动态计时，不自动展开。聊天页贴着底部，每步一开一合整页都会跟着跳；
+ * - 用户可随时手动展开/收起或一键复制；展开后高度固定，思考中自动跟到最新一句，手动上翻就停在原处；
  * - 零外露调试符号，全部遵循主题语义色与等宽字体。
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Text } from '../i18n/native';
 
 import { MotionPressable as Pressable } from './MotionPressable';
@@ -15,6 +15,9 @@ import { WaveDots } from './WaveDots';
 import { useMotionPreference } from '../design/motion';
 import { useTheme } from '../design/theme';
 import { formatThinkingDuration } from '../core/agentR4';
+import { distanceFromBottom } from '../core/scrollFollow';
+
+const AT_END_PX = 24;
 
 export function AgentThinkingAccordion({
   thinkingText,
@@ -27,22 +30,18 @@ export function AgentThinkingAccordion({
 }) {
   const tv = useTheme();
   const styles = useMemo(() => makeStyles(tv), [tv]);
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const reduced = useMotionPreference();
-  const prevLiveRef = useRef(live);
-
-  useEffect(() => {
-    if (live && !prevLiveRef.current) {
-      setUserExpanded(null);
-    }
-    prevLiveRef.current = live;
-  }, [live]);
+  const bodyRef = useRef<ScrollView>(null);
+  const followRef = useRef(true);
+  // 思考中文字越来越多，框的高度先定死；两步之间停下来也不缩回去，展开着看不会推动下面的正文。
+  const fixedRef = useRef(false);
+  if (expanded && live) fixedRef.current = true;
 
   const cleanText = thinkingText?.trim() ?? '';
   if (!cleanText && !live) return null;
 
-  const expanded = userExpanded ?? live;
   const durationLabel = formatThinkingDuration(durationMs);
 
   const handleCopy = () => {
@@ -52,10 +51,22 @@ export function AgentThinkingAccordion({
     setTimeout(() => setCopied(false), 1400);
   };
 
+  const readPosition = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    followRef.current = distanceFromBottom({
+      contentHeight: nativeEvent.contentSize.height,
+      offsetY: nativeEvent.contentOffset.y,
+      viewportHeight: nativeEvent.layoutMeasurement.height,
+    }) < AT_END_PX;
+  };
+
   return (
     <View style={styles.wrap}>
       <View style={styles.card}>
-        <CollapsibleDrawer open={expanded} onToggle={() => setUserExpanded(!expanded)}
+        <CollapsibleDrawer plain open={expanded} onToggle={() => {
+          followRef.current = true;
+          fixedRef.current = false;
+          setExpanded(!expanded);
+        }}
           accessibilityLabel={expanded ? '收起思考过程' : '展开思考过程'}
           headerStyle={styles.head}
           header={<>
@@ -74,7 +85,17 @@ export function AgentThinkingAccordion({
             </View>
           </>}>
           <View style={styles.body}>
-            <ScrollView nestedScrollEnabled style={styles.bodyScroll}>
+            <ScrollView
+              ref={bodyRef}
+              nestedScrollEnabled
+              style={[styles.bodyScroll, fixedRef.current ? styles.bodyScrollFixed : null]}
+              onScrollBeginDrag={() => { followRef.current = false; }}
+              onScrollEndDrag={readPosition}
+              onMomentumScrollEnd={readPosition}
+              onContentSizeChange={() => {
+                if (live && followRef.current) bodyRef.current?.scrollToEnd({ animated: false });
+              }}
+            >
               <Text raw={!!cleanText} selectable style={styles.bodyText}>
                 {cleanText || '正在整理推理思路…'}
               </Text>
@@ -102,10 +123,11 @@ const makeStyles = (tv: ReturnType<typeof useTheme>) => {
   const C = tv.colors;
   return StyleSheet.create({
     wrap: {
-      marginBottom: tv.space.xs,
+      paddingHorizontal: tv.layout.screenPadding,
+      marginTop: tv.space.md,
     },
     card: {
-      borderRadius: tv.radius.md,
+      borderRadius: tv.radius.lg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,
       backgroundColor: C.surfaceElevated,
@@ -158,6 +180,9 @@ const makeStyles = (tv: ReturnType<typeof useTheme>) => {
     },
     bodyScroll: {
       maxHeight: 190,
+    },
+    bodyScrollFixed: {
+      height: 190,
     },
     bodyText: {
       color: C.textSecondary,

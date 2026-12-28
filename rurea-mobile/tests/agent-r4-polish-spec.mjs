@@ -8,7 +8,7 @@
  *      - 5 项本机自检（模型/无障碍/悬浮窗/通知/电池优化）构造与动作映射；
  *      - applyStreamEvent 对 thinkingText / thinkingLive / thinkingMs / usage 的同步合并与切 run 清空；
  *   2. CDS 组件行为（componentHarness）：
- *      - AgentThinkingAccordion 运行中默认展开 -> 完成后自动收起、手动切换、三主题适配；
+ *      - AgentThinkingAccordion 始终只占一行、手动展开后高度固定并跟到最新一句、三主题适配；
  *      - AgentModelEffortSheet 5 档推理强度切换与多模型方案选择回调；
  *      - AgentHealthChecklistCard 5 项就绪计数与系统设置跳转回调；
  *   3. 跨层接线与安全边界（agent-core / app Kotlin / RN / App isolation）。
@@ -216,30 +216,55 @@ test('applyStreamEvent carries thinking state and token usage without cross-run 
   assert.equal(nextRun.usage, null);
 });
 
-test('AgentThinkingAccordion stays expanded while live, collapses when finished, and toggles cleanly', () => {
+test('AgentThinkingAccordion never opens by itself, and an opened box keeps its height while the thinking grows', () => {
+  const scrolled = [];
   const h = componentHarness('components/AgentThinkingAccordion.tsx', 'AgentThinkingAccordion', {
     thinkingText: '正在对比本地目录与日程清单…',
     live: true,
     durationMs: 1200,
   });
+  const thinking = (steps, live) => ({ thinkingText: '想一想。'.repeat(steps), live, durationMs: steps * 1200 });
 
   assert.match(h.text(), /正在思考/);
   assert.match(h.text(), /1\.2s/);
-  assert.ok(h.button('收起思考过程'));
-  assert.match(h.text(), /正在对比本地目录/);
-
-  h.render({
-    thinkingText: '正在对比本地目录与日程清单…完成筛选。',
-    live: false,
-    durationMs: 2400,
-  });
+  // Every step thinks, stops and thinks again. The chat follows its end, so none of that may change the height.
+  for (const [steps, live] of [[1, true], [1, false], [2, true], [2, false]]) {
+    h.render(thinking(steps, live));
+    assert.ok(h.button('展开思考过程'), `step ${steps}, live ${live}`);
+    assert.doesNotMatch(h.text(), /想一想/);
+  }
   assert.match(h.text(), /思考过程/);
   assert.match(h.text(), /2\.4s/);
-  assert.ok(h.button('展开思考过程'));
 
+  const box = () => h.nodes().find((node) => node.type === 'ScrollView');
+  const height = () => Object.assign({}, ...[box().props.style].flat(9).filter(Boolean)).height;
+  h.render(thinking(3, true));
   h.button('展开思考过程').props.onPress();
-  h.render();
-  assert.ok(h.button('收起思考过程'));
+  for (const [steps, live] of [[3, true], [3, false], [4, true], [40, true]]) {
+    h.render(thinking(steps, live));
+    assert.ok(h.button('收起思考过程'), 'an opened box is not closed behind the reader');
+    assert.equal(height(), 190, `step ${steps}, live ${live}`);
+  }
+
+  // The box shows the newest thought, unless the reader has scrolled up in it.
+  const at = (offset) => ({ nativeEvent: { contentSize: { height: 900 }, contentOffset: { y: offset }, layoutMeasurement: { height: 190 } } });
+  box().props.ref.current = { scrollToEnd: (options) => scrolled.push(options.animated) };
+  box().props.onContentSizeChange();
+  assert.deepEqual(scrolled, [false]);
+  box().props.onScrollBeginDrag();
+  box().props.onScrollEndDrag(at(300));
+  box().props.onContentSizeChange();
+  assert.equal(scrolled.length, 1, 'reading further up is left alone');
+  box().props.onMomentumScrollEnd(at(705));
+  box().props.onContentSizeChange();
+  assert.equal(scrolled.length, 2);
+
+  // Opened after the thinking is over, a short text gets a short box.
+  h.button('收起思考过程').props.onPress();
+  h.render(thinking(1, false));
+  h.button('展开思考过程').props.onPress();
+  h.render(thinking(1, false));
+  assert.equal(height(), undefined);
 
   for (const colors of [tokens.lightPalette, tokens.warmPalette, tokens.darkPalette]) {
     h.theme.colors = colors;

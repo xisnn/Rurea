@@ -112,6 +112,7 @@ export function applyStreamEvent(
       phase: event.phase,
       step: event.step,
       streamText: event.streamText,
+      repliesRejected: event.repliesRejected ?? 0,
       thinkingText: event.thinkingText ?? null,
       thinkingLive: event.thinkingLive ?? false,
       thinkingMs: event.thinkingMs ?? null,
@@ -138,6 +139,7 @@ export function applyStreamEvent(
       ? {events: [...(prev.events ?? []), progress].slice(-40)} : {}),
     step: sameRun ? Math.max(prev.step, event.step) : event.step,
     streamText: event.streamText,
+    ...(event.repliesRejected !== undefined ? { repliesRejected: event.repliesRejected } : {}),
     ...(event.thinkingText !== undefined ? { thinkingText: event.thinkingText } : {}),
     ...(event.thinkingLive !== undefined ? { thinkingLive: event.thinkingLive } : {}),
     ...(event.thinkingMs !== undefined ? { thinkingMs: event.thinkingMs } : {}),
@@ -214,6 +216,9 @@ export function resolveStreamingBubble({
 
   const streamText = snapshot.streamText ?? '';
 
+  // The reply is saved a moment before the run is reported as over. From then on the saved copy is the one to show.
+  if (last?.role === 'assistant' && last.runId && last.runId === snapshot.runId) return hidden;
+
   if (isActiveAgentPhase(phase)) {
     const stepSuffix = snapshot.step ? ` · 第 ${snapshot.step} 步` : '';
     const bgSuffix = snapshot.backgroundDisplayId ? ' · 后台屏' : '';
@@ -252,12 +257,14 @@ export function resolveStreamingBubble({
 
   // Only the final reply carries the run id. Never compare its text: the saved copy is trimmed and
   // redacted and may end with a progress summary, and the reply would then be shown twice.
-  if (phase === 'completed' && snapshot.text?.trim() && savedReplies.length === 0) {
+  // The final text arrives after the phase, with the next snapshot. An empty target keeps what is on screen until
+  // then: hiding it for that moment would throw the page back by the height of the whole reply.
+  if (phase === 'completed' && savedReplies.length === 0) {
     return {
       visible: true,
       mode: 'settling',
       statusLabel: 'Rurea',
-      targetText: snapshot.text,
+      targetText: snapshot.text?.trim() ? snapshot.text : '',
       showCursor: false,
       canStop: false,
       ...deliveryState,

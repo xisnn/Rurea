@@ -437,7 +437,6 @@ export interface TimelineStepSummary {
   title: string;
   stepCount: number;
   statusTone: 'brand' | 'success' | 'warning' | 'danger';
-  hasAlerts: boolean;
 }
 
 export function summarizeTimelineSteps(
@@ -449,7 +448,6 @@ export function summarizeTimelineSteps(
       title: running ? '正在规划步骤…' : '暂无工具调用记录',
       stepCount: 0,
       statusTone: running ? 'brand' : 'success',
-      hasAlerts: false,
     };
   }
 
@@ -470,7 +468,6 @@ export function summarizeTimelineSteps(
 
   // A finished step is reported twice, when it starts and when it ends: count what the list shows.
   const stepCount = pairTimelineSteps(events).length;
-  const hasAlerts = hasError || hasWarning;
 
   if (running) {
     const activeMeta = describeAgentTool(latestActiveTool ?? events[events.length - 1]?.toolName);
@@ -478,7 +475,6 @@ export function summarizeTimelineSteps(
       title: `正在${activeMeta.title}…`,
       stepCount,
       statusTone: hasError ? 'danger' : 'brand',
-      hasAlerts,
     };
   }
 
@@ -487,7 +483,6 @@ export function summarizeTimelineSteps(
       title: `部分步骤执行异常（共 ${stepCount} 步）`,
       stepCount,
       statusTone: 'danger',
-      hasAlerts: true,
     };
   }
   if (hasWarning) {
@@ -495,14 +490,12 @@ export function summarizeTimelineSteps(
       title: `已拦截或中止部分动作（共 ${stepCount} 步）`,
       stepCount,
       statusTone: 'warning',
-      hasAlerts: true,
     };
   }
   return {
     title: `已完成 ${stepCount} 个执行步骤`,
     stepCount,
     statusTone: 'success',
-    hasAlerts: false,
   };
 }
 
