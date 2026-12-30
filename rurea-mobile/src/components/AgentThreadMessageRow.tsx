@@ -277,6 +277,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
             <View style={styles.miniAppMeta}>
               <Text raw style={styles.menuLabel} numberOfLines={1}>{app.name}</Text>
               {app.description ? <Text raw style={styles.menuDesc} numberOfLines={2}>{app.description}</Text> : null}
+              {app.checkProblems ? <Text style={[styles.menuDesc, styles.menuTagTextWarn]}>{`做好后试开了一次，有 ${app.checkProblems} 处报错`}</Text> : null}
             </View>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="打开小工具" feedback="button" onPress={() => onOpenMiniApp?.(app)}

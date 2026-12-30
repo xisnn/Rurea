@@ -43,6 +43,12 @@ export function buildMiniAppEditDraft(app: { id: string; name: string }): string
   return `请修改小工具「${name}」（miniappId: ${app.id}）：先用 miniapp_read_source 看现有代码，再用 miniapp_patch 只改需要改的地方，其余功能、样式和已有数据都保持不变。\n我想调整：`;
 }
 
+/** The errors themselves stay with the app: the partner reads them together with the code. */
+export function buildMiniAppFixDraft(app: { id: string; name: string }): string {
+  const name = app.name.trim() || app.id;
+  return `小工具「${name}」（miniappId: ${app.id}）用的时候出错了，请帮我修好：先用 miniapp_read_source 看代码和记下来的报错（errors_while_used），找到原因，再用 miniapp_patch 只改有问题的地方，其余功能、样式和已有数据都保持不变。`;
+}
+
 export function formatMiniAppBadge(app: { recordCount?: number; kvCount?: number }): string {
   const records = app.recordCount ?? 0;
   const kv = app.kvCount ?? 0;

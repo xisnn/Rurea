@@ -22,6 +22,7 @@ const {
   buildMiniAppAiModePatch,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
+  buildMiniAppFixDraft,
   buildMiniAppNetworkTogglePatch,
   buildMiniAppPermissionPromptModel,
   chunkMiniAppPairs,
@@ -44,14 +45,17 @@ const {
 } = loadPureTs('src/core/agentSkills.ts');
 
 const android = 'android/app/src/main/java/com/dshpocket/agent/';
-const view = read(android + 'MiniAppView.kt');
+// The page itself is shared with the trial that opens it after a change.
+const pageKt = read(android + 'MiniAppPage.kt');
+const view = read(android + 'MiniAppView.kt') + pageKt;
 
 test('sandbox rejects external requests/navigation, serves same-origin private media, and exposes data + haptic + photo API', async () => {
   for (const setting of ['allowFileAccess','allowContentAccess','allowFileAccessFromFileURLs','allowUniversalAccessFromFileURLs','javaScriptCanOpenWindowsAutomatically','domStorageEnabled']) assert.ok(view.includes(setting + ' = false'));
   for (const guard of ['blockNetworkLoads = true', 'shouldInterceptRequest', 'shouldOverrideUrlLoading', "connect-src 'none'", "form-action 'none'", "frame-src 'none'", 'withPage(id, lease)', 'MiniAppStore.parseMediaPath']) assert.ok(view.includes(guard));
-  assert.ok(view.includes('request?.isForMainFrame == true && request.method == "GET" && request.url.toString() == pageUrl && firstLoad.compareAndSet(true, false)'));
+  assert.ok(view.includes('request?.isForMainFrame == true && request.method == "GET" && request.url.toString() == pageUrl && page.firstLoad.compareAndSet(true, false)'));
   assert.ok(view.includes("img-src 'self' https://$pageHost data:"));
-  assert.ok(view.includes('ByteArrayInputStream(document)'));
+  assert.ok(view.includes('"sandbox allow-scripts allow-forms; default-src'), 'a form may call its own page, form-action keeps it there');
+  assert.ok(view.includes('ByteArrayInputStream(page.document)'));
   assert.ok(view.includes('view.loadUrl(pageUrl)'));
   // Clean canvas by default: no permanent local-storage banner, only shown on block or error.
   assert.ok(view.includes('visibility = View.GONE'));
@@ -60,7 +64,7 @@ test('sandbox rejects external requests/navigation, serves same-origin private m
   assert.ok(view.includes('performHapticFeedback'));
   assert.ok(view.includes('if (reduced || !alive.get())'));
 
-  const raw = view.match(/<script>([\s\S]+?)<\/script>/)[1].replace('$callbackToken', '__testCb');
+  const raw = view.match(/<script>([\s\S]+?)<\/script>/)[1].replace('$callbackToken', '__testCb').replace('$prelude', '');
   const calls = [];
   const pickRequests = [];
   const fetchRequests = [];
@@ -677,4 +681,124 @@ test('the version list says what each change did and restores only after a confi
   await settle();
   assert.deepEqual(calls.find(call => call[0] === 'restore'), ['restore', 'water', 3]);
   assert.equal(calls.filter(call => call[0] === 'list').length, 2, 'the shelf is read again');
+});
+
+/** Runs the script every mini app starts with. `fire` calls what it listens to on the page. */
+function startPage(host = {}) {
+  const raw = pageKt.match(/<script>([\s\S]+?)<\/script>/)[1].replace('$callbackToken', '__testCb').replace('$prelude', '');
+  const problems = [];
+  const window = {};
+  const heard = {};
+  vm.runInNewContext(raw, {
+    window,
+    MiniAppHost: {call: () => '{"error":"坏了"}', blocked() {}, problem: json => problems.push(JSON.parse(json)), ...host},
+    addEventListener: (type, run) => { (heard[type] ??= []).push(run); },
+  });
+  return {window, problems, fire: (type, event) => heard[type].forEach(run => run(event))};
+}
+const element = (tagName, fields = {}) => {
+  const el = {tagName, type: '', innerText: '', getAttribute: () => null, ...fields};
+  el.closest = () => el;
+  return el;
+};
+
+test('a mini app reports what goes wrong, with the place and the button pressed before it', () => {
+  const {problems, fire, window} = startPage();
+  fire('error', {message: 'Uncaught SyntaxError: x', lineno: 40, colno: 3});
+  assert.deepEqual(problems[0], {kind: 'error', message: 'Uncaught SyntaxError: x', after: '', line: 40, col: 3, stack: ''});
+
+  fire('click', {target: element('BUTTON', {innerText: ' 保存 '})});
+  fire('error', {message: 'Uncaught TypeError: y', lineno: 41, colno: 1, error: {stack: 'TypeError: y\n at index.html:41:1'}});
+  assert.equal(problems[1].after, '保存');
+  assert.match(problems[1].stack, /index\.html:41:1/);
+  // A picture that does not load is no script error.
+  fire('error', {target: element('IMG')});
+  assert.equal(problems.length, 2);
+
+  fire('unhandledrejection', {reason: Object.assign(new Error('没有网络'), {code: 'NETWORK_ERROR'})});
+  fire('unhandledrejection', {reason: 'plain text'});
+  fire('unhandledrejection', {});
+  assert.deepEqual(problems.slice(2).map(p => [p.kind, p.message, p.code]), [
+    ['rejection', 'Error: 没有网络', 'NETWORK_ERROR'], ['rejection', 'plain text', ''], ['rejection', '', ''],
+  ]);
+
+  assert.equal(window.confirm('删除？'), false);
+  assert.equal(window.prompt('名字'), null);
+  assert.equal(window.alert('好了'), undefined);
+  assert.deepEqual(problems.slice(5).map(p => [p.kind, p.message]), [['dialog', 'confirm'], ['dialog', 'prompt'], ['dialog', 'alert']]);
+  fire('securitypolicyviolation', {blockedURI: 'https://cdn.example.com/a.js', effectiveDirective: 'script-src-elem', lineNumber: 9});
+  assert.equal(problems.at(-1).message, 'https://cdn.example.com/a.js (script-src-elem)');
+});
+
+test('what the user typed is never in a report, and a page that fails in a loop does not flood it', () => {
+  const {problems, fire} = startPage();
+  fire('click', {target: element('INPUT', {type: 'text', value: '我的秘密', placeholder: '写点什么'})});
+  fire('error', {message: 'a'});
+  fire('click', {target: element('INPUT', {type: 'password', value: '1234'})});
+  fire('error', {message: 'b'});
+  fire('click', {target: element('INPUT', {type: 'submit', value: '提交'})});
+  fire('error', {message: 'c'});
+  assert.deepEqual(problems.map(p => p.after), ['写点什么', 'password', '提交']);
+  for (let i = 0; i < 500; i++) fire('error', {message: 'again'});
+  assert.equal(problems.filter(p => p.message === 'again').length, 20);
+  for (let i = 0; i < 500; i++) fire('error', {message: 'other ' + i});
+  assert.ok(problems.length < 40);
+  // The report itself must never be what breaks the page.
+  startPage({problem() { throw new Error('closed'); }}).fire('error', {message: 'x'});
+});
+
+test('the trial shares the page with the user but never the records, the network or the model', () => {
+  const trial = read(android + 'MiniAppTrialRunner.kt');
+  assert.ok(trial.includes('MiniAppPage(') && trial.includes('MiniAppPage.lockDown(') && trial.includes('MiniAppPage.Client('));
+  assert.ok(trial.includes('store.copyTo(appId'));
+  assert.ok(trial.includes('MiniAppBridge(\n                    copy, appId'));
+  for (const real of ['MiniAppPublicClient', 'MiniAppAiExecutor', 'MiniAppAudioPlayer', 'MiniAppPhotoPicker', 'performHapticFeedback']) {
+    assert.ok(!trial.includes(real), `the trial must not use ${real}`);
+  }
+  const run = read(android + 'AgentRuntimeRun.kt');
+  assert.ok(run.includes('trial = miniAppTrial') && run.includes('problems = miniAppProblems'));
+  assert.ok(read(android + 'MiniAppView.kt').includes('override fun onRenderProcessGone'));
+});
+
+test('an app that fails while it is open says so once and leads to the chat', async () => {
+  const drafts = [];
+  let left = 0;
+  const h = componentHarness('screens/MiniAppRunner.tsx', 'MiniAppRunner', {id: 'water', title: '喝水', sourceSessionId: 's1'}, {
+    'react-native': {requireNativeComponent: name => name, Pressable: 'Pressable'},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({bottom: 0})},
+    '../components/Header': {Header: 'Header'},
+    '../components/MotionModal': {MotionModal: 'MotionModal', SheetPanel: 'SheetPanel', SheetScrim: 'SheetScrim', SheetContentScrollView: 'SheetContentScrollView'},
+    '../components/MotionPressable': {MotionPressable: 'Pressable'},
+    '../components/RureaDialog': {useDialog: () => () => {}},
+    '../nav/NavHost': {useNav: () => ({push() {}, popToRoot() { left++; }})},
+    '../core/agentSkills': {setPendingMiniAppIntent: intent => drafts.push(intent)},
+    '../design/typography': {typography: {}},
+    './outpostBridge': {getOutpostAgentNative: () => ({})},
+  });
+  const runner = () => h.find(node => node.type === 'RureaMiniAppView');
+  assert.doesNotMatch(h.text(), /出了点错/);
+  runner().props.onProblem();
+  h.render();
+  assert.match(h.text(), /小工具出了点错/);
+  const source = read('src/screens/MiniAppRunner.tsx');
+  assert.ok(source.indexOf('<Runner\n') < source.indexOf("problem === 'shown'"), 'the notice must not push the page down under the finger');
+  h.button('去聊天里修').props.onPress();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].sourceSessionId, 's1');
+  assert.match(drafts[0].draft, /errors_while_used/);
+  assert.equal(left, 1);
+  h.button('先不管').props.onPress();
+  h.render();
+  runner().props.onProblem();
+  h.render();
+  assert.doesNotMatch(h.text(), /出了点错/, 'dismissed once is enough for this opening');
+  assert.equal(drafts.length, 1);
+});
+
+test('the request to repair names the app, keeps the data and leaves the error text to the tool', () => {
+  const draft = buildMiniAppFixDraft({id: 'water', name: ' 喝水 '});
+  for (const part of ['「喝水」', 'miniappId: water', 'miniapp_read_source', 'errors_while_used', 'miniapp_patch', '已有数据都保持不变']) assert.ok(draft.includes(part), part);
+  const row = read('src/components/AgentThreadMessageRow.tsx');
+  assert.ok(row.includes('app.checkProblems ?'));
 });

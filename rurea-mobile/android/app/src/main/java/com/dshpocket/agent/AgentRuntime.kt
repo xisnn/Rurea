@@ -141,6 +141,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val reminders = AgentReminderStore(app)
         val schedules = AgentScheduledTasks.get(app)
         val miniApps = com.dshpocket.agent.core.MiniAppStore(File(app.noBackupFilesDir, "mini-apps").toPath())
+        val miniAppProblems = com.dshpocket.agent.core.MiniAppProblemLog(File(app.noBackupFilesDir, "mini-apps/mini-apps-problems.json").toPath(), miniApps)
+        val miniAppTrial = MiniAppTrialRunner(app, miniApps)
         val miniAppAiRateGuard = com.dshpocket.agent.core.MiniAppAiRateGuard()
         val peopleContext = AgentPeopleStore(app)
         fun buddy(id: String) = buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, thread::memoryPolicy) }
@@ -211,6 +213,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     }
     internal val miniApps = process.miniApps
     internal val miniAppAiRateGuard = process.miniAppAiRateGuard
+    internal val miniAppProblems = process.miniAppProblems
+    internal val miniAppTrial = process.miniAppTrial
     internal val outputs = files?.outputs ?: process.outputs
     internal val browser by lazy { RureaBrowserManager(app, workspace, outputs, threadId) }
     internal fun browserForSession() = synchronized(attachmentLifecycle) {

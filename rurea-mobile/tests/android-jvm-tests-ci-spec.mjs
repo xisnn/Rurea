@@ -181,7 +181,7 @@ const EXPECTED = {
   'CaptureTrayTest.kt': 11,
   'VoiceCallTest.kt': 11,
   'DuplexVoiceTest.kt': 9,
-  'ToolPacksAndHistoryTest.kt': 12,
+  'ToolPacksAndHistoryTest.kt': 13,
   'EarlierToolsTest.kt': 4,
   'FinalAnswerCheckTest.kt': 10,
   'OutgoingPrivacyTest.kt': 5,

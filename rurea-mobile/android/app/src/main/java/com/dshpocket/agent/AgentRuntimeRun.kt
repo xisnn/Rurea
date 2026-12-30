@@ -243,6 +243,8 @@ internal fun AgentRuntime.executeRun(
             iconLoader = miniAppIconLoader(attachments),
             sourceSessionId = targetSessionId,
             sourceBuddyId = buddyId ?: skillBuddyId,
+            trial = miniAppTrial,
+            problems = miniAppProblems,
         ) { summary ->
             val card = MiniAppShortcuts.enrichSummaryWithIconUri(miniApps, JSONObject(summary.toString()))
             miniAppCards[card.getString("id")] = card

@@ -27,6 +27,22 @@ class ToolPacksAndHistoryTest {
         modes = mapOf("browser" to "off"); assertEquals(base, names()); assertEquals(ToolStatus.DENIED, call("browser_open").status)
         assertEquals(ToolStatus.DENIED, call("use_pack", "browser").status)
     }
+    @Test fun theModelIsToldWhatAMiniAppIsUnlessThePackIsOff() {
+        val tools = listOf("workspace_write", "miniapp_create", "doc_a").map(::tool)
+        var state = PackSelection(emptyMap(), emptyList())
+        fun packs(of: List<AgentTool> = tools) = SessionToolPacks(of, { state }, { _, _ -> state })
+        val closed = packs().catalog()
+        assertTrue(closed, closed.startsWith("\nuse_pack / drop_pack: miniapps,office\n"))
+        // Only the name "miniapps" made the model write an HTML file when the user asked for a 小工具.
+        for (part in listOf("小工具", "change or repair", "HTML file", "program for a computer")) assertTrue(part, closed.contains(part))
+        // The start of every request stays the same while packs are opened, or the model's cache is lost.
+        state = PackSelection(emptyMap(), listOf("miniapps")); assertEquals(closed, packs().catalog())
+        state = PackSelection(mapOf("miniapps" to "always"), emptyList())
+        assertTrue(packs().catalog().startsWith("\nuse_pack / drop_pack: office\n")); assertTrue(packs().catalog().contains("小工具"))
+        state = PackSelection(mapOf("miniapps" to "off"), emptyList()); assertEquals("\nuse_pack / drop_pack: office", packs().catalog())
+        state = PackSelection(emptyMap(), emptyList()); assertEquals("\nuse_pack / drop_pack: office", packs(tools.filter { it.spec.name != "miniapp_create" }).catalog())
+    }
+
     @Test fun verifiedAssistantRoutingIsDynamicOnlyWhileMountedAndReversible() {
         val available = listOf(tool("workspace_read"), tool("web_search")) +
             SystemAssistantTool.all { _, _ -> ToolOutput(ToolStatus.OK, "ok") }

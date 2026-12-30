@@ -16,6 +16,7 @@ import com.dshpocket.agent.core.MiniAppAiRateGuard
 import com.dshpocket.agent.core.MiniAppNetworkPolicy
 import com.dshpocket.agent.core.MiniAppNetworkRequestCheck
 import com.dshpocket.agent.core.MiniAppPermissionPolicy
+import com.dshpocket.agent.core.MiniAppProblem
 import com.dshpocket.agent.core.MiniAppShortcutContract
 import com.dshpocket.agent.core.MiniAppStore
 import com.facebook.react.bridge.Arguments
@@ -27,8 +28,6 @@ import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.annotations.ReactProp
 import com.facebook.react.uimanager.events.Event
 import kotlinx.serialization.json.*
-import java.io.ByteArrayInputStream
-import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -44,7 +43,10 @@ class MiniAppViewManager : SimpleViewManager<MiniAppView>() {
         view.permissionPromptEnabled = enabled
     }
     override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> =
-        mutableMapOf(MiniAppPermissionRequestEvent.NAME to mapOf("registrationName" to "onPermissionRequest"))
+        mutableMapOf(
+            MiniAppPermissionRequestEvent.NAME to mapOf("registrationName" to "onPermissionRequest"),
+            MiniAppProblemEvent.NAME to mapOf("registrationName" to "onProblem"),
+        )
     override fun onDropViewInstance(view: MiniAppView) { view.close(); super.onDropViewInstance(view) }
 }
 
@@ -66,6 +68,16 @@ private class MiniAppPermissionRequestEvent(
 
     companion object {
         const val NAME = "topPermissionRequest"
+    }
+}
+
+/** Something on the page failed. What it was is in [AgentRuntime.miniAppProblems]; the screen only has to say so. */
+private class MiniAppProblemEvent(surfaceId: Int, viewTag: Int) : Event<MiniAppProblemEvent>(surfaceId, viewTag) {
+    override fun getEventName() = NAME
+    override fun getEventData(): WritableMap = Arguments.createMap()
+
+    companion object {
+        const val NAME = "topProblem"
     }
 }
 
@@ -110,13 +122,23 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             layout(left, top, right, bottom)
         }
     }
-    private fun dispatchPermissionRequest(request: MiniAppPermissionBroker.Request) {
+    private fun dispatch(event: (surfaceId: Int, viewTag: Int) -> Event<*>) {
         post {
             val viewTag = id
             if (viewTag == View.NO_ID) return@post
             val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(react, viewTag) ?: return@post
-            dispatcher.dispatchEvent(MiniAppPermissionRequestEvent(UIManagerHelper.getSurfaceId(this), viewTag, request))
+            dispatcher.dispatchEvent(event(UIManagerHelper.getSurfaceId(this), viewTag))
         }
+    }
+    private fun dispatchPermissionRequest(request: MiniAppPermissionBroker.Request) =
+        dispatch { surfaceId, viewTag -> MiniAppPermissionRequestEvent(surfaceId, viewTag, request) }
+
+    private fun noteProblem(store: MiniAppStore, lease: Any, page: JsonObject, problem: MiniAppProblem) {
+        val appId = page.getValue("id").jsonPrimitive.content
+        // The page on the screen is an old one: what fails there says nothing about the app as it is now.
+        if (runCatching { store.withPage(appId, lease) {} }.isFailure) return
+        AgentRuntime.get(react).miniAppProblems.add(appId, page.getValue("version").jsonPrimitive.long, problem)
+        if (!problem.quiet) dispatch { surfaceId, viewTag -> MiniAppProblemEvent(surfaceId, viewTag) }
     }
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface", "ClickableViewAccessibility")
     @Suppress("DEPRECATION")
@@ -173,10 +195,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             val textMuted = optionalColor("textMuted", if (dark) "#C5BFD3" else "#5A526A")
             val accent = color("accent")
             val danger = optionalColor("danger", if (dark) "#EC9CB0" else "#A63E52")
-            val border = if (dark) "rgba(237,230,250,0.10)" else "rgba(68,58,86,0.10)"
-            val accentSoft = hexToRgba(accent, if (dark) "0.18" else "0.11")
-            val onAccent = if (dark) "#14121B" else "#FFFFFF"
-            val shadowCard = if (dark) "0 4px 16px rgba(0,0,0,0.28)" else "0 2px 12px rgba(40,35,52,0.055), 0 1px 2px rgba(40,35,52,0.04)"
+            val look = MiniAppLook(dark, reduced, bg, surface, surface2, ink, textMuted, accent, hexToRgba(accent, if (dark) "0.18" else "0.11"), danger)
 
             status.setTextColor(Color.parseColor(danger))
             status.setBackgroundColor(Color.parseColor(if (dark) "#2E2028" else "#FAEEF0"))
@@ -216,14 +235,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
                 }
                 false
             }
-            view.settings.apply {
-                allowFileAccess = false; allowContentAccess = false
-                allowFileAccessFromFileURLs = false; allowUniversalAccessFromFileURLs = false
-                blockNetworkLoads = true; blockNetworkImage = false; cacheMode = WebSettings.LOAD_NO_CACHE
-                javaScriptCanOpenWindowsAutomatically = false; setSupportMultipleWindows(true)
-                domStorageEnabled = false; databaseEnabled = false; setGeolocationEnabled(false)
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; javaScriptEnabled = true
-            }
+            MiniAppPage.lockDown(view.settings)
             view.webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) = request.deny()
                 override fun onCreateWindow(v: WebView?, dialog: Boolean, gesture: Boolean, message: android.os.Message?): Boolean { blocked(); return false }
@@ -231,43 +243,19 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
                 override fun onJsConfirm(v: WebView?, url: String?, message: String?, result: JsResult): Boolean { result.cancel(); return true }
                 override fun onJsPrompt(v: WebView?, url: String?, message: String?, default: String?, result: JsPromptResult): Boolean { result.cancel(); return true }
             }
-            val pageHost = "${UUID.randomUUID()}.invalid"
-            val pageUrl = "https://$pageHost/index.html"
-            val callbackToken = "__rureaCb_" + UUID.randomUUID().toString().replace("-", "")
-            var document = ByteArray(0)
-            val firstLoad = AtomicBoolean(true)
-            view.webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(v: WebView?, request: WebResourceRequest?): WebResourceResponse {
-                    if (request?.isForMainFrame == true && request.method == "GET" && request.url.toString() == pageUrl && firstLoad.compareAndSet(true, false)) {
-                        return WebResourceResponse("text/html", "UTF-8", 200, "OK", mapOf(
-                            "Content-Security-Policy" to "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https://$pageHost data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'",
-                            "Cache-Control" to "no-store", "X-DNS-Prefetch-Control" to "off", "Referrer-Policy" to "no-referrer"), ByteArrayInputStream(document))
+            val miniPage = MiniAppPage(definition.getValue("html").jsonPrimitive.content, look)
+            view.webViewClient = object : MiniAppPage.Client(miniPage, { mediaId ->
+                if (alive.get()) runCatching { store.withPage(id, lease) { resolvePhoto(id, mediaId) } }.getOrNull() else null
+            }, { kind -> blocked(kind) }) {
+                /** Without an answer here Android ends the whole app. */
+                override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    // Otherwise the system only wanted its memory back, which is not the page's fault.
+                    if (alive.get() && Build.VERSION.SDK_INT >= 26 && detail?.didCrash() == true) {
+                        noteProblem(store, lease, definition, MiniAppProblem("The whole page was stopped: most likely it used far too much memory."))
                     }
-                    if (request?.isForMainFrame == false && request.method == "GET" && request.url.scheme == "https" && request.url.host == pageHost) {
-                        if (request.url.encodedPath == "/favicon.ico") {
-                            return WebResourceResponse("image/x-icon", null, 204, "No Content", emptyMap(), ByteArrayInputStream(byteArrayOf()))
-                        }
-                        val mediaId = MiniAppStore.parseMediaPath(request.url.encodedPath)
-                        if (mediaId != null && alive.get()) {
-                            val photo = runCatching { store.withPage(id, lease) { resolvePhoto(id, mediaId) } }.getOrNull()
-                            return if (photo != null) {
-                                WebResourceResponse(
-                                    "image/jpeg",
-                                    null,
-                                    200,
-                                    "OK",
-                                    mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
-                                    Files.newInputStream(photo),
-                                )
-                            } else {
-                                WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(byteArrayOf()))
-                            }
-                        }
-                    }
-                    blocked(); return WebResourceResponse("text/plain", "UTF-8", 403, "Offline", emptyMap(), ByteArrayInputStream(byteArrayOf()))
+                    post { if (web === v) { close(); addView(status, LayoutParams(-1, -2)); showStatusBanner("小工具停止了，请重新打开") } }
+                    return true
                 }
-                override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean { blocked("外部跳转"); return true }
-                override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean { blocked("外部跳转"); return true }
             }
             view.setDownloadListener { _, _, _, _, _ -> blocked() }
             val performHaptic: (String) -> Boolean = { style ->
@@ -285,14 +273,7 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
             }
 
             fun resolveJs(reqId: Int, ok: Boolean, payloadJson: String) {
-                view.post {
-                    if (alive.get()) {
-                        view.evaluateJavascript(
-                            "window['$callbackToken'] && window['$callbackToken']($reqId,${if (ok) "true" else "false"},$payloadJson)",
-                            null,
-                        )
-                    }
-                }
+                view.post { if (alive.get()) miniPage.answer(view, reqId, ok, payloadJson) }
             }
 
             fun rejectJsStructured(reqId: Int, code: String, message: String, meta: JsonObject? = null) {
@@ -561,28 +542,12 @@ class MiniAppView(private val react: ThemedReactContext) : LinearLayout(react) {
                     onPlayAudio = handlePlayAudio,
                     onStopAudio = { player.stop() },
                     onAskAi = handleAskAi,
+                    onProblem = { raw -> miniPage.problem(raw)?.let { noteProblem(store, lease, definition, it) } },
                 ),
                 "MiniAppHost",
             )
-            val motion = if (reduced) "*{animation:none!important;transition:none!important;scroll-behavior:auto!important}" else ""
-            val scheme = if (theme == "dark") "dark" else "light"
-            val bootstrap = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https://$pageHost data:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="x-dns-prefetch-control" content="off">
-                <style>:root{--bg:$bg;--surface:$surface;--surface-2:$surface2;--border:$border;--text:$ink;--text-muted:$textMuted;--accent:$accent;--accent-soft:$accentSoft;--on-accent:$onAccent;--danger:$danger;--radius-card:18px;--radius-btn:13px;--shadow-card:$shadowCard;color-scheme:$scheme}*,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,'Noto Sans SC','PingFang SC',sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}body{padding:18px 18px 28px;max-width:560px;margin:0 auto}h1,h2,h3{margin:0 0 8px;letter-spacing:-0.015em;line-height:1.25;font-weight:700}h1{font-size:22px}h2{font-size:17px}p{margin:0 0 10px;color:var(--text-muted)}:where(.card){background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:16px;box-shadow:var(--shadow-card)}:where(.muted){color:var(--text-muted)}:where(.num){font-variant-numeric:tabular-nums}button,input,select,textarea{min-height:44px}:where(button){appearance:none;padding:10px 16px;border-radius:var(--radius-btn);border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .12s ease,opacity .12s ease,background-color .15s ease}:where(button:active){transform:scale(0.97);opacity:.86}:where(button.primary,button[data-primary]){background:var(--accent);border-color:transparent;color:var(--on-accent)}:where(button.soft){background:var(--accent-soft);border-color:transparent;color:var(--accent)}:where(button.danger){background:transparent;border-color:var(--danger);color:var(--danger)}:where(input,select,textarea){padding:10px 13px;border-radius:var(--radius-btn);border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:15px/1.4 inherit;outline:none}:where(input:focus,select:focus,textarea:focus){border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}$motion</style><script>
-                (()=>{const host=MiniAppHost;const call=(name,args)=>{const raw=JSON.stringify([name,...args]);if(raw.length>8388608)throw Error('数据过大');const r=JSON.parse(host.call(raw));if(r.error)throw Error(r.error);return r.value};
-                let seq=0;const pending=new Map();
-                Object.defineProperty(window,'$callbackToken',{value:(id,ok,payload)=>{const p=pending.get(id);if(!p)return;pending.delete(id);if(ok)p.resolve(payload);else{const msg=typeof payload==='string'?payload:(payload&&payload.message)||'操作失败';const err=Error(msg);if(payload&&typeof payload==='object'){if(payload.code)err.code=payload.code;if(payload.meta)err.meta=payload.meta;}p.reject(err);}},enumerable:false,configurable:false,writable:false});
-                const asyncCall=(fn)=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});try{fn(id);}catch(err){pending.delete(id);reject(err);}});
-                const api={};for(const name of ['getData','setData','listRecords','appendRecord','deleteRecord','getTheme','haptic','deletePhoto','listPhotos','stopAudio','getPermissions'])api[name]=(...args)=>call(name,args);
-                api.pickPhoto=(options)=>asyncCall((id)=>host.pickPhoto(id,JSON.stringify(options||{})));
-                api.fetchPublic=(url,options)=>asyncCall((id)=>host.fetchPublic(id,String(url||''),JSON.stringify(options||{})));
-                api.playAudio=(url)=>asyncCall((id)=>host.playAudio(id,String(url||'')));
-                api.askAI=(options)=>asyncCall((id)=>host.askAI(id,JSON.stringify(typeof options==='string'?{prompt:options}:(options||{}))));
-                Object.defineProperty(window,'RureaMiniApp',{value:Object.freeze(api)});
-                for(const name of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport','Worker','SharedWorker','open'])Object.defineProperty(window,name,{value:undefined,configurable:false});
-                addEventListener('securitypolicyviolation',()=>host.blocked());})();</script>"""
             addView(view, LayoutParams(-1, 0, 1f))
-            document = (bootstrap + definition.getValue("html").jsonPrimitive.content).toByteArray()
-            view.loadUrl(pageUrl)
+            miniPage.open(view)
         } catch (failure: Exception) {
             status.text = uiText(failure.message ?: "无法打开小工具")
             status.visibility = View.VISIBLE
@@ -603,8 +568,12 @@ internal class MiniAppBridge(
     private val onPlayAudio: (reqId: Int, url: String) -> Unit = { _, _ -> },
     private val onStopAudio: () -> Boolean = { false },
     private val onAskAi: (reqId: Int, options: MiniAppAiOptions) -> Unit = { _, _ -> },
+    private val onProblem: (raw: String?) -> Unit = {},
+    private val onStarted: () -> Unit = {},
 ) {
     @JavascriptInterface fun blocked() { if (alive.get()) report() }
+    @JavascriptInterface fun started() { if (alive.get()) onStarted() }
+    @JavascriptInterface fun problem(raw: String?) { if (alive.get()) onProblem(raw) }
     @JavascriptInterface fun pickPhoto(reqId: Int, optionsJson: String?) {
         if (!alive.get()) return
         val opts = runCatching {
