@@ -264,6 +264,9 @@ internal object SpokenDates {
     fun withoutDates(note: String): String =
         named(note).asReversed().fold(note) { text, (range, _) -> text.replaceRange(range, " ") }
 
+    /** Whether a day, month or year is named in [text]. */
+    fun any(text: String): Boolean = find(text, ANY_DAY).isNotEmpty()
+
     /** What a model has to know to read the date words of [message], or null if there are none to explain. */
     fun explain(message: String, on: LocalDate): String? = find(message, on).filterNot { it.written && hasYear(it) }
         .distinctBy { it.words }.take(MAX_EXPLAINED).joinToString("; ") { it.meaning() }.ifEmpty { null }

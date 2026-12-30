@@ -210,7 +210,7 @@ const EXPECTED = {
   'SelfStyleDreamTest.kt': 6,
   // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4）
   // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
-  'SemanticDreamTest.kt': 17,
+  'SemanticDreamTest.kt': 21,
   'SpokenDatesTest.kt': 10,
   'VideoInspectPolicyTest.kt': 4,
   // R27.13 副屏资料搜索：增量读屏回执与树质量读字（17）/ 视觉双角色与证据账本核查（18）/

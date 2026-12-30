@@ -249,7 +249,8 @@ internal class BuddyTopics(app: Context, directory: File, private val policy: ()
     }
 
     private fun forModel(turn: AgentThreadMessage) =
-        SemanticDream.Turn(role = turn.role, text = turn.text, at = turn.at, excludeFromMemory = turn.excludeFromMemory)
+        SemanticDream.Turn(role = turn.role, text = turn.text, at = turn.at, excludeFromMemory = turn.excludeFromMemory,
+            beforeReply = turn.steerStatus != null)
 
     /** Without a model: sentences of a few fixed forms, such as “我喜欢……”. Returns what changed. */
     private fun noteByRules(

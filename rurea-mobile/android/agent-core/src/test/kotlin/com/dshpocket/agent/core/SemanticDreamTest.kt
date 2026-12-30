@@ -296,6 +296,83 @@ class SemanticDreamTest {
             noted("2027-01 交初稿，春节回老家", "下个月要交论文初稿，春节想回老家看看").first)
     }
 
+    /** Said on Tuesday 29 December 2026, some seconds apart. */
+    private fun inParts(vararg parts: String, apart: Long = 20_000L) =
+        saidOn("2026-12-29", *parts).mapIndexed { index, turn -> turn.copy(at = turn.at + index * apart) }
+
+    private fun noted(turns: List<SemanticDream.Turn>, value: String, quote: String, pin: String? = null, key: String = "事项"): String? {
+        val result = SemanticDream.applyPlan(emptyList(),
+            SemanticDream.Plan(listOf(SemanticDream.Action(SemanticDream.Op.UPSERT, "安排", key, value, pin, quote = quote))), turns, "2026-12-29")
+        assertEquals(1, result.appliedCount + result.unprovenCount)
+        return result.cards.singleOrNull()?.body?.removePrefix("- $key：")
+    }
+
+    @Test fun oneThoughtSentInPartsIsReadAsAWhole() {
+        val plan = inParts("下周六", "和小王", "去大阪看展")
+        for (quote in listOf("下周六", "去大阪看展", "下周六和小王去大阪看展", "下周六，和小王，去大阪看展", "和小王 去大阪看展"))
+            assertEquals(quote, "2027-01-09 去大阪看展", noted(plan, "2027-01-09 去大阪看展", quote))
+        assertEquals("miscounted: the part with the day is kept", "2027-01-09（下周六） 去大阪看展", noted(plan, "2027-01-02 去大阪看展", "去大阪看展"))
+        assertEquals("a day of another part is not put in its place", "2026-12-30（明天）要开会 我想去大阪看展",
+            noted(inParts("明天要开会", "我想去大阪看展"), "2027-01-05 去大阪看展", "我想去大阪看展"))
+
+        val budget = inParts("预算改一下", "改成300元")
+        assertEquals("300元", noted(budget, "300元", "预算改一下"))
+        assertNull("another amount", noted(budget, "500元", "预算改一下"))
+        assertNull("parts that do not follow each other", noted(plan, "2027-01-09 去大阪看展", "下周六去大阪看展"))
+        assertNull("half a sentence", noted(inParts("我不喜欢咖啡", "真的"), "喜欢咖啡", "喜欢咖啡"))
+    }
+
+    @Test fun onlyWhatIsSentInOneGoBelongsTogether() {
+        val (first, second) = inParts("下周六", "去大阪看展")
+        fun together(vararg turns: SemanticDream.Turn) = noted(turns.toList(), "2027-01-09 去大阪看展", "下周六去大阪看展") != null
+        val reply = SemanticDream.Turn("assistant", "下周六怎么啦？", first.at + 5_000)
+
+        assertTrue(together(first, second))
+        assertFalse("she answered first", together(first, reply, second))
+        assertTrue("sent while she was still answering", together(first, reply, second.copy(beforeReply = true)))
+        assertFalse("much later", together(first, second.copy(at = first.at + 600_000)))
+        assertFalse("much later, in a long task", together(first, reply, second.copy(at = first.at + 600_000, beforeReply = true)))
+        assertFalse("left out of memory", together(first, second.copy(excludeFromMemory = true)))
+        val night = java.time.LocalDate.parse("2026-12-30").atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertFalse("another day, so 明天 is another one too", together(first.copy(at = night - 1_000), second.copy(at = night + 1_000)))
+    }
+
+    /** “冰咖啡了” is a true quote, but the part before it says the opposite. */
+    @Test fun aNeighbourThatTurnsTheMeaningRoundIsKept() {
+        assertEquals("我以后都不喝 冰咖啡了（2026-12-29 说的）", noted(inParts("我以后都不喝", "冰咖啡了"), "爱喝冰咖啡", "冰咖啡了"))
+        assertEquals("冰咖啡 我以后都不喝了（2026-12-29 说的）", noted(inParts("冰咖啡", "我以后都不喝了"), "爱喝冰咖啡", "冰咖啡"))
+        assertEquals("over a very short part", "我不 吃 香菜（2026-12-29 说的）", noted(inParts("我不", "吃", "香菜"), "吃香菜", "香菜"))
+        assertEquals("I don't like coffee（2026-12-29 说的）", noted(inParts("I don't like", "coffee"), "Likes coffee", "coffee"))
+        assertEquals("with its day", "2027-01-09（下周六）不去 大阪看展了", noted(inParts("下周六不去", "大阪看展了"), "2027-01-09 大阪看展", "大阪看展了"))
+
+        assertEquals("the model got it right", "不喝冰咖啡", noted(inParts("我以后都不喝", "冰咖啡了"), "不喝冰咖啡", "冰咖啡了"))
+        assertEquals("the key says it", "冰咖啡", noted(inParts("我以后都不喝", "冰咖啡了"), "冰咖啡", "冰咖啡了", key = "不喝的饮料"))
+        assertEquals("a finished sentence", "喜欢猫", noted(inParts("今天不想上班。", "我喜欢猫"), "喜欢猫", "我喜欢猫"))
+        assertEquals("facts sent one by one", "七点", noted(inParts("我不吃香菜", "每天七点起床"), "七点", "每天七点起床"))
+        assertEquals("one plan instead of another", "2027-01-09 去大阪", noted(inParts("下周六不去东京了", "去大阪看展"), "2027-01-09 去大阪", "去大阪看展"))
+        assertEquals("called off", "去大阪看展 算了（2026-12-29 说的）", noted(inParts("去大阪看展", "算了"), "去大阪看展", "去大阪看展"))
+        assertEquals("no denial", "喜欢猫", noted(inParts("这家店不错", "我喜欢猫"), "喜欢猫", "我喜欢猫"))
+        assertEquals("further away", "喜欢猫", noted(inParts("今天不想上班", "老板又在催我", "我喜欢猫"), "喜欢猫", "我喜欢猫"))
+
+        val pinned = SemanticDream.applyPlan(listOf(SemanticDream.Card("安排", "- 事项：旧", "旧置顶")), SemanticDream.Plan(listOf(
+            SemanticDream.Action(SemanticDream.Op.UPSERT, "安排", "事项", "爱喝冰咖啡", "爱喝冰咖啡", quote = "冰咖啡了"))), inParts("我以后都不喝", "冰咖啡了"), "2026-12-29")
+        assertEquals("the pinned line is not turned round either", "旧置顶", pinned.cards.single().pin)
+        assertNull("too long to keep, so nothing is noted", noted(inParts("我以后都不喝" + "啊".repeat(300), "冰咖啡了"), "爱喝冰咖啡", "冰咖啡了"))
+    }
+
+    @Test fun theModelSeesWhichPartsBelongTogether() {
+        fun shown(turns: List<SemanticDream.Turn>) = (SemanticDream.buildRequest("2026-12-29", emptyList(), turns)!!.messages.last() as AgentMessage.User).text
+        val text = shown(inParts("下周六", "去大阪看展") + SemanticDream.Turn("assistant", "好呀", saidOn("2026-12-29", "").single().at + 30_000) + inParts("", "", "我喜欢猫").last())
+        assertTrue(text, "[user 2026-12-29] 下周六\n[dates] 下周六 = 2027-01-09\n[user+ 2026-12-29] 去大阪看展\n[assistant 2026-12-29] 好呀\n[user 2026-12-29] 我喜欢猫" in text)
+
+        // A request does not end in the middle of a thought, unless the thought alone is longer than a request.
+        val before = (1..SemanticDream.MAX_TURNS - 1).map { SemanticDream.Turn("assistant", "回复$it", 1_000L + it) }
+        val thought = inParts("下周六", "和小王", "去大阪看展")
+        assertEquals(before.size, SemanticDream.batchSize(before + thought))
+        assertEquals(before.size - 1 + 2, SemanticDream.batchSize(before.drop(1) + thought.take(2) + thought.last().copy(at = thought.last().at + 600_000)))
+        assertEquals(SemanticDream.MAX_TURNS, SemanticDream.batchSize(inParts(*Array(60) { "第${it}条" }, apart = 100)))
+    }
+
     @Test fun aNoteInTheUsersOwnWordsIsNotPastTheNextDay() {
         fun marked(value: String) = SemanticDream.applyPlan(listOf(SemanticDream.Card("项目与决定", "- 安排：$value")),
             SemanticDream.Plan(listOf(SemanticDream.Action(SemanticDream.Op.TEMPORAL_UPDATE, "项目与决定", "安排", "完成"))), emptyList(), "2027-01-03").appliedCount == 1
