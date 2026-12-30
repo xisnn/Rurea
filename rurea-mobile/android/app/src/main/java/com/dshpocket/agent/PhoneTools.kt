@@ -488,7 +488,8 @@ private fun sensitiveOpen(handoff: HandoffGate, code: String, reason: String): T
 }
 
 private fun phoneFailureStatus(code: String) = when (code) {
-    "APP_BLOCKED", "PAYMENT_HARD_DENIED", "SELF_UI_WRITE_DENIED", "PASSWORD_FIELD_BLOCKED", "SENSITIVE_SCREEN" -> ToolStatus.DENIED
+    "APP_BLOCKED", "PAYMENT_HARD_DENIED", "SELF_UI_WRITE_DENIED", "PASSWORD_FIELD_BLOCKED", "SENSITIVE_SCREEN",
+    OutpostAccessibilityService.PAGE_NOT_READ -> ToolStatus.DENIED
     else -> ToolStatus.ERROR
 }
 
@@ -667,7 +668,7 @@ internal class PhoneScrollTool(private val handoff: HandoffGate, private val sta
     override val risk = ToolRisk.PHONE
     override val spec = ToolSpec(
         name = "phone_scroll",
-        description = "Scroll the first scrollable element (up/down/left/right) for browsing/reading autonomously.",
+        description = "Scroll the page for browsing/reading autonomously: up/down moves its main list, left/right its first scrollable row.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
@@ -835,9 +836,11 @@ internal class PhoneScreenshotTool(
         }
         interrupted()?.let { return it }
         val screen = PhoneBridge.stableSnapshot()
-        captureGuard(screen, vision)?.let { return it }
-        if (screen.displayId != display) return ToolOutput(ToolStatus.DENIED, "BACKGROUND_DISPLAY_LOST")
         val service = OutpostAccessibilityService.instance ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
+        // What the model reads ends after 120 controls, the picture does not: judge its privacy on the whole page.
+        val whole = service.wholePage(screen)
+        captureGuard(whole, vision)?.let { return it }
+        if (screen.displayId != display) return ToolOutput(ToolStatus.DENIED, "BACKGROUND_DISPLAY_LOST")
         // Not every content event: apps also report updates of pages nobody sees. Both snapshots must be equal instead.
         val revision = service.windowRevision(display)
         val visible = service.unobscuredBounds(screen.displayId, screen.windowId, false)
@@ -850,18 +853,20 @@ internal class PhoneScreenshotTool(
         // Capture and the accessibility tree are separate reads. Recheck privacy
         // after capture, and only bind marks when both snapshots agree.
         val after = PhoneBridge.snapshot()
-        captureGuard(after, vision)?.let { return it }
+        val wholeAfter = service.wholePage(after)
+        captureGuard(wholeAfter, vision)?.let { return it }
         interrupted()?.let { return it }
         if (service !== OutpostAccessibilityService.instance || revision != service.windowRevision(display) ||
             visible != service.unobscuredBounds(after.displayId, after.windowId, false) || captured.displayId != screen.displayId || captured.displayId != after.displayId ||
-            screen.windowId != after.windowId || screen.packageName != after.packageName || after.truncated || screen.error != after.error ||
-            screen.elements.filter { it.masked || it.isPassword } != after.elements.filter { it.masked || it.isPassword } ||
+            screen.windowId != after.windowId || screen.packageName != after.packageName || screen.truncated != after.truncated || screen.error != after.error ||
+            whole.windowId != wholeAfter.windowId || whole.packageName != wholeAfter.packageName ||
+            whole.elements.filter { it.masked || it.isPassword } != wholeAfter.elements.filter { it.masked || it.isPassword } ||
             OutpostAccessibilityService.fingerprintOf(screen) != OutpostAccessibilityService.fingerprintOf(after)
         ) {
             return ToolOutput(ToolStatus.ERROR, "SCREEN_CHANGED_DURING_CAPTURE: capture the current display again")
         }
         val covered = if (captured.appOnly) emptyList() else floating + service.ownOverlayBounds(display)
-        val shot = SomScreenshotRenderer.redact(captured, screen, visible, covered) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+        val shot = SomScreenshotRenderer.redact(captured, whole, visible, covered) ?: return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
         fun validate(): ToolOutput? = interrupted() ?: if (service !== OutpostAccessibilityService.instance ||
             revision != service.windowRevision(display) || visible != service.unobscuredBounds(display, screen.windowId, false) ||
             OutpostAccessibilityService.fingerprintOf(PhoneBridge.snapshot()) != OutpostAccessibilityService.fingerprintOf(screen)) {
@@ -871,8 +876,10 @@ internal class PhoneScreenshotTool(
     }
 
     private fun captureGuard(screen: PhoneSnapshot, vision: Boolean): ToolOutput? {
-        if (screen.truncated || screen.windowId < 0 || screen.packageName.isNullOrBlank() || !screen.pixelsVerified) {
-            return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+        if (screen.windowId < 0 || screen.packageName.isNullOrBlank()) return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+        if (screen.truncated || !screen.pixelsVerified) {
+            if (screen.sensitive || screen.elements.any { it.isPassword }) return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE")
+            return ToolOutput(ToolStatus.DENIED, "SCREEN_REDACTION_UNAVAILABLE: this page could not be checked to its end for private content, so no picture is taken. Read it with phone_screen, or scroll or open a simpler page and try again.")
         }
         if (vision) {
             com.dshpocket.agent.core.VisionRoles.denialFor(screen.packageName, screen.sensitive,

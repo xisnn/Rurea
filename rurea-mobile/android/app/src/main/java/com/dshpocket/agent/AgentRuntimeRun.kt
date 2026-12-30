@@ -277,14 +277,15 @@ internal fun AgentRuntime.executeRun(
         // An enabled service may still be binding. A phone call waits for it after acquiring the seat.
         val phoneToolsConnected = Build.VERSION.SDK_INT >= 31 && (PhoneBridge.isConnected() || PhoneBridge.isEnabled(app))
         val infrastructure = if (phoneToolsConnected) PhoneBridge.collectionInfrastructurePackages(app) else emptySet()
-        val navigationBudget = CollectionBudgetGuard(maxSteps) { it !in infrastructure }
+        val trail = com.dshpocket.agent.core.BrowsingTrail()
+        val navigationBudget = CollectionBudgetGuard(maxSteps, trail) { it !in infrastructure }
         fun navigationScreen(): CollectionBudgetGuard.Screen? {
             if (!scheduler.owns(id)) return null
             val screen = OutpostAccessibilityService.instance?.snapshotSummary(PhoneBridge.currentDisplayId()) ?: return null
             val pkg = screen.packageName ?: return null
             if (screen.error != null || screen.locked) return null
             return CollectionBudgetGuard.Screen(pkg, OutpostAccessibilityService.fingerprintOf(screen),
-                OutpostAccessibilityService.collectionPageFingerprint(screen), screen.displayId)
+                OutpostAccessibilityService.collectionPageFingerprint(screen), screen.displayId, screen.windowId)
         }
         lateinit var executor: ActionExecutor
         lateinit var batchObserver: RunObserver
@@ -359,7 +360,7 @@ internal fun AgentRuntime.executeRun(
                 val receipt = try {
                     flags.executingBatchChild = true
                     scrollHasStableCheck = stableCheck
-                    if (block != null) ToolResult(child.id, child.name, ToolStatus.DENIED, block.code,
+                    if (block != null) ToolResult(child.id, child.name, ToolStatus.DENIED, block.code + ": " + block.instruction,
                         com.dshpocket.agent.core.digestArguments(child.arguments))
                     else executor.execute(id, child, batchGuard = guard) {
                         runs.toolStarted(id, child.id, child.name, com.dshpocket.agent.core.digestArguments(child.arguments), child.name != "phone_wait_for")
@@ -421,7 +422,7 @@ internal fun AgentRuntime.executeRun(
             if (unattended) ApprovalDecision.REJECT else awaitApproval(request)
         }
         val playbookRunTracker = PlaybookRunTracker()
-        val observer = runObserver(id, model, toolList, remoteServices, playbookRunTracker, stopSummary, outwardCalls, sends)
+        val observer = runObserver(id, model, toolList, remoteServices, playbookRunTracker, stopSummary, outwardCalls, sends, trail)
         batchObserver = observer
         executor = ActionExecutor(
                 ToolRegistry(toolList, packs),
@@ -450,7 +451,14 @@ internal fun AgentRuntime.executeRun(
         val runResult = AgentLoop(
             trackedModel, executor, runs,
             summaryEligible = thread.runFilter(),
-            finalCheck = com.dshpocket.agent.core.FinalAnswerCheck(sends, askAgain = voiceOrigin == null, request = cleanGoal) { actions, mayHaveWorked ->
+            finalCheck = com.dshpocket.agent.core.FinalAnswerCheck(sends, askAgain = voiceOrigin == null, request = cleanGoal, trail = trail, claimNote = { claim ->
+                uiText(when (claim) {
+                    com.dshpocket.agent.core.FinalAnswerCheck.Claim.ABSENT -> "程序核对：上面说的“没有”只根据这次看过的内容，没看到的部分可能还有"
+                    com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_OPENED -> "程序核对：这一轮里其实点开过别的页面"
+                    com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_IN_CART -> "程序核对：这一轮里按过加入购物车的按钮，请你看一下购物车"
+                    com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_ORDERED -> "程序核对：这一轮里按过下单的按钮，请你看一下订单"
+                })
+            }) { actions, mayHaveWorked ->
                 val names = actions.joinToString("、") { uiText(it) }
                 uiText(if (actions.isEmpty()) "程序核对：这一轮没有执行任何操作，上面说的可能是之前的结果"
                     else if (mayHaveWorked) "程序核对：这些操作已经做了，但没有看到结果，可能已经生效，先别重复做：$names"

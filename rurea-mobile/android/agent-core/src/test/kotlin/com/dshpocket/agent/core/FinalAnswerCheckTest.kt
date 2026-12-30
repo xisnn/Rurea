@@ -18,6 +18,7 @@ class FinalAnswerCheckTest {
         askAgain: Boolean = true,
         maxSteps: Int = 12,
         goal: String = "帮我发消息",
+        trail: BrowsingTrail? = null,
     ): Outcome {
         val requests = mutableListOf<ModelRequest>()
         var rejected = 0
@@ -37,7 +38,7 @@ class FinalAnswerCheckTest {
             }
         }
         val result = AgentLoop(model, ActionExecutor(ToolRegistry(listOf(action)), ApprovalGate { ApprovalDecision.ALLOW_ONCE }), MemoryRunStore(), observer = screen,
-            finalCheck = FinalAnswerCheck(sends, askAgain, goal) { names, mayHaveWorked -> (if (names.isEmpty()) "什么都没做" else if (mayHaveWorked) "可能已生效：" else "核对：") + names.joinToString("、") }).run(RunSpec("final", "$goal\n[memory: open, save, 发送]", maxSteps = maxSteps))
+            finalCheck = FinalAnswerCheck(sends, askAgain, goal, trail, { "核对 $it" }) { names, mayHaveWorked -> (if (names.isEmpty()) "什么都没做" else if (mayHaveWorked) "可能已生效：" else "核对：") + names.joinToString("、") }).run(RunSpec("final", "$goal\n[memory: open, save, 发送]", maxSteps = maxSteps))
         assertEquals(RunPhase.COMPLETED, result.phase)
         return Outcome(result.finalText.orEmpty(), requests, rejected)
     }
@@ -150,5 +151,51 @@ class FinalAnswerCheckTest {
             assertEquals("发好了\n\n核对：点击屏幕元素", outcome.answer)
             assertEquals(2, outcome.requests.size)
         }
+    }
+
+    private val shop = "打开京东搜索台灯"
+    private fun shopTrail() = BrowsingTrail().apply {
+        fun page(window: Int, text: String) = CollectionBudgetGuard.Screen("dev.sample.shop", text, windowId = window)
+        record(ToolCall("a", "phone_scroll", mapOf("direction" to "down")), ToolStatus.OK, page(1, "a"), page(1, "b"))
+        record(ToolCall("b", "phone_tap", mapOf("element" to "n41")), ToolStatus.OK, page(1, "b"), page(2, "c"))
+    }
+
+    /** Found on a phone: "their own shop does not have it", while it was further down in the list. */
+    @Test fun `not seen is not reported as not there`() {
+        val claim = "京东自营没有这个配置。"
+        val honest = run(listOf(ok), listOf(claim, "前两屏没看到京东自营的这个配置。"), tool = "phone_scroll", goal = shop, trail = shopTrail())
+        assertEquals("前两屏没看到京东自营的这个配置。", honest.answer)
+        assertEquals("the first answer is taken back", 1, honest.rejected)
+        val notice = (honest.requests.last().messages.last() as AgentMessage.User).text
+        assertTrue(notice, "1 more screens" in notice && "Not seen is not the same as not there" in notice)
+        assertEquals("$claim\n\n核对 ABSENT", run(listOf(ok), listOf(claim), tool = "web_search", risk = ToolRisk.READ, goal = shop).answer)
+        assertEquals("nothing was looked at in parts", 2, run(listOf(ok), listOf(claim), tool = "calendar_read", risk = ToolRisk.READ, goal = shop).requests.size)
+    }
+
+    /** Found on a phone: a product page had been opened, and the answer said that none was. */
+    @Test fun `what was done is not denied`() {
+        val claim = "价格都来自列表，我没有点进商品页。"
+        val honest = run(listOf(ok), listOf(claim, "我点进过一个商品页，又退回来了。"), goal = shop, trail = shopTrail())
+        assertEquals("我点进过一个商品页，又退回来了。", honest.answer)
+        assertTrue("phone_tap n41" in (honest.requests.last().messages.last() as AgentMessage.User).text)
+        assertEquals("$claim\n\n核对 NOT_OPENED", run(listOf(ok), listOf(claim), goal = shop, trail = shopTrail()).answer)
+        assertTrue("nobody saw the first answer", "do not mention an earlier answer" in (honest.requests.last().messages.last() as AgentMessage.User).text)
+        assertEquals("true as it is", 2, run(listOf(ok), listOf(claim), goal = shop, trail = BrowsingTrail()).requests.size)
+        val told = "点卡片时跳到了别的页面，我退回来了。没有进入具体商品的详情页。"
+        assertEquals("told already", told, run(listOf(ok), listOf(told), goal = shop, trail = shopTrail()).answer)
+
+        val kept = "我没有加购物车，也没有下单。"
+        assertEquals("true as it is", 2, run(listOf(ok), listOf(kept), goal = shop, trail = shopTrail()).requests.size)
+        val pressed = shopTrail().apply { pressed(listOf("加入购物车")) }
+        assertEquals("$kept\n\n核对 NOT_IN_CART", run(listOf(ok), listOf(kept), goal = shop, trail = pressed).answer)
+    }
+
+    @Test fun `all of it is asked once, and a spoken answer only gets the lines`() {
+        val claim = "京东自营没有这个配置，我也没有点进商品页。"
+        val stubborn = run(listOf(ok), listOf(claim), goal = shop, trail = shopTrail())
+        assertEquals("$claim\n\n核对 ABSENT\n核对 NOT_OPENED", stubborn.answer)
+        assertEquals("asked once, not forever", 3, stubborn.requests.size)
+        assertEquals("a failed action and a claim are two questions", 5, run(listOf(ok, failed), listOf(claim), goal = shop, trail = shopTrail()).requests.size)
+        assertEquals(2, run(listOf(ok), listOf(claim), goal = shop, trail = shopTrail(), askAgain = false).requests.size)
     }
 }

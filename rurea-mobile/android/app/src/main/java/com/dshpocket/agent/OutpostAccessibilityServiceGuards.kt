@@ -87,7 +87,7 @@ internal fun OutpostAccessibilityService.tapWithFallback(node: AccessibilityNode
     val context = paymentContext(node, "phone_tap")
     val identity = context.forNode(node)
     fun recheck(): String? {
-        val live = snapshot(displayId)
+        val live = wholePage(snapshot(displayId))
         tapPointRefusal(live, x, y)?.let { return it }
         if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || live.windowId != node.windowId ||
             context.forNode(node) != identity || Rect().also(node::getBoundsInScreen) != bounds) return "STALE_SCREEN"

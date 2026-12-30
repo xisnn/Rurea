@@ -6,9 +6,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 
-/** Run-local navigation limits. The host supplies trusted screen and app identity. */
+/**
+ * Run-local navigation limits. The host supplies trusted screen and app identity.
+ *
+ * Each app has its own share, so that comparing several shops does not use up the search in the first one. Turning in
+ * circles is stopped wherever it happens: the same page again, scrolls that change nothing, browsing without a note.
+ */
 class CollectionBudgetGuard(
     private val maxSteps: Int,
+    /** Hears of every step that comes back, also those inside a batch. */
+    private val trail: BrowsingTrail? = null,
     private val isApplication: (String) -> Boolean = { true },
 ) {
     data class Screen(
@@ -16,6 +23,8 @@ class CollectionBudgetGuard(
         val fingerprint: String?,
         val pageFingerprint: String? = fingerprint,
         val displayId: Int = 0,
+        /** Another activity of the same app has another window. Null when not known. */
+        val windowId: Int? = null,
     )
 
     data class Block(
@@ -34,6 +43,7 @@ class CollectionBudgetGuard(
         }.toString()
     }
 
+    private class Share(var actions: Int = 0, var withoutNotes: Int = 0)
     private data class Page(val packageName: String, val displayId: Int, val fingerprint: String)
     private data class Route(val origin: Page, val tool: String, val arguments: String)
     private data class Delivery(
@@ -51,7 +61,8 @@ class CollectionBudgetGuard(
 
     private var collecting = false
     private var browsingActions = 0
-    private var withoutNotes = 0
+    private val shares = mutableMapOf<String, Share>()
+    private var noteReminder = false
     private var scrolls = 0
     private var unchangedScrolls = 0
     private var activePage: Page? = null
@@ -101,37 +112,52 @@ class CollectionBudgetGuard(
         }
         if (live != null) lastAppScreen = live
         collecting = collecting || call.name == "phone_scroll" || browsingActions + 1 >= COLLECTION_START_ACTIONS
+        // Where a link leads is not known yet, so it does not count for the app it is opened from.
+        val app = if (call.name == "phone_open_url") LINKS else browsingPackage!!
+        val share = shares.getOrPut(app) { Share() }
         val repeated = routes[route(call, page(live))] ?: activePage.takeIf { call.name == "phone_scroll" }
         val code = when {
             wrapUpDue(step) -> "COLLECTION_WRAP_UP_RESERVED"
             browsingActions >= BROWSING_ACTION_LIMIT -> "COLLECTION_BROWSING_ACTION_LIMIT"
-            visited.size >= PAGE_VISIT_LIMIT && call.name in PAGE_NAVIGATION -> "COLLECTION_PAGE_VISIT_LIMIT"
-            withoutNotes >= NO_NOTES_LIMIT -> "COLLECTION_NO_NEW_NOTES"
+            share.actions >= APP_ACTION_LIMIT -> "COLLECTION_APP_ACTION_LIMIT"
+            pagesIn(app) >= PAGE_VISIT_LIMIT && call.name in PAGE_NAVIGATION -> "COLLECTION_PAGE_VISIT_LIMIT"
+            share.withoutNotes >= NO_NOTES_LIMIT -> "COLLECTION_NO_NEW_NOTES"
             (visited[repeated] ?: 0) >= REPEAT_VISIT_LIMIT -> "COLLECTION_REPEATED_PAGE"
             call.name == "phone_scroll" && unchangedScrolls >= UNCHANGED_SCROLL_LIMIT -> "COLLECTION_SCROLL_STALLED"
             call.name == "phone_scroll" && scrolls >= PAGE_SCROLL_LIMIT -> "COLLECTION_PAGE_SCROLL_LIMIT"
             else -> null
         }
         if (code != null) {
-            val instruction = if (code in PAGE_BLOCKS) {
-                "Stop scrolling or reopening this page. Go back or choose a different item. Save any new findings now, or finish the document."
-            } else {
-                "Stop browsing. Read the saved workspace notes and create the requested .md, .docx, .xlsx, .pptx or .pdf now. Export or share it if requested and record the protection in the collection summary."
+            val instruction = when (code) {
+                in PAGE_BLOCKS ->
+                    "Stop scrolling or reopening this page. Go back or choose a different item. Save any new findings now, or finish the document."
+                "COLLECTION_NO_NEW_NOTES" ->
+                    "Browsing is paused, not over: $NO_NOTES_LIMIT actions in this app without a saved note. Use workspace_append now to save what " +
+                        "you saw here and where, such as names and prices, or that this app showed nothing useful. Never note what you did not see. " +
+                        "Then go on browsing, or finish if the notes are enough."
+                in APP_BLOCKS ->
+                    "This app's share of browsing is used up. Save what you found here, then go on with the next app the task needs. " +
+                        "If there is none, finish with the saved notes and say what you could not check."
+                else ->
+                    "Stop browsing. Read the saved workspace notes and create the requested .md, .docx, .xlsx, .pptx or .pdf now. Export or share it if requested. Record the protection in the collection summary and say what you could not check."
             }
-            return block(code, step, instruction)
+            return block(code, step, instruction, app.takeIf { code !in RUN_BLOCKS })
         }
 
         browsingActions++
-        withoutNotes++
+        share.actions++
+        if (++share.withoutNotes == NOTE_REMINDER_AT) noteReminder = true
         if (call.name == "phone_scroll") scrolls++
         return null
     }
 
     fun after(call: ToolCall, status: ToolStatus, before: Screen?, after: Screen?, step: Int, content: String? = null) {
-        if (call.name == "workspace_append" && status == ToolStatus.OK) {
+        trail?.record(call, status, before, after)
+        if (call.name in SAVES && status == ToolStatus.OK) {
             val content = (call.arguments["content"] as? String)?.trim()?.replace(WHITESPACE, " ")
             if (!content.isNullOrBlank() && savedNoteDigests.add(digestArguments(mapOf("content" to content)))) {
-                withoutNotes = 0
+                shares.values.forEach { it.withoutNotes = 0 }
+                noteReminder = false
             }
         }
         if (call.name in OUTBOUND) {
@@ -185,6 +211,16 @@ class CollectionBudgetGuard(
         resetScrolls()
     }
 
+    /** Said once, before browsing is paused for want of a note. */
+    fun reminder(): String {
+        if (!noteReminder) return ""
+        noteReminder = false
+        return "\n[Harness Notice: $NOTE_REMINDER_AT browsing actions in this app without a saved note. If you are collecting, save what you have seen " +
+            "with workspace_append now, prices and names included. Browsing pauses at $NO_NOTES_LIMIT.]"
+    }
+
+    private fun pagesIn(app: String) = visited.keys.count { it.packageName == app }
+
     private fun deliveryAction(phase: Delivery, call: ToolCall, target: String?, screen: Screen?): Boolean {
         if (phase.initialScreen != null && screen != null && screen.displayId != phase.initialScreen.displayId) return false
         if (call.name in APP_OPENS) {
@@ -235,17 +271,27 @@ class CollectionBudgetGuard(
         unchangedScrolls = 0
     }
 
-    private fun block(code: String, step: Int, instruction: String) =
-        Block(code, instruction, visited.size, browsingActions, (maxSteps - step).coerceAtLeast(0))
+    /** The counts are those of [app], or of the whole run without one. */
+    private fun block(code: String, step: Int, instruction: String, app: String? = null) = Block(
+        code, instruction,
+        pageVisits = if (app == null) visited.size else pagesIn(app),
+        browsingActions = if (app == null) browsingActions else shares[app]?.actions ?: 0,
+        stepsRemaining = (maxSteps - step).coerceAtLeast(0),
+    )
 
     companion object {
         const val WRAP_UP_STEPS = 4
-        const val PAGE_VISIT_LIMIT = 12
-        const val BROWSING_ACTION_LIMIT = 30
+        /** For one app: a search for a dozen variants of a product needs about this much. */
+        const val PAGE_VISIT_LIMIT = 16
+        const val APP_ACTION_LIMIT = 40
+        /** For the whole run. A batch runs many actions in one step, so the step limit alone is not enough. */
+        const val BROWSING_ACTION_LIMIT = 120
         const val PAGE_SCROLL_LIMIT = 5
         private const val COLLECTION_START_ACTIONS = 3
         private const val UNCHANGED_SCROLL_LIMIT = 2
         private const val NO_NOTES_LIMIT = 16
+        private const val NOTE_REMINDER_AT = 12
+        private const val LINKS = "phone_open_url"
         private const val REPEAT_VISIT_LIMIT = 3
         private const val DELIVERY_STEPS = 6
         private const val DELIVERY_ACTION_LIMIT = 8
@@ -257,6 +303,9 @@ class CollectionBudgetGuard(
         private val BROWSING = PAGE_NAVIGATION + setOf("phone_scroll", "phone_type")
         private val OUTBOUND = setOf("workspace_export_public", "phone_share_file")
         private val MEDIA_MILESTONES = setOf("workspace_export_media", "phone_wait_for", "media_latest_output")
+        private val SAVES = setOf("workspace_append", "workspace_write")
+        private val RUN_BLOCKS = setOf("COLLECTION_WRAP_UP_RESERVED", "COLLECTION_BROWSING_ACTION_LIMIT")
+        private val APP_BLOCKS = setOf("COLLECTION_APP_ACTION_LIMIT", "COLLECTION_PAGE_VISIT_LIMIT")
         private val PAGE_BLOCKS = setOf("COLLECTION_REPEATED_PAGE", "COLLECTION_SCROLL_STALLED", "COLLECTION_PAGE_SCROLL_LIMIT")
     }
 }

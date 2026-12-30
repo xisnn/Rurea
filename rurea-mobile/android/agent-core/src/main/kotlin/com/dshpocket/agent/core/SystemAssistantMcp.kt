@@ -142,7 +142,7 @@ object SystemAssistantMcp {
     val SPECS: List<ToolSpec> = listOf(
         ToolSpec(
             name = "assistant_search",
-            description = "首选：用本机系统助手免费查国内天气、新闻、政策、行情、百科与生活服务（免 Key、免审批、只读），无需网页或控屏。仅在需要精确 URL、外文一手资料，或返回 ASSISTANT_NO_RESULT 后改用 web_search/web_fetch。",
+            description = "首选：用本机系统助手免费查国内天气、新闻、政策、行情、百科与生活服务（免 Key、免审批、只读），无需网页或控屏。用户点名了某个 App 或网站，或要看它页面上的内容（如在购物 App 里搜商品、比价、往下翻）时不要用它，直接打开那个 App。仅在需要精确 URL、外文一手资料，或返回 ASSISTANT_NO_RESULT 后改用 web_search/web_fetch。",
             parameters = mapOf(
                 "type" to "object",
                 "properties" to mapOf("query" to stringProp("要查询的问题或关键词，一句话。")),

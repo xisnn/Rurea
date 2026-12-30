@@ -35,4 +35,21 @@ class ScrollFallbackPolicyTest {
         assertTrue(up.fromY < up.toY)
         assertNull(ScrollFallbackPolicy.swipe("down", 0, 100))
     }
+
+    @Test fun `down moves the list and not the row of filters above it`() {
+        fun area(depth: Int, width: Int, height: Int, sideways: Boolean = false) = ScrollFallbackPolicy.Area(depth, width, height, sideways)
+        val filters = area(9, 1440, 90, sideways = true)
+        val plainRow = area(9, 1440, 90)
+        val list = area(12, 1440, 2500)
+        assertEquals(1, ScrollFallbackPolicy.target(listOf(filters, list)))
+        assertEquals("a row that does not say it moves sideways is still the smaller part", 1, ScrollFallbackPolicy.target(listOf(plainRow, list)))
+        // A pager with tabs is as large as the list in it. Moving the pager would open another tab.
+        assertEquals(1, ScrollFallbackPolicy.target(listOf(area(6, 1440, 2600, sideways = true), list)))
+        assertEquals(1, ScrollFallbackPolicy.target(listOf(area(6, 1440, 2600), list)))
+        assertEquals("goods, not the narrow categories beside them", 1, ScrollFallbackPolicy.target(listOf(area(8, 340, 2500), area(8, 1100, 2500))))
+        assertEquals("a small box inside the list", 0, ScrollFallbackPolicy.target(listOf(list, area(15, 1400, 300))))
+        assertEquals("only rows: a swipe is left", null, ScrollFallbackPolicy.target(listOf(filters)))
+        assertEquals(null, ScrollFallbackPolicy.target(emptyList()))
+        assertEquals(null, ScrollFallbackPolicy.target(listOf(area(3, 0, 500))))
+    }
 }

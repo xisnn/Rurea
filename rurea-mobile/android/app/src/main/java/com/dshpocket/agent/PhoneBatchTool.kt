@@ -77,6 +77,7 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
             }
             return result
         }
+        var advice: String? = null
         val receipts = BatchStepRunner.run(steps, ::snapshot, interrupt, execute = { i, step, before ->
             val target = published?.elements?.find { it.id == step.args["element"] }
             if (step.tool == "phone_tap" && target != null && listOf(target.text, target.description, target.resourceId.substringAfterLast('/')).any {
@@ -95,6 +96,7 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
                     (original == null || published.packageName != live.packageName || published.windowId != live.windowId ||
                         original != live.elements.firstOrNull { it.id == element })) "STALE_NODE" else null
             }
+            if (result.content.startsWith("COLLECTION_")) advice = result.content.substringAfter(": ", "").ifEmpty { null }
             if (result.status == ToolStatus.OK) null else result.content.substringBefore(':').substringBefore(' ').takeIf { it.matches(Regex("[A-Za-z_]{1,64}")) } ?: "CHILD_FAILED"
         }, wait = { step, before ->
             val reason = if (step.tool == "phone_wait_for") snapshot().changeFrom(before, step.wait.pkg) else await(step, before)
@@ -131,7 +133,7 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
         val rows = receipts.map { JSONObject().put("step", it.index).put("tool", it.tool).put("status", it.status)
             .put("executed", it.executed).put("reason", it.reason ?: JSONObject.NULL) }
         return ToolOutput(if (abort == null) ToolStatus.OK else ToolStatus.DENIED, JSONObject().put("steps", JSONArray(rows))
-            .put("reason", abort?.reason ?: JSONObject.NULL).put("screen", state).toString())
+            .put("reason", abort?.reason ?: JSONObject.NULL).apply { advice?.let { put("instruction", it) } }.put("screen", state).toString())
     }
 
     private fun verified(call: ToolCall): ToolOutput {

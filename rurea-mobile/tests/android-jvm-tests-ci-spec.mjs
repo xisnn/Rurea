@@ -57,7 +57,7 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 4,
+  'ScrollFallbackPolicyTest.kt': 5,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 14,
   'BuddyMemoryTest.kt': 5,
@@ -124,7 +124,7 @@ const EXPECTED = {
   'BalancedPhoneAutonomyTest.kt': 8,
   'AppShortcutPolicyTest.kt': 13,
   'PlaybookRunTrackerTest.kt': 8,
-  'CollectionBudgetGuardTest.kt': 16,
+  'CollectionBudgetGuardTest.kt': 21,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
   'QuickPassTest.kt': 10,
@@ -187,7 +187,9 @@ const EXPECTED = {
   'DuplexVoiceTest.kt': 9,
   'ToolPacksAndHistoryTest.kt': 13,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 10,
+  'FinalAnswerCheckTest.kt': 13,
+  'BrowsingTrailTest.kt': 8,
+  'AnswerClaimsTest.kt': 6,
   'OutgoingPrivacyTest.kt': 5,
   'ProductNamesTest.kt': 3,
   'RecallResultTest.kt': 11,

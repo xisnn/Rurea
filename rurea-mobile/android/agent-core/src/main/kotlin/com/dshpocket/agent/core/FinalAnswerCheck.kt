@@ -3,7 +3,8 @@ package com.dshpocket.agent.core
 /**
  * "It is done" is only the model's word. Actions of the running task that never came back with a success receipt are
  * kept here: the last answer is sent back once with the list, and if it still does not mention them the app adds a
- * line of its own. It looks at actions only; whether a price or a name in the answer is right is not checked.
+ * line of its own. The same goes for an answer that says "they do not have it" after a look at part of a list, or "I did
+ * not open it" after the app saw it being opened. Whether a price or a name in the answer is right is not checked.
  */
 class FinalAnswerCheck(
     private val sends: UncertainSends? = null,
@@ -11,22 +12,37 @@ class FinalAnswerCheck(
     private val askAgain: Boolean = true,
     /** The user's own words, without the memory and date the app adds: "save" in a memory is not a request. */
     request: String = "",
+    private val trail: BrowsingTrail? = null,
+    /** Words the line for an answer that still says more than was seen, or less than was done. */
+    private val claimNote: (Claim) -> String = { "" },
     /**
      * Words the line for the user. True: the action went out and may have worked. False: it did not succeed.
      * An empty list: nothing was done at all, although the answer says so.
      */
     private val note: (List<String>, Boolean) -> String,
 ) {
+    enum class Claim { ABSENT, NOT_OPENED, NOT_IN_CART, NOT_ORDERED }
     private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED }
 
     private val open = linkedMapOf<String, State>()
+    /** Mini apps that were saved although their check still finds errors. */
+    private val brokenApps = mutableSetOf<String>()
     private var asked = false
     private var askedToAct = false
     private var acted = false
+    /** A screen, a page or search results were read: always a part, and it is not known how much is missing. */
+    private var looked = false
+    private var claimsAsked = false
     private val wantsAction = asksForAction(request)
 
     fun record(call: ToolCall, risk: ToolRisk, result: ToolResult) {
         acted = true
+        if (call.name in LOOKS && result.status == ToolStatus.OK) looked = true
+        val app = call.arguments["miniappId"] as? String
+        if (app != null && result.status == ToolStatus.OK) {
+            val problems = MiniAppCheck.unsolved(call.name, result.content)
+            if (!problems.isNullOrEmpty()) brokenApps += app else if (problems != null || call.name == "miniapp_delete") brokenApps -= app
+        }
         if (risk == ToolRisk.READ || call.name in WITHOUT_LASTING_EFFECT || result.content in NOT_AN_ATTEMPT) return
         // A later success of the same kind counts as the retry: retries often use another element or file name.
         open.keys.removeAll { it == call.name || it in TOUCH && call.name in TOUCH }
@@ -50,17 +66,48 @@ class FinalAnswerCheck(
                 "do not count. Send your reply again unchanged only if the request needs no tool, if you must refuse it, or if you cannot start " +
                 "without an answer from the user. If they ask about something done earlier, answer that and do not do it again.]"
         }
-        val unclear = open.values.any { it != State.REFUSED } || sends?.any() == true
-        if (!askAgain || asked || !unclear && (open.isEmpty() || admits(answer))) return null
+        val unclear = open.values.any { it != State.REFUSED } || sends?.any() == true || brokenApps.isNotEmpty()
+        if (!askAgain) return null
+        if (asked || !unclear && (open.isEmpty() || admits(answer))) return claimsNotice(answer)
         asked = true
         // Words on a button come from the page or the app, so they stay out of a message the model is told to follow.
         val failed = titles { it != State.MAY_HAVE_WORKED }
         val unsure = (titles { it == State.MAY_HAVE_WORKED } + listOfNotNull("a button press".takeIf { sends?.any() == true })).distinct()
         return "[Harness Notice: " +
             (if (failed.isEmpty()) "" else "No success receipt for: ${failed.joinToString()}. ") +
+            (if (brokenApps.isEmpty()) "" else "The mini app is saved, but the check after its last change still found errors in it: fix them now, or tell the user plainly what does not work. ") +
             (if (unsure.isEmpty()) "" else "Carried out without a visible result, so it may have worked: ${unsure.joinToString()}. Do not say that it did not happen. ") +
             "Look at the current state if you still can, but do not press a send button again. Then answer the user and say plainly " +
-            "what did not happen or is not certain. If your answer already says so, send it again unchanged.]"
+            "what did not happen or is not certain. $UNSEEN If your answer already says so, send it again unchanged.]"
+    }
+
+    private fun claims(answer: String): List<Claim> = listOfNotNull(
+        Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer) },
+        Claim.NOT_OPENED.takeIf { !trail?.openings.isNullOrEmpty() && AnswerClaims.deniesOpening(answer) && !AnswerClaims.tellsOfOpening(answer) },
+        Claim.NOT_IN_CART.takeIf { hides(answer, BrowsingTrail.Button.CART) },
+        Claim.NOT_ORDERED.takeIf { hides(answer, BrowsingTrail.Button.ORDER) },
+    )
+
+    private fun hides(answer: String, button: BrowsingTrail.Button) = button in trail?.buttons.orEmpty() && AnswerClaims.denies(answer, button)
+
+    private fun claimsNotice(answer: String): String? {
+        if (claimsAsked) return null
+        val found = claims(answer)
+        if (found.isEmpty()) return null
+        claimsAsked = true
+        val down = trail?.screensDown ?: 0
+        return "[Harness Notice: Your answer does not match what this run did. " + found.joinToString("") {
+            when (it) {
+                Claim.ABSENT -> "It says that something is not there, but only a part was seen" +
+                    (if (down > 0) ": the start of a list and $down more screens on the phone in all" else "") +
+                    ". Not seen is not the same as not there. Look further if that is quick, or say what you did not see, where you looked and how far. " +
+                    "If the page itself says that there is none, say that the page says so. "
+                Claim.NOT_OPENED -> "It says that nothing was opened, but these taps opened another page: " +
+                    "${trail?.openings.orEmpty().takeLast(MAX_OPENINGS).joinToString()}. Say what you opened, also if you left it again. "
+                Claim.NOT_IN_CART -> "It says that nothing was put into the cart, but an add-to-cart button was pressed. Tell the user, and look at the cart if you can. "
+                Claim.NOT_ORDERED -> "It says that nothing was ordered, but an order button was pressed. Tell the user, and do not press it again. "
+            }
+        } + "Correct only this and write the whole answer again. $UNSEEN If your answer is right as it is, send it again unchanged.]"
     }
 
     fun close(answer: String): String {
@@ -71,7 +118,7 @@ class FinalAnswerCheck(
         val lines = listOfNotNull(
             note(failed, false).takeIf { failed.isNotEmpty() && !admits(answer) },
             note(unsure, true).takeIf { unsure.isNotEmpty() && !UNSURE.containsMatchIn(plain(answer)) },
-        )
+        ) + claims(answer).map(claimNote).filter(String::isNotBlank)
         return if (lines.isEmpty()) answer else answer.trimEnd() + "\n\n" + lines.joinToString("\n")
     }
 
@@ -89,6 +136,12 @@ class FinalAnswerCheck(
         private val TOUCH = setOf("phone_tap", "phone_tap_xy", "phone_gesture", "phone_do_steps")
         private val PRESS_TITLES = (TOUCH + "browser_click").map(ToolTitles::of)
         private const val MAX_LABEL = 40
+        private const val MAX_OPENINGS = 6
+        /** Seen on a phone: "my earlier answer left this out, corrected now", about an answer nobody had seen. */
+        private const val UNSEEN = "The user has not seen this answer, so do not mention an earlier answer or a correction."
+        private val LOOKS = setOf("phone_screen", "phone_screenshot", "phone_open", "app_shortcut_open", "phone_tap", "phone_tap_xy", "phone_gesture",
+            "phone_type", "phone_scroll", "phone_do_steps", "phone_describe", "do_each", "browser_open", "browser_read_page", "browser_click", "browser_scroll",
+            "web_search", "web_fetch", "assistant_search")
         private val WITHOUT_LASTING_EFFECT = setOf("phone_open", "app_shortcut_open", "phone_scroll", "phone_key", "phone_wait_for",
             "browser_open", "browser_scroll", "browser_close_tab", "use_pack", "drop_pack", "app_playbook_save")
         private val NOT_AN_ATTEMPT = setOf("skipped_for_new_message", "CANCELLED", "RUREA_PAUSED")

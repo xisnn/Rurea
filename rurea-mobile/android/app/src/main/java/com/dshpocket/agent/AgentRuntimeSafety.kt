@@ -23,7 +23,7 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
     val elementId = call.arguments["element"] as? String
     val el = if (tool.spec.name == "phone_tap_xy") {
         phoneCoordinatePoint(app, call, displayId).getOrNull()?.let { point ->
-            val hits = snap?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
+            val hits = snap?.let { OutpostAccessibilityService.instance?.wholePage(it) ?: it }?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
             fun labels(element: PhoneElement) = listOf(element.text, element.description, element.hintText, element.resourceId.substringAfterLast('/'))
             hits.firstOrNull { it.paymentTarget }
                 ?: hits.firstOrNull { labels(it).any(ActionSafetyPolicy::isPublicationLabel) }
@@ -88,10 +88,23 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
 /** The send button a phone tap would press, or null when it is another control. */
 internal fun AgentRuntime.sendTarget(tool: AgentTool, call: ToolCall): UncertainSends.Target? {
     if (call.name != "phone_tap" && call.name != "phone_tap_xy") return null
-    val target = buildSafetyContext(tool, call)
+    return sendTarget(buildSafetyContext(tool, call))
+}
+
+internal fun sendTarget(target: ActionSafetyPolicy.ActionContext): UncertainSends.Target? {
     val label = listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId)
         .firstOrNull { it != null && ActionSafetyPolicy.isPublicationLabel(it) } ?: return null
     return UncertainSends.Target(target.screenPackage.orEmpty(), label.substringAfterLast('/'))
+}
+
+/** The words on the smallest control under a tap by position. */
+internal fun AgentRuntime.pointWords(call: ToolCall): List<String> {
+    val displayId = PhoneBridge.currentDisplayId()
+    val point = phoneCoordinatePoint(app, call, displayId).getOrNull() ?: return emptyList()
+    val screen = OutpostAccessibilityService.instance?.snapshotSummary(displayId) ?: return emptyList()
+    val pressed = screen.elements.filter { it.clickable && it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
+        .minByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return emptyList()
+    return listOf(pressed.text, pressed.description, pressed.resourceId.substringAfterLast('/')).filter(String::isNotBlank)
 }
 
 internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {

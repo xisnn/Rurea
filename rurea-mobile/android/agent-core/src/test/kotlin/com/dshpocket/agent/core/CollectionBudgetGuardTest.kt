@@ -65,7 +65,7 @@ class CollectionBudgetGuardTest {
     @Test
     fun independentPageCapIgnoresScrollFramesAndBackNavigation() {
         val guard = CollectionBudgetGuard(64)
-        repeat(12) { index ->
+        repeat(16) { index ->
             val item = screen("item-$index")
             action(guard, tap.copy(arguments = mapOf("element" to "n$index")), listing, item)
             action(guard, scroll, item, screen("same-item-new-viewport-$index"))
@@ -74,21 +74,22 @@ class CollectionBudgetGuardTest {
         }
         val block = guard.before(tap, 5, listing)!!
         assertEquals("COLLECTION_PAGE_VISIT_LIMIT", block.code)
-        assertEquals(12, block.pageVisits)
-        assertEquals(24, block.browsingActions)
+        assertEquals(16, block.pageVisits)
+        assertEquals(32, block.browsingActions)
+        assertTrue(block.instruction.contains("next app"))
         assertNull(guard.before(back, 5, detail))
     }
 
     @Test
     fun actionCeilingIncludesFailedActionsAndCannotBeResetByNotes() {
         val guard = CollectionBudgetGuard(64)
-        repeat(30) { index ->
+        repeat(40) { index ->
             action(guard, tap, listing, null, status = ToolStatus.ERROR)
             append(guard, "unique $index")
         }
         val block = guard.before(type, 1, listing)!!
-        assertEquals("COLLECTION_BROWSING_ACTION_LIMIT", block.code)
-        assertTrue(block.content().contains("\"browsingActions\":30"))
+        assertEquals("COLLECTION_APP_ACTION_LIMIT", block.code)
+        assertTrue(block.content().contains("\"browsingActions\":40"))
         assertEquals(0, block.pageVisits)
     }
 
@@ -143,6 +144,91 @@ class CollectionBudgetGuardTest {
         assertEquals("COLLECTION_NO_NEW_NOTES", guard.before(tap, 9, listing)?.code)
         append(guard, "New note")
         assertNull(guard.before(tap, 10, listing))
+    }
+
+    @Test
+    fun pausingForANoteSaysThatBrowsingGoesOnAfterIt() {
+        val guard = CollectionBudgetGuard(80)
+        repeat(12) { index ->
+            assertEquals("", guard.reminder())
+            action(guard, tap.copy(arguments = mapOf("element" to "n$index")), listing, listing)
+        }
+        assertTrue(guard.reminder().contains("workspace_append"))
+        assertEquals("said once", "", guard.reminder())
+        repeat(4) { action(guard, tap, listing, listing) }
+        val pause = guard.before(tap, 20, listing)!!
+        assertEquals("COLLECTION_NO_NEW_NOTES", pause.code)
+        assertTrue(pause.instruction.contains("workspace_append") && pause.instruction.contains("go on browsing"))
+        assertTrue("a note must not be made up", pause.instruction.contains("Never note what you did not see"))
+        append(guard, "16GB+256GB 5099")
+        repeat(12) { action(guard, tap, listing, listing) }
+        assertTrue("again after the next twelve", guard.reminder().isNotEmpty())
+        action(guard, tap, listing, listing)
+        action(guard, ToolCall("table", "workspace_write", mapOf("path" to "a.md", "content" to "| 16GB | 5099 |")), null, null)
+        repeat(11) { action(guard, tap, listing, listing) }
+    }
+
+    @Test
+    fun aNoteWrittenInTimeTakesTheReminderBack() {
+        val guard = CollectionBudgetGuard(80)
+        repeat(12) { action(guard, tap, listing, listing) }
+        append(guard, "found one")
+        assertEquals("", guard.reminder())
+    }
+
+    @Test
+    fun comparingFiveShopsGivesEachItsOwnShare() {
+        val guard = CollectionBudgetGuard(80)
+        var before: CollectionBudgetGuard.Screen? = null
+        for (shop in 1..5) {
+            val pkg = "dev.sample.shop$shop"
+            val home = screen("home", pkg)
+            action(guard, open(pkg), before, home)
+            // Fifteen actions in each shop, one note at the end: more than thirty actions and twelve pages in all.
+            repeat(4) { index ->
+                val results = screen("results-$index", pkg)
+                action(guard, tap.copy(arguments = mapOf("element" to "n$index")), home, results)
+                action(guard, scroll, results, results.copy(fingerprint = "lower-$index"))
+                action(guard, type, results, results)
+                if (index < 2) action(guard, scroll, results, results.copy(fingerprint = "bottom-$index"))
+            }
+            append(guard, "shop $shop 5099")
+            before = home
+        }
+        assertNull(guard.before(tap, 70, before))
+    }
+
+    @Test
+    fun aUsedUpAppLeavesTheOtherAppsAndLinksOpen() {
+        val guard = CollectionBudgetGuard(80)
+        repeat(40) { index ->
+            action(guard, tap, listing, listing)
+            append(guard, "note $index")
+        }
+        val block = guard.before(tap, 41, listing)!!
+        assertEquals("COLLECTION_APP_ACTION_LIMIT", block.code)
+        assertTrue(block.instruction.contains("next app") && block.instruction.contains("could not check"))
+        assertEquals("COLLECTION_APP_ACTION_LIMIT", guard.before(open(listing.packageName), 41, null)?.code)
+        assertNull(guard.before(ToolCall("url", "phone_open_url", mapOf("url" to "https://example.test")), 41, listing))
+        val other = screen("home", "dev.sample.other")
+        action(guard, open(other.packageName), listing, other, 42)
+        assertNull(guard.before(tap, 43, other))
+    }
+
+    @Test
+    fun hoppingBetweenAppsWithoutNotesStillEnds() {
+        val guard = CollectionBudgetGuard(80)
+        var last: String? = null
+        var done = 0
+        for (index in 0 until 400) {
+            val page = screen("feed", "dev.sample.shop" + index % 20)
+            last = guard.before(tap, 5, page)?.code
+            if (last != null) break
+            guard.after(tap, ToolStatus.OK, page, page, 5)
+            done++
+        }
+        assertEquals("COLLECTION_BROWSING_ACTION_LIMIT", last)
+        assertEquals(120, done)
     }
 
     @Test
@@ -221,8 +307,9 @@ class CollectionBudgetGuardTest {
         val guard = CollectionBudgetGuard(48)
         val studio = screen("studio", "dev.rurea.studiofixture")
         val receiver = screen("composer", "dev.rurea.publishfixture")
-        repeat(30) { index ->
-            action(guard, tap, listing, listing, status = ToolStatus.ERROR)
+        repeat(120) { index ->
+            val shop = screen("shop", "dev.sample.shop" + index % 4)
+            action(guard, tap, shop, shop, status = ToolStatus.ERROR)
             append(guard, "note " + index)
         }
         val wait = ToolCall("wait", "phone_wait_for", mapOf("expectNewMedia" to true))
