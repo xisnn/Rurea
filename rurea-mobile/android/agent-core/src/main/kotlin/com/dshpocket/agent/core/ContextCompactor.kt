@@ -288,6 +288,9 @@ object ContextCompactor {
                     val message = current[idx] as AgentMessage.Tool
                     val dropped = message.content.length - PRUNE_HEAD_CHARS - PRUNE_TAIL_CHARS
                     val text = ScreenModelReceipt.project(message.name, message.content, PRUNE_HEAD_CHARS + PRUNE_TAIL_CHARS)
+                        ?: SandboxReceipt.project(message.name, message.content, PRUNE_HEAD_CHARS + PRUNE_TAIL_CHARS)?.let {
+                            if (message.number > 0) "$it\n[shortened to fit the context window; recall_result(number=${message.number}) shows all of it]" else it
+                        }
                         ?: (message.content.take(PRUNE_HEAD_CHARS) +
                             "\n…[pruned $dropped chars to fit context window${if (message.number > 0) "; recall_result(number=${message.number}) with an offset shows them" else ""}]…\n" + message.content.takeLast(PRUNE_TAIL_CHARS))
                     current[idx] = message.copy(content = text)
