@@ -330,7 +330,8 @@ private class PhoneOpenTool(
     override val risk = ToolRisk.PHONE
     override val spec = ToolSpec(
         name = "phone_open",
-        description = "Open a launchable app by package name. Non-sensitive apps run autonomously; system/security settings require approval; payment apps are hard-denied.",
+        description = "Open a launchable app by package name. Non-sensitive apps run autonomously; system/security settings require approval; payment apps are hard-denied. " +
+            "An app the user has in front of them would leave their screen, so they are asked first.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf("package" to mapOf("type" to "string")),

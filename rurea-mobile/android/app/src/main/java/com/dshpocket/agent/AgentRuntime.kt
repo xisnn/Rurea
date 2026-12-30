@@ -99,6 +99,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             "phone_screenshot",
             "phone_open",
             "app_shortcut_open",
+            "phone_open_url",
             "phone_tap",
             "phone_tap_xy",
             "phone_gesture",

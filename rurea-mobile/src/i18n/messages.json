@@ -3802,6 +3802,7 @@
 ["将按下一个不常用的按键", "Will press a key that's rarely used", "あまり使わないキーを押します"],
 ["将打开应用内的快捷入口", "Will open a shortcut inside the app", "アプリ内のショートカットを開きます"],
 ["将打开敏感或无法识别的应用", "Will open a sensitive or unknown app", "機密または識別できないアプリを開きます"],
+["你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了", "You're using this app right now. If you allow it, the app moves to the background screen and leaves yours.", "このアプリは今メイン画面で使用中です。許可するとバックグラウンド画面へ移り、メイン画面からは見えなくなります"],
 ["将在其他应用中打开链接", "Will open a link in another app", "ほかのアプリでリンクを開きます"],
 ["将写入工作区文件", "Will write a file in the workspace", "ワークスペースのファイルに書き込みます"],
 ["将替换手机剪贴板里的内容", "Will replace what's on your clipboard", "クリップボードの内容を置き換えます"],

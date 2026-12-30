@@ -67,7 +67,7 @@ const EXPECTED = {
   // C2 安全门与 R11 微信单收件人审批、文档出站审批。
   // AgentLoopTest +2（在途取消写 INTERRUPTED / hard-deny 不问批）；
   // SensitiveWordMatch/ApprovalTtl/RunDeadline 各 +2。
-  'ActionSafetyPolicyTest.kt': 16,
+  'ActionSafetyPolicyTest.kt': 17,
   // C1 流式 UX：AgentLoopTest 新增 2 条流式 observer 契约（14 -> 16），
   // CloudModelClientTest 新增 5 条 Responses/Anthropic/Gemini 流式增量与失败闭环契约（13 -> 18）。
   'AgentLoopTest.kt': 23,
@@ -142,7 +142,7 @@ const EXPECTED = {
   'FullAccessModeTest.kt': 9,
   // R17：真·副屏人工接管状态机（21）/ 主屏溢出拉回策略（13）/ 系统弹窗让位守卫（8）。
   'VirtualDisplayTakeoverTest.kt': 21,
-  'MainScreenSpillPolicyTest.kt': 13,
+  'MainScreenSpillPolicyTest.kt': 21,
   'DisplayDialogGuardTest.kt': 8,
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
@@ -237,6 +237,7 @@ const EXPECTED = {
   'WirelessAdbFailureTest.kt': 4,
   'ApprovalTargetTest.kt': 9,
   'ApprovalWordingTest.kt': 6,
+  'LinkOpeningTest.kt': 5,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
   'BackgroundDisplayHomePolicyTest.kt': 3,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。

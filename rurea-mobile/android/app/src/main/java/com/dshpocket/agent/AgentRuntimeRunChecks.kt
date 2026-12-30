@@ -24,6 +24,8 @@ import kotlin.concurrent.withLock
 /** What the checks and the tools of one run have to tell each other. */
 internal class RunFlags(var checkBeforeResume: Boolean) {
     var executingBatchChild = false
+    /** The call the user was told about: it takes an app off their screen. */
+    var movingAppAsked: ToolCall? = null
 }
 
 /** Refuses a call before the user is asked about it, and wakes the background screen it needs. */
@@ -198,6 +200,8 @@ internal fun AgentRuntime.refusalBeforeExecution(
             val verdict = evaluateActionSafety(tool, call)
             if (verdict.tier == ActionSafetyPolicy.Tier.HARD_DENY) {
                 ToolOutput(ToolStatus.DENIED, "${verdict.code}: ${verdict.reason}")
+            } else if (verdict.code == ActionSafetyPolicy.APP_IN_USE && flags.movingAppAsked !== call) {
+                ToolOutput(ToolStatus.ERROR, "${verdict.code}: 用户刚刚切到了这个应用，还没问过。要继续就再调用一次，会先问用户")
             } else {
                 null
             }

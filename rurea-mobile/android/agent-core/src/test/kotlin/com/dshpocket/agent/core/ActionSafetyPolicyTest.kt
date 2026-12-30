@@ -240,6 +240,29 @@ class ActionSafetyPolicyTest {
     }
 
     @Test
+    fun `an app the user has in front of them is never taken without asking`() {
+        val pkg = "com.example.reader"
+        val open = ActionSafetyPolicy.ActionContext("phone_open", ToolRisk.PHONE, mapOf("package" to pkg), targetPackage = pkg, targetInUse = true)
+        val shortcut = open.copy(toolName = "app_shortcut_open", arguments = open.arguments + ("shortcutId" to "search"),
+            shortcutValidated = true, targetInstalled = true)
+        for (mode in ActionSafetyPolicy.ApprovalMode.entries) for (action in listOf(open, shortcut)) {
+            val ctx = action.copy(approvalMode = mode)
+            val verdict = ActionSafetyPolicy.evaluate(ctx)
+            assertEquals("$mode ${ctx.toolName}", ActionSafetyPolicy.Tier.REQUIRE_APPROVAL to ActionSafetyPolicy.APP_IN_USE, verdict.tier to verdict.code)
+            assertEquals("the card says it as it is", verdict.reason, ApprovalWording.reason(verdict.reason))
+            assertTrue(ActionSafetyPolicy.evaluate(ctx.copy(targetInUse = false)).code != ActionSafetyPolicy.APP_IN_USE)
+            // Nobody can be asked: the app stays, and the model hears why.
+            val scheduled = ActionSafetyPolicy.evaluate(ctx.copy(unattended = true))
+            assertEquals(ActionSafetyPolicy.Tier.HARD_DENY to ActionSafetyPolicy.UNATTENDED_APPROVAL_UNAVAILABLE, scheduled.tier to scheduled.code)
+            assertTrue(scheduled.reason, "in front of them" in scheduled.reason)
+            // What is refused anyway is not asked about.
+            val payment = "com.eg.android.AlipayGphone"
+            assertEquals("PAYMENT_HARD_DENIED", ActionSafetyPolicy.evaluate(ctx.copy(arguments = mapOf("package" to payment), targetPackage = payment)).code)
+            assertEquals("APP_BLOCKED", ActionSafetyPolicy.evaluate(ctx.copy(blockedPackages = setOf(pkg))).code)
+        }
+    }
+
+    @Test
     fun `read tools phone scroll and nav keys are autonomous while unknown keys require approval`() {
         val readVerdict = ActionSafetyPolicy.evaluate(
             ActionSafetyPolicy.ActionContext(toolName = "phone_screen", risk = ToolRisk.READ),

@@ -30,6 +30,7 @@ object MainScreenSpillMonitor {
     private const val DEBOUNCE_MS = 250L
     private const val TAP_MEMORY_MS = 6_000L
     private const val MAX_TAPS = 12
+    private const val OPENING_MS = 1_000L
 
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "dsh-spill-monitor").apply { isDaemon = true }
@@ -140,7 +141,9 @@ object MainScreenSpillMonitor {
         try {
             val controller = BackgroundDisplayController.get(app)
             val top = controller.topTaskId(0)
-            if (top <= 0 || top == window.topBefore) return
+            if (top <= 0) return
+            PhoneBridge.mainFront.saw(top, nowElapsed)
+            if (top == window.before.firstOrNull()?.id) return
             val pkg = controller.packageOfTask(top)
             val arrival = MainScreenSpillPolicy.Arrival(
                 taskId = top,
@@ -156,7 +159,9 @@ object MainScreenSpillMonitor {
                 arrival,
                 MainScreenSpillPolicy.ActionWindow(
                     since = window.sinceElapsed,
-                    topBefore = window.topBefore,
+                    before = window.before,
+                    justInFront = PhoneBridge.mainFront.recent(nowElapsed),
+                    passed = PhoneBridge.mainFront.passed(),
                     handedOver = PhoneBridge.takeoverHandedOver(),
                     selfPackages = setOf(app.packageName, "com.dshpocket", "com.dshoutpost.p1.rurea"),
                     homePackages = homePackages(app),
@@ -171,8 +176,11 @@ object MainScreenSpillMonitor {
                 .put("at", System.currentTimeMillis())
             when (verdict) {
                 MainScreenSpillPolicy.Verdict.PULL_BACK -> {
+                    // Taken away while it is still opening, the app leaves the user with a black screen: at the end of
+                    // its animation Android hides what was in front before. Rurea may act again in the meantime.
+                    if (!controller.awaitStillScreen()) Thread.sleep(OPENING_MS)
                     if (controller.topTaskId(0) != top || controller.displayOfTask(top) != 0 ||
-                        PhoneBridge.spillWindow() != window || synchronized(tapLock) { userTaps.any { it.at >= nowElapsed } }) return
+                        !PhoneBridge.mayFetchBack(window) || synchronized(tapLock) { userTaps.any { it.at >= nowElapsed } }) return
                     val result = controller.moveTaskToDisplay(top, window.displayId)
                     record.put("moveResult", result)
                     record.put("displayAfter", controller.displayOfTask(top))

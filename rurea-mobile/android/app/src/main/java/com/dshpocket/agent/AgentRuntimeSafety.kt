@@ -1,5 +1,7 @@
 package com.dshpocket.agent
 
+import com.dshpocket.agent.background.BackgroundDisplayController
+import com.dshpocket.agent.background.appsInUse
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.AppCatalog
@@ -33,8 +35,9 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         }
     } else if (!elementId.isNullOrBlank()) snap?.elements?.firstOrNull { it.id == elementId } else null
     val shortcutTool = tool as? AppShortcutOpenTool
+    val opensApp = tool.spec.name == "phone_open" || shortcutTool != null
     val targetPkg = when {
-        tool.spec.name == "phone_open" || shortcutTool != null -> call.arguments["package"] as? String
+        opensApp -> call.arguments["package"] as? String
         tool.spec.name in setOf("phone_share_file", "workspace_export_public") -> call.arguments["targetPackage"] as? String
         else -> null
     }
@@ -44,6 +47,8 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         snap != null && !snap.locked && !PhoneBridge.isDeviceLocked(app) &&
         (snap.error == null || (snap.error == "ACCESSIBILITY_NO_ACTIVE_WINDOW" && displayId > 0)) &&
         shortcutTool.validate(call, targetPkg) != null
+    val targetInUse = opensApp && targetPkg != null && displayId > 0 && !PhoneBridge.isDeviceLocked(app) &&
+        targetPkg.trim() in BackgroundDisplayController.get(app).appsInUse()
     val reasonArg = (call.arguments["reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val settings = AgentSettingsStore(app)
     val weChatConfirmation = if (tool.spec.name == "phone_tap" && snap?.packageName == WeChatFileTransfer.PACKAGE &&
@@ -82,6 +87,7 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         blockedPackages = settings.blockedPackages(),
         shortcutValidated = shortcutValidated,
         targetInstalled = targetInstalled,
+        targetInUse = targetInUse,
         allowWeChatFileTransfer = weChatConfirmation != null && settings.allowsWeChatFileTransfer(),
         weChatFileTransfer = weChatConfirmation,
         unattended = activeUnattended,
