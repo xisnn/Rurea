@@ -178,10 +178,7 @@ internal fun AgentRuntime.refusalBeforeExecution(
             // P6-next candidate 3: re-resolve the approved ordinal
             // and compare node identity. Refusal only; a stale or
             // unverifiable node requires a fresh snapshot+approval.
-            val live = OutpostAccessibilityService.instance?.nodeIdentity(
-                call.arguments["element"] as? String ?: "",
-                PhoneBridge.currentDisplayId(),
-            )
+            val live = approvalSubject(call, tool)?.identity
             when (ApprovalNodeBinding.decision(approvalNodeIdentity, live)) {
                 ApprovalNodeBinding.Binding.ALLOW -> null
                 ApprovalNodeBinding.Binding.STALE_NODE ->

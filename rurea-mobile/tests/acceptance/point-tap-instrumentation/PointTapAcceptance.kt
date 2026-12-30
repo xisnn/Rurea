@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import com.dshpocket.agent.background.BackgroundModeStore
+import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.ScreenGuard
 import com.dshpocket.agent.core.ToolCall
@@ -38,7 +39,7 @@ class PointTapAcceptance {
         return runtime.evaluateActionSafety(tool, call).let { "${it.tier}/${it.code}" }.also { Log.i("PointTapRun", "${call.arguments} -> $it in $spent ms") }
     }
 
-    @Test fun paintedButtons() {
+    private fun openPage(): String {
         check(ui.executeShellCommand("getprop ro.kernel.qemu").trim() == "1") { "emulator only" }
         Configurator.getInstance().uiAutomationFlags = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
         BackgroundModeStore(app).setEnabled(false)
@@ -55,6 +56,37 @@ class PointTapAcceptance {
         until("page") { PhoneBridge.snapshot().packageName == page }
         Thread.sleep(2_000)
         ScreenGuard.beginModelTurn()
+        return page
+    }
+
+    /** The card quotes what the app read off the picture, and an allowed tap is only good for those words. */
+    @Test fun theCardQuotesThePictureAndTheTapReadsItAgain() {
+        val page = openPage()
+        val tap = PhoneTapXyTool(app, { true })
+        val picture = PhoneTapTool({ true }, runtime.workspaceDocuments)
+        val play = ToolCall("play", "phone_tap_xy", mapOf("x" to 540, "y" to 665, "width" to 1080, "height" to 2400, "reason" to "关闭广告"))
+        tap.prepare(play)
+        assertEquals("not what the model says", "开始游戏", runtime.approvalSubject(play, tap)!!.target.words)
+        val allowed = ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "TAP_APPROVAL", "allowed on the card")
+        fun hits() = ui.executeShellCommand("logcat -d -s PointTapPage").lines().count { "HIT gift" in it }
+        for ((name, wanted) in listOf("same" to ToolStatus.OK, "changed" to ToolStatus.ERROR)) {
+            Thread.sleep(1_100)
+            PhoneBridge.publishScreen(PhoneBridge.snapshot())
+            val target = PhoneBridge.snapshot().elements.first { it.clickable && it.bounds.left == 60 && it.bounds.height() == 130 && it.bounds.top > 1_650 }
+            val call = ToolCall(name, "phone_tap", mapOf("element" to target.id))
+            picture.prepare(call)
+            assertEquals("签到领奖", runtime.approvalSubject(call, picture)!!.target.words)
+            if (name == "changed") ui.executeShellCommand("am start --activity-single-top -n $page/com.dshpocket.agent.PointTapPage --es gift 清空全部")
+            Thread.sleep(3_200)
+            val output = picture.execute(call, allowed)
+            Log.i("PointTapRun", "$name -> ${output.status} ${output.content.take(80)} hits=${hits()}")
+            assertEquals(name, wanted, output.status)
+            assertEquals(name, 1, hits())
+        }
+    }
+
+    @Test fun paintedButtons() {
+        openPage()
         val gate = HandoffGate { true }
         val tap = PhoneTapXyTool(app, gate)
         val picture = PhoneTapTool(gate, runtime.workspaceDocuments)

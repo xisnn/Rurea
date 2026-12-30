@@ -128,7 +128,7 @@ export function AgentApprovalCard({
             {summary.previewArgs.map((item, idx) => (
               <View key={`${item.label}-${idx}`} style={[styles.previewRow, idx > 0 ? styles.previewRowSep : null]}>
                 <Text style={styles.previewLabel}>{item.label}</Text>
-                <Text raw={item.value !== '未指定'} style={styles.previewValue} numberOfLines={2} selectable>
+                <Text raw={!item.ours} style={styles.previewValue} numberOfLines={2} selectable>
                   {item.value}
                 </Text>
               </View>

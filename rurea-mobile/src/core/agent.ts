@@ -192,6 +192,10 @@ export interface AgentApproval {
   code?: string;
   arguments: Record<string, unknown>;
   argumentLabels?: Record<string, string>;
+  /** The names of the apps that `arguments` gives as packages, by argument. */
+  appNames?: Record<string, string>;
+  /** What a tap would hit, read off the page by the app. `ours`: our own words, which are translated. */
+  target?: { name: string; rows: Array<{ label: string; value: string; ours: boolean }> } | null;
   risk: AgentApprovalRisk;
   /** Live per-snapshot state; the top-level backgroundLost is step-boundary only. */
   backgroundLost: boolean;

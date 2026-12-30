@@ -377,14 +377,15 @@ export interface ApprovalActionSummary {
   headline: string;
   riskLabel: string;
   riskTone: 'accent' | 'warning' | 'danger';
-  previewArgs: Array<{ label: string; value: string }>;
+  /** `ours`: our own words, which are translated; everything else is shown as it is. */
+  previewArgs: Array<{ label: string; value: string; ours?: boolean }>;
 }
 
 export function summarizeApprovalAction(
-  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'argumentLabels' | 'risk'>,
+  approval: Pick<AgentApproval, 'toolName' | 'arguments' | 'argumentLabels' | 'appNames' | 'risk' | 'target'>,
 ): ApprovalActionSummary {
   const meta = describeAgentTool(approval.toolName);
-  const args = approval.arguments ?? {};
+  const args: Record<string, unknown> = { ...approval.arguments, ...approval.appNames };
   const riskInfo = RISK_META[approval.risk] ?? RISK_META.phone;
 
   let headline = meta.title;
@@ -393,9 +394,10 @@ export function summarizeApprovalAction(
       ? `(${args.x}, ${args.y})${args.reason ? ` · ${formatArgValue(args.reason, 20)}` : ''}`
       : '';
   const target =
+    formatArgValue(approval.target?.name, 28) ||
     xyTarget ||
     formatArgValue(args.command, 44) ||
-    formatArgValue(args.package ?? args.packageName ?? args.app, 36) ||
+    formatArgValue(args.package ?? args.packageName ?? args.app, 60) ||
     formatArgValue(args.path ?? args.file, 36) ||
     formatArgValue(args.url, 36) ||
     formatArgValue(args.query, 36) ||
@@ -411,8 +413,8 @@ export function summarizeApprovalAction(
     { label: '标题', value: String(args.title ?? '') },
     { label: '开始', value: new Date(Number(args.startMs)).toLocaleString() },
     { label: '结束', value: new Date(Number(args.endMs)).toLocaleString() },
-    { label: '地点', value: String(args.location || '未指定') },
-  ] : Object.entries(args)
+    { label: '地点', value: String(args.location || '未指定'), ours: !args.location },
+  ] : approval.target ? approval.target.rows.map(row => ({ ...row, value: formatArgValue(row.value, 90) })) : Object.entries(args)
     .filter(([key, value]) => value !== undefined && value !== null && String(value).length > 0
       && !(approval.toolName.startsWith('browser_') && (key === 'ref' || key === 'tabId')))
     // What has a readable name comes first; the full list is one tap away.

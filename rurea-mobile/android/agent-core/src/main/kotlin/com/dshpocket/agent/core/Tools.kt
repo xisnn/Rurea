@@ -55,6 +55,10 @@ data class ApprovalRequest(
     val reason: String,
     val code: String? = null,
     val fileDiff: FileChangePreview? = null,
+    /** What it would touch on the screen, read by the app. */
+    val target: ApprovalTarget? = null,
+    /** The names of the apps its arguments give as packages, by argument. See [ApprovalWording.apps]. */
+    val apps: Map<String, String> = emptyMap(),
 )
 
 enum class ApprovalDecision {

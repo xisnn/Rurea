@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Long page">
+        <activity android:name="com.dshpocket.agent.LongPage" android:exported="true" android:launchMode="singleTask"
+            android:process=":page" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name="com.dshpocket.agent.LongPage$Step" android:exported="true"
+            android:process=":page" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity android:name="com.dshpocket.agent.LongPage$Choices" android:exported="true"
+            android:process=":page" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>

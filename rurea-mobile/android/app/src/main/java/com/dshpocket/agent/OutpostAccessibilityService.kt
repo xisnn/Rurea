@@ -28,6 +28,8 @@ import com.dshpocket.agent.core.ScreenSensitivity
 import com.dshpocket.agent.core.TouchGesture
 import com.dshpocket.agent.core.ToolRisk
 import com.dshpocket.agent.core.ApprovalNodeBinding
+import com.dshpocket.agent.core.ApprovalTarget
+import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.KeyOutcomeDecision
 import com.dshpocket.agent.core.VisibleArea
 import com.dshpocket.agent.core.WeChatFileTransfer
@@ -839,16 +841,22 @@ class OutpostAccessibilityService : AccessibilityService() {
     fun elementInfo(elementId: String, displayId: Int = Display.DEFAULT_DISPLAY): PhoneElement? =
         snapshotSummary(displayId)?.elements?.firstOrNull { it.id == elementId }
 
+    /** What an approval card says, and the identity it is bound to. Both come from one look at the page. */
+    internal class ApprovalSubject(val target: ApprovalTarget, val identity: String?)
+
     /**
      * P6-next candidate 3: identity of the node an ordinal resolves to RIGHT NOW
-     * on a display, using exactly the fields the approval card rendered. Null
+     * on a display, using exactly the fields the approval card rendered. No identity
      * when the screen/element cannot be read (caller must fail closed).
      */
-    fun nodeIdentity(elementId: String, displayId: Int): String? = runCatching {
-        val e = elementInfo(elementId, displayId) ?: return null
-        val pkg = snapshotSummary(displayId)?.packageName
-        ApprovalNodeBinding.identity(
-            pkg,
+    internal fun approvalSubject(elementId: String, displayId: Int, picture: PointTapReview.Words? = null): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId) ?: return@runCatching null
+        val e = screen.elements.firstOrNull { it.id == elementId } ?: return@runCatching null
+        val page = approvalPage(screen)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        val target = ApprovalTarget.of(page, elementId, width, height, picture)
+        ApprovalSubject(target.copy(app = appLabel(screen.packageName)), ApprovalNodeBinding.identity(
+            screen.packageName,
             ScreenGuard.ElementSig(
                 id = e.id,
                 text = e.text,
@@ -857,8 +865,26 @@ class OutpostAccessibilityService : AccessibilityService() {
                 bounds = e.bounds.toShortString(),
                 flags = "${e.clickable}${e.editable}${e.scrollable}${e.enabled}${e.isPassword}",
             ),
-        )
-    }.getOrNull()
+            // A button that is only painted is read again by the tap itself.
+            words = target.words.takeUnless { target.pictured }.orEmpty(),
+        ))
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
+    internal fun approvalSubject(x: Int, y: Int, displayId: Int, picture: PointTapReview.Words?): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        val target = ApprovalTarget.at(screen?.let(::approvalPage).orEmpty(), x, y, width, height, picture)
+        ApprovalSubject(target.copy(app = appLabel(screen?.packageName)), null)
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
+    private fun approvalPage(screen: PhoneSnapshot) = (if (screen.truncated) wholePage(screen) else screen).elements.map {
+        ApprovalTarget.Control(it.id, it.path, it.text, it.description, it.hintText,
+            it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.clickable, it.editable)
+    }
+
+    private fun appLabel(pkg: String?): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg!!, 0)).toString()
+    }.getOrDefault(pkg.orEmpty())
 
     internal fun findEditableInSubtree(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         if (node.isEditable) return node

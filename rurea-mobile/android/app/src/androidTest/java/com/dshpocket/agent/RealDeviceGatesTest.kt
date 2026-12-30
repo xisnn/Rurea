@@ -187,11 +187,11 @@ class RealDeviceGatesTest {
         val s = awaitElements(displayId) ?: run { assumeTrue(false); return }
         val target = s.elements.firstOrNull { it.clickable }
         assumeTrue("a target element present", target != null)
-        val before = svc.nodeIdentity(target!!.id, displayId)
+        val before = svc.approvalSubject(target!!.id, displayId).identity
         assumeTrue("identity readable before", before != null)
         controller.launch("com.android.settings")
         Thread.sleep(1200)
-        val after = svc.nodeIdentity(target.id, displayId)
+        val after = svc.approvalSubject(target.id, displayId).identity
         assertNotEquals(ApprovalNodeBinding.Binding.ALLOW, ApprovalNodeBinding.decision(before, after))
     }
 

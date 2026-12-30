@@ -584,6 +584,8 @@ internal class PhoneTapTool(
     /** Only payment wording is refused here: plain icons have no words, and asking about each would be useless. */
     fun paysByPicture(call: ToolCall): Boolean = check.finding(call) == PointTapReview.Finding.PAYMENT
 
+    fun seenWords(call: ToolCall): PointTapReview.Words? = check.words(call)
+
     override fun execute(call: ToolCall): ToolOutput = executeTap(call, autonomous = false)
 
     override fun execute(call: ToolCall, verdict: ActionSafetyPolicy.Verdict): ToolOutput = executeTap(
@@ -599,6 +601,12 @@ internal class PhoneTapTool(
             ?: return ToolOutput(ToolStatus.ERROR, "INVALID_ELEMENT")
         var navigation: PlaybookObservation.Navigated? = null
         val displayId = PhoneBridge.currentDisplayId()
+        // The user allowed what the picture showed then, so it is read once more.
+        if (!autonomous && check.finding(call) != null) {
+            val target = OutpostAccessibilityService.instance?.elementInfo(element, displayId)?.bounds
+                ?: return ToolOutput(ToolStatus.ERROR, "STALE_ELEMENT")
+            check.refusalBeforeTouch(call, displayId, target.exactCenterX(), target.exactCenterY())?.let { return it }
+        }
         val marks = PhoneScreenEvents.marks()
         val result = OutpostAccessibilityService.instance?.tap(
             element, displayId, autonomous,
@@ -985,6 +993,8 @@ internal class PhoneTapXyTool(
 
     fun verdict(call: ToolCall, base: ActionSafetyPolicy.Verdict): ActionSafetyPolicy.Verdict =
         PointTapReview.verdict(base, check.finding(call))
+
+    fun seenWords(call: ToolCall): PointTapReview.Words? = check.words(call)
 }
 
 internal fun phoneCoordinatePoint(context: Context, call: ToolCall, displayId: Int): Result<PhoneCoordinatePolicy.ResolvedPoint> {

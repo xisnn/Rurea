@@ -214,7 +214,7 @@ const EXPECTED = {
   // R27.11：总结要点 / 提炼待办结构化解析与纯文本回退。
   'FloatingQuickCardEngineTest.kt': 3,
   'SelfStyleDreamTest.kt': 6,
-  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4）
+  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4） + 分几条发的一句话当成一段核对（4）
   // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
   'SemanticDreamTest.kt': 21,
   'SpokenDatesTest.kt': 10,
@@ -235,7 +235,8 @@ const EXPECTED = {
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
   'WirelessAdbFailureTest.kt': 4,
-  'ApprovalWordingTest.kt': 4,
+  'ApprovalTargetTest.kt': 9,
+  'ApprovalWordingTest.kt': 6,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
   'BackgroundDisplayHomePolicyTest.kt': 3,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。

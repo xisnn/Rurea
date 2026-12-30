@@ -1,6 +1,7 @@
 package com.dshpocket.agent;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.*;
 import android.os.Bundle;
 import android.util.Log;
@@ -23,10 +24,16 @@ public final class PointTapPage extends Activity {
         canvas.drawText(label, box.centerX(), box.centerY() + 16, paint);
     }
 
+    /** The words on the last button can change while an approval is open. */
+    private String gift = "签到领奖";
+    private View giftButton;
+
+    @Override protected void onNewIntent(Intent intent) { gift = intent.getStringExtra("gift"); giftButton.invalidate(); }
+
     private View painted(int color, String label, String name) {
         View view = new View(this) {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas canvas) { paint(canvas, paint, new RectF(0, 0, getWidth(), getHeight()), color, label); }
+            @Override protected void onDraw(Canvas canvas) { paint(canvas, paint, new RectF(0, 0, getWidth(), getHeight()), color, label == null ? gift : label); }
         };
         view.setOnClickListener(v -> Log.i("PointTapPage", "HIT " + name));
         return view;
@@ -51,6 +58,8 @@ public final class PointTapPage extends Activity {
         FrameLayout.LayoutParams icon = new FrameLayout.LayoutParams(160, 160); icon.leftMargin = 700; icon.topMargin = 1500;
         root.addView(painted(0xFFFF5000, "提交并付款", "picture-pay"), pay);
         root.addView(painted(0xFF888888, "", "picture-icon"), icon);
+        FrameLayout.LayoutParams present = new FrameLayout.LayoutParams(400, 130); present.leftMargin = 60; present.topMargin = 1700;
+        root.addView(giftButton = painted(0xFF2D6BFF, null, "gift"), present);
         setContentView(root);
     }
 }

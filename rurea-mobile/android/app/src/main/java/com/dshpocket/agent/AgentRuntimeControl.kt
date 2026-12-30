@@ -6,6 +6,7 @@ import com.dshpocket.agent.AgentRuntime.Companion.ON_DEMAND_DISPLAY_TOOLS
 import com.dshpocket.agent.AgentRuntime.StreamUpdate
 import com.dshpocket.agent.background.BackgroundDisplayController
 import com.dshpocket.agent.background.BackgroundModeStore
+import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.ApprovalDecision
 import com.dshpocket.agent.core.ApprovalRequest
 import com.dshpocket.agent.core.ApprovalTtl
@@ -239,28 +240,27 @@ internal fun AgentRuntime.guardScreenOff(tool: String? = null, offBroadcast: Boo
 
 internal fun AgentRuntime.onScreenOff() { process.lanes.values.forEach { it.guardScreenOff(offBroadcast = true) } }
 
-internal fun AgentRuntime.awaitApproval(request: ApprovalRequest): ApprovalDecision {
+internal fun AgentRuntime.awaitApproval(request: ApprovalRequest, tool: AgentTool?): ApprovalDecision {
     var expired = false
     var update: StreamUpdate? = null
     val result: ApprovalDecision
     val activeId: String?
+    val element = request.call.arguments["element"] as? String
+    // Bind the approval to the node the user sees NOW, not just to the
+    // argument digest: after a display retry the same ordinal can mean
+    // a different control. Missing identity => fail closed at execute.
+    // Read before the lock: a long page takes a moment, and every screen of the app waits for this lock.
+    val subject = approvalSubject(request.call, tool)
+    val apps = approvalApps(request.call)
     lock.lock()
     try {
         activeId = runId
-        pending = request
+        pending = request.copy(target = subject?.target, apps = apps)
         notifyParent()
         decision = null
-        // Bind the approval to the node the user sees NOW, not just to the
-        // argument digest: after a display retry the same ordinal can mean
-        // a different control. Missing identity => fail closed at execute.
         approvalIssuedAt = System.currentTimeMillis()
-        val element = request.call.arguments["element"] as? String
         approvalBoundElement = !element.isNullOrBlank() && request.tool.name.startsWith("phone_")
-        approvalNodeIdentity = if (approvalBoundElement) {
-            OutpostAccessibilityService.instance?.nodeIdentity(element!!, PhoneBridge.currentDisplayId())
-        } else {
-            null
-        }
+        approvalNodeIdentity = subject?.identity
         fallbackPhase = RunPhase.WAITING_USER.name.lowercase()
         approvalChanged.signalAll()
         emitStateChanged()

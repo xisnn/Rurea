@@ -1,6 +1,7 @@
 package com.dshpocket.agent
 
 import com.dshpocket.agent.AgentRuntime.QueuedTask
+import com.dshpocket.agent.core.ApprovalRequest
 import com.dshpocket.agent.core.ApprovalTtl
 import com.dshpocket.agent.core.ApprovalWording
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
@@ -15,6 +16,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // The state of a run as the app and the overlay show it.
+
+/** What the card says about the place that would be touched. Both cards (in the chat and floating) use these lines. */
+internal fun approvalTargetJson(request: ApprovalRequest): Any {
+    val target = request.target ?: return JSONObject.NULL
+    return JSONObject().put("name", target.words.ifEmpty { "没有文字的位置" })
+        .put("rows", JSONArray(ApprovalWording.rows(request.call.name, request.call.arguments, target).map {
+            JSONObject().put("label", it.label).put("value", it.value).put("ours", it.ours)
+        }))
+}
 
 internal fun AgentRuntime.QueuedTask.toQueueJson() = JSONObject().put("id", id).put("goal", goal)
     .put("scheduled", scheduled != null).put("attachments", JSONArray(attachments.map { it.toJson() }))
@@ -79,7 +89,9 @@ fun AgentRuntime.overlaySnapshot(): JSONObject {
                 .put("digest", request.digest)
                 .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
                 .put("reason", ApprovalWording.reason(request.reason))
-                .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
+                .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments, request.apps)))
+            .put("appNames", JSONObject(request.apps))
+                .put("target", approvalTargetJson(request))
                 .put("arguments", if (request.fileDiff == null) JSONObject(request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))
                 .put("risk", request.risk.name.lowercase())
@@ -161,7 +173,9 @@ internal fun AgentRuntime.snapshotLocked(): JSONObject {
             .put("digest", request.digest)
             .put("expiresAt", (approvalIssuedAt ?: 0L) + ApprovalTtl.DEFAULT_TTL_MS)
             .put("reason", ApprovalWording.reason(request.reason))
-            .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments)))
+            .put("argumentLabels", JSONObject(ApprovalWording.labels(request.call.name, request.call.arguments, request.apps)))
+            .put("appNames", JSONObject(request.apps))
+                .put("target", approvalTargetJson(request))
             .put("code", request.code ?: JSONObject.NULL)
             .put("arguments", if (request.fileDiff == null) JSONObject(request.call.arguments) else JSONObject().put("path", redactRunText(request.fileDiff!!.path)))
             .put("fileDiff", request.fileDiff?.let(::approvalDiffJson))

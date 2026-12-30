@@ -2,6 +2,9 @@ package com.dshpocket.agent
 
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
+import com.dshpocket.agent.core.AppCatalog
+import com.dshpocket.agent.core.ApprovalTarget
+import com.dshpocket.agent.core.ApprovalWording
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
 import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.ScreenGuard
@@ -105,6 +108,30 @@ internal fun AgentRuntime.pointWords(call: ToolCall): List<String> {
     val pressed = screen.elements.filter { it.clickable && it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
         .minByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return emptyList()
     return listOf(pressed.text, pressed.description, pressed.resourceId.substringAfterLast('/')).filter(String::isNotBlank)
+}
+
+/** What the approval card for this call has to name. Null when it does not point at anything on the screen. */
+internal fun AgentRuntime.approvalSubject(call: ToolCall, tool: AgentTool?): OutpostAccessibilityService.ApprovalSubject? {
+    val displayId = PhoneBridge.currentDisplayId()
+    val service = OutpostAccessibilityService.instance
+    val element = call.arguments["element"] as? String
+    return when {
+        call.name == "phone_tap_xy" -> phoneCoordinatePoint(app, call, displayId).getOrNull()?.let {
+            service?.approvalSubject(it.displayX.toInt(), it.displayY.toInt(), displayId, (tool as? PhoneTapXyTool)?.seenWords(call))
+        }
+        !element.isNullOrBlank() && call.name.startsWith("phone_") -> service?.approvalSubject(element, displayId, (tool as? PhoneTapTool)?.seenWords(call))
+            ?: OutpostAccessibilityService.ApprovalSubject(ApprovalTarget(""), null)
+        else -> null
+    }
+}
+
+/** The apps this call names by package, as the user knows them. */
+internal fun AgentRuntime.approvalApps(call: ToolCall): Map<String, String> {
+    if (!ApprovalWording.namesApp(call.name, call.arguments)) return emptyMap()
+    val launcher = PhoneBridge.launchableApps(app, Int.MAX_VALUE).map { AppCatalog.InstalledApp(it.packageName, it.label) }
+    return ApprovalWording.apps(call.name, call.arguments, launcher) { id ->
+        runCatching { app.packageManager.run { getApplicationLabel(getApplicationInfo(id, 0)).toString() } }.getOrNull()
+    }
 }
 
 internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {
