@@ -49,7 +49,7 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
         canvas.restore()
     }
 
-    private fun fill(outline: FloatArray, colour: Int, alpha: Float) {
+    fun fill(outline: FloatArray, colour: Int, alpha: Float) {
         path.rewind()
         for (i in outline.indices step 2) if (i == 0) path.moveTo(outline[0], outline[1]) else path.lineTo(outline[i], outline[i + 1])
         path.close()
@@ -66,15 +66,15 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
         fill(pen.shake(FloatArray(points.size) { points[it] + slip }, amp, 300f), colour, alpha)
 
     /** A closed shape: colour first, then the line around it. */
-    private fun shape(points: FloatArray, colour: Int, width: Float = 4.6f, slip: Float = 3f) {
+    fun shape(points: FloatArray, colour: Int, width: Float = 4.6f, slip: Float = 3f) {
         area(points, colour, slip = slip)
         line(points + points.copyOf(2), width, amp = 0.6f, lift = 14f)
     }
 
-    private fun way(vararg corners: Float) = InkPen.dense(corners, 4f)
-    private fun bend(vararg knots: Float) = InkPen.curve(knots, 4f)
-    private fun oval(x: Float, y: Float, rx: Float, ry: Float = rx, from: Float = 0f, to: Float = TURN) = InkPen.arc(x, y, rx, ry, from, to, 4f)
-    private fun slab(x: Float, y: Float, w: Float, h: Float, r: Float) = InkPen.dense(
+    fun way(vararg corners: Float) = InkPen.dense(corners, 4f)
+    fun bend(vararg knots: Float) = InkPen.curve(knots, 4f)
+    fun oval(x: Float, y: Float, rx: Float, ry: Float = rx, from: Float = 0f, to: Float = TURN) = InkPen.arc(x, y, rx, ry, from, to, 4f)
+    fun slab(x: Float, y: Float, w: Float, h: Float, r: Float) = InkPen.dense(
         oval(x + w - r, y + r, r, from = -QUARTER, to = 0f) + oval(x + w - r, y + h - r, r, from = 0f, to = QUARTER) +
             oval(x + r, y + h - r, r, from = QUARTER, to = 2 * QUARTER) + oval(x + r, y + r, r, from = 2 * QUARTER, to = 3 * QUARTER), 4f)
 
@@ -207,6 +207,40 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
         return wide + 28f
     }
 
+    /** A small piece of paper around ([x], [y]), for a day of the calendar. */
+    fun tag(x: Float, y: Float, w: Float, h: Float, turn: Float, colour: Int = WHITE) = at(x, y, turn) {
+        val edge = slab(-w / 2, -h / 2, w, h, 11f)
+        area(FloatArray(edge.size) { edge[it] + if (it % 2 == 0) 4f else 5f }, colours.shade, 1f)
+        area(edge, colour, 0.7f)
+        line(edge + edge.copyOf(10), 3.2f, amp = 0.7f, lift = 14f)
+    }
+
+    /** How many things lie on top of each other. */
+    fun badge(number: Int, x: Float, y: Float, r: Float) { disc(x, y, r, colours.brand); say(number.toString(), x, y + r * 0.52f, r * 1.5f, WHITE, 1f, Paint.Align.CENTER) }
+
+    /** [text] in one line of [room]: smaller down to [least], then cut. */
+    fun brief(text: String, size: Float, room: Float, least: Float): Pair<Float, String> {
+        val wide = width(text, size)
+        if (wide <= room) return size to text
+        // The width does not follow the size exactly, so go on until the text really fits.
+        var used = maxOf(least, size * room / wide)
+        while (used > least && width(text, used) > room) used = maxOf(least, used - 0.5f)
+        return used to if (width(text, used) <= room) text else cut(text, used, room) + "…"
+    }
+
+    /** [text] with a rim of paper, so that it can be read in front of something. */
+    fun halo(text: String, x: Float, y: Float, size: Float, rim: Int) {
+        letters.textSize = size; letters.color = rim; letters.style = Paint.Style.STROKE; letters.strokeWidth = size * 0.26f
+        canvas.drawText(text, x, y, letters)
+        say(text, x, y, size, bold = 1f)
+    }
+
+    /** “More about it” at the right end of a line. */
+    fun more(text: String, x: Float, y: Float) {
+        say(text, x - 24f, y, 33f, colours.brand, 1f, Paint.Align.RIGHT)
+        line(bend(x - 12f, y - 22f, x, y - 11f, x - 12f, y), 4f, colours.brand, 0.3f, 8f, blunt = true)
+    }
+
     // Decoration
 
     fun flower(x: Float, y: Float, r: Float, colour: Int, turn: Float = 0f, open: Float = 1f) {
@@ -257,6 +291,8 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
 
     fun disc(x: Float, y: Float, r: Float, colour: Int) = area(oval(x, y, r), colour, 2f)
 
+    fun blot(x: Float, y: Float, rx: Float, ry: Float, colour: Int, alpha: Float = 1f) = area(oval(x, y, rx, ry), colour, 3f, alpha = alpha)
+
     fun drop(x: Float, y: Float, size: Float, turn: Float) = at(x, y, turn, size) {
         shape(bend(0f, -22f, 9f, -4f, 12f, 8f, 0f, 19f, -12f, 8f, -9f, -4f, 0f, -22f), WATER, 3.4f, 0f)
     }
@@ -266,18 +302,18 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
     }
 
     /** A cut-out picture: a flat tint pushed to one side, a thin rim of paper, then the picture. */
-    fun sticker(bitmap: Bitmap, x: Float, y: Float, height: Float, turn: Float = 0f) = at(x, y, turn, height / bitmap.height) {
+    fun sticker(bitmap: Bitmap, x: Float, y: Float, height: Float, turn: Float = 0f, rim: Float = RIM) = at(x, y, turn, height / bitmap.height) {
         val unit = bitmap.height / height
         val outline = bitmap.extractAlpha()
-        fun rim(colour: Int, dx: Float, dy: Float) {
+        fun edge(colour: Int, dx: Float, dy: Float) {
             picture.color = colour
             for (i in 0 until 36) {
                 val angle = i / 36f * TURN
-                canvas.drawBitmap(outline, -bitmap.width / 2f + (cos(angle) * RIM + dx) * unit, -bitmap.height / 2f + (sin(angle) * RIM + dy) * unit, picture)
+                canvas.drawBitmap(outline, -bitmap.width / 2f + (cos(angle) * rim + dx) * unit, -bitmap.height / 2f + (sin(angle) * rim + dy) * unit, picture)
             }
         }
-        rim(colours.shade, 9f, 11f)
-        rim(PAPER, 0f, 0f)
+        edge(colours.shade, rim * 1.5f, rim * 1.8f)
+        edge(PAPER, 0f, 0f)
         picture.color = -0x1000000
         canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, picture)
         outline.recycle()
@@ -415,10 +451,10 @@ internal class JournalInk(val canvas: Canvas, val colours: JournalColours, priva
         const val DEGREES = 57.29578f
         private const val TURN = (PI * 2).toFloat()
         private const val QUARTER = (PI / 2).toFloat()
-        private const val RIM = 6f
+        const val RIM = 6f
         private const val PAPER = 0xFFFFFDFB.toInt()
         private const val HEART = 0xFFC98B3C.toInt()
-        private const val WATER = 0xFFBFE0F2.toInt()
+        const val WATER = 0xFFBFE0F2.toInt()
         private const val CLOSING = "，。！？、；：”’」』）》…～,.!?;:)"
     }
 }

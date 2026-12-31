@@ -263,6 +263,7 @@ export const AGENT_TOOL_META: Record<string, AgentToolVisualMeta> = {
   phone_share: { title: '调起系统分享', icon: 'share', category: 'phone' },
   phone_share_file: { title: '分享工作区文件', icon: 'share', category: 'phone' },
   phone_remind: { title: '设定本地提醒', icon: 'alarm', category: 'phone' },
+  remember_day: { title: '记日子', icon: 'alarm', category: 'phone' },
   phone_calendar_list: { title: '查询日程', icon: 'calendar', category: 'phone' },
   phone_calendar_create: { title: '创建日程', icon: 'calendar', category: 'phone' },
   phone_contacts_search: { title: '检索联系人', icon: 'people', category: 'phone' },

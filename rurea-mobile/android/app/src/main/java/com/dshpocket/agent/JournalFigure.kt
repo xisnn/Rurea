@@ -105,6 +105,19 @@ internal class JournalFigure(private val context: Context, private val girl: Gir
         figure.recycle()
     }
 
+    /** Only the figure, small, with its feet at ([x], [ground]). [tall] is how high it is when it stands. */
+    fun small(ink: JournalInk, look: JournalLook, x: Float, ground: Float, tall: Float, rim: Float = 3.4f) {
+        val whole = draw(look)
+        val (left, top, right, bottom) = bounds(whole)
+        val high = (bottom - top + 1) * tall / maxOf(bottom - top + 1, STANDING)
+        // Made small first: the paper rim is drawn from many copies.
+        val figure = Bitmap.createBitmap(whole, left, top, right - left + 1, bottom - top + 1)
+        val pixels = (high * 3f).toInt().coerceAtMost(figure.height)
+        val copy = Bitmap.createScaledBitmap(figure, figure.width * pixels / figure.height, pixels, true)
+        ink.sticker(copy, x, ground - high / 2, high, rim = rim)
+        listOf(copy, figure, whole).distinct().forEach { it.recycle() }
+    }
+
     private fun signs(ink: JournalInk, extra: JournalExtra, size: Float, far: Pair<Float, Float>, near: Pair<Float, Float>, side: Pair<Float, Float>, cheeks: List<Pair<Float, Float>>) {
         val c = ink.colours
         fun sign(text: String) = ink.at(far.first, far.second, 0.16f, size) { ink.say(text, -ink.width(text, 74f) / 2, 26f, 74f, c.brand, 3f) }

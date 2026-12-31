@@ -256,6 +256,8 @@ const EXPECTED = {
   'BuddyGreetingTest.kt': 8,
   // 每日手账：几点写、补写哪天、事情和数字由程序认、没做过的不许说成做过、难过的日子不笑、不重样。
   'JournalPageTest.kt': 18,
+  'KeptDayTest.kt': 25,
+  'MonthPlanTest.kt': 2,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、

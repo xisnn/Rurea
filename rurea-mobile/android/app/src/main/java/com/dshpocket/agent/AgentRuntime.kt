@@ -151,7 +151,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val peopleContext = AgentPeopleStore(app)
         fun buddy(id: String) = buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, thread::memoryPolicy) }
         val configuration = LocalConfiguration(app, soul, memory, skills, schedules, thread, miniApps, peopleContext,
-            BackupContents(app, thread, miniApps, topics, ::buddy)).also {
+            BackupContents(app, thread, miniApps, topics, schedules.days, ::buddy)).also {
             if (migrationReport.status != StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) it.recover()
         }
         var recovery: RunSnapshot? = if (migrationReport.status == StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) {
@@ -231,6 +231,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val skills = process.skills
     internal val reminders = process.reminders
     internal val schedules = process.schedules
+    internal val days = process.schedules.days
     internal val worker = process.worker
     internal val lock = process.lock
     internal val scheduler = process.scheduler

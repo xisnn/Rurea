@@ -15,6 +15,7 @@ fun AgentRuntime.thread(): JSONArray = synchronized(attachmentLifecycle) {
 
 private fun AgentRuntime.attachDataReceipts(sessionId: String, rows: JSONArray): JSONArray {
     val owner = thread.buddyOf(sessionId)
+    val cards = DayCards.runs(app, sessionId)
     for (i in 0 until rows.length()) {
         val row = rows.getJSONObject(i)
         row.optJSONArray("deliverables")?.let { docs -> for (j in 0 until docs.length()) {
@@ -23,6 +24,7 @@ private fun AgentRuntime.attachDataReceipts(sessionId: String, rows: JSONArray):
         } }
         if (row.optString("role") == "assistant" && row.has("runId")) {
             DataBriefTask.receipt(app, sessionId, row.optString("runId"))?.let { row.put("dataBrief", it) }
+            if (row.optString("runId") in cards) dayCard(sessionId, row.optString("runId"))?.let { row.put("days", it) }
         }
     }
     return rows
@@ -140,6 +142,7 @@ fun AgentRuntime.deleteSession(sessionId: String): JSONObject = synchronized(att
     val result = thread.deleteSession(sessionId)
     process.packs.forget(sessionId)
     DataBriefTask.forgetSession(app, sessionId)
+    DayCards.forgetSession(app, sessionId)
     process.lanes.remove(sessionId)
     lane.cleanSessionAttachments(sessionId, attachmentIds)
     result
@@ -151,6 +154,7 @@ fun AgentRuntime.deleteThreadMessage(index: Int, role: String, at: Long): JSONAr
     val (removed, orphanAttachmentIds) = thread.deleteMessage(index, role, at)
     if (removed.role == "assistant") {
         DataBriefTask.forget(app, threadId, removed.runId)
+        DayCards.forget(app, threadId, removed.runId)
         lock.withLock {
             if (com.dshpocket.agent.core.ThreadMessageDeletionPolicy.clearsFinal(removed.runId, runId, removed.text, finalText)) {
                 finalText = null
@@ -179,6 +183,7 @@ fun AgentRuntime.clearThread(): JSONObject = synchronized(attachmentLifecycle) {
     val attachmentIds = thread.attachmentIdsBySession()
     thread.clear()
     DataBriefTask.forgetSession(app, activeSid)
+    DayCards.forgetSession(app, activeSid)
     lock.withLock { finalText = null; runId = null; currentGoal = null; fallbackPhase = "idle" }
     cleanSessionAttachments(activeSid, attachmentIds)
     snapshot()

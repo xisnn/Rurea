@@ -18,6 +18,7 @@ internal fun AgentRuntime.buddyAction(op: String, input: JSONObject): JSONObject
     if (op == "beat") return heartbeat(input.optString("roll"))
     if (op == "dream") return dream(background = false)
     if (op.startsWith("journal")) return journalAction(op, input)
+    if (op.startsWith("day")) return dayAction(op, input)
     // Drawn before the lock below: a few months of pages take a while.
     if (op == "delete" && input.getBoolean("keep")) keepJournal()
     return synchronized(attachmentLifecycle) {
@@ -69,7 +70,7 @@ internal fun AgentRuntime.buddyAction(op: String, input: JSONObject): JSONObject
                 } catch (e: Exception) { thread.deleteSession(child); process.lanes.remove(child); throw e }
                 emitThreadChanged(); JSONObject().put("child", child)
             }
-            "state" -> topics.state().put("settings", clocks.state(owner)).put("mount", buddyId?.let { BuddyMount.uri(app, it)?.let(android.provider.DocumentsContract::getTreeDocumentId) })
+            "state" -> topics.state().put("settings", clocks.state(owner)).put("secretDays", days.secrets(owner)).put("mount", buddyId?.let { BuddyMount.uri(app, it)?.let(android.provider.DocumentsContract::getTreeDocumentId) })
             "configure" -> { clocks.configure(owner, input, System.currentTimeMillis()); schedules.rearm(); clocks.state(owner) }
             "card" -> {
                 val title = input.getString("title"); val body = input.getString("body"); val pin = input.optString("pin")
@@ -106,9 +107,10 @@ private fun AgentRuntime.deleteBuddy(keep: Boolean): JSONObject {
     if (keep) storage.preserve(process.workspace, process.outputs)
     BuddyMount.unbind(app, threadId)
     clocks.forget(threadId)
+    days.handOver(threadId, thread.mainlines().firstOrNull { it != threadId }.orEmpty())
     schedules.store.list().filter { it.threadId in threads }.forEach { schedules.store.delete(it.id) }
     for (id in threads) {
-        process.packs.forget(id); DataBriefTask.forgetSession(app, id)
+        process.packs.forget(id); DataBriefTask.forgetSession(app, id); DayCards.forgetSession(app, id)
         AgentRuntime.get(app, id).browser.dispose()
     }
     runs.forgetSessions(threads.toSet())

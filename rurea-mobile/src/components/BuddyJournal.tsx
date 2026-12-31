@@ -33,8 +33,18 @@ interface Journal {
   notice?: string;
 }
 
-/** 伙伴页的「手账」：开关、翻看、划掉不想留的话、存成图片。画面由原生画好，屏幕上看到的就是存下来的那一张。 */
-export function BuddyJournal({id}: {id: string}) {
+/**
+ * 一位伙伴的手账。`settings` 是日历下面的开关和「现在就写」，`page` 是整页：翻看、划掉不想留的话、存成图片。
+ * 画面由原生画好，屏幕上看到的就是存下来的那一张。
+ */
+export function BuddyJournal({id, view, day, onBack, onWritten}: {
+  id: string;
+  view: 'settings' | 'page';
+  /** 先看哪一天；不给就是最近的一页 */
+  day?: string;
+  onBack?: () => void;
+  onWritten?: (day: string) => void;
+}) {
   const tv = useTheme();
   const c = tv.colors;
   const styles = useMemo(() => makeStyles(tv), [tv]);
@@ -52,14 +62,16 @@ export function BuddyJournal({id}: {id: string}) {
       const next = await agentClient.buddy<Journal>(id, action, input);
       setData(next);
       setNotice(next.notice ?? '');
+      return next;
     } catch (e) {
       setNotice(String((e as Error).message));
+      return undefined;
     } finally {
       setBusy('');
     }
   }, [id]);
 
-  useEffect(() => { void run('journal'); }, [run]);
+  useEffect(() => { void run('journal', day ? {day} : {}); }, [day, run]);
 
   const page = data?.page;
   const at = page ? data.days.indexOf(page.day) : -1;
@@ -68,7 +80,9 @@ export function BuddyJournal({id}: {id: string}) {
     data && void run('journalSettings', {on: data.on, minutes: data.minutes, ...next});
 
   const write = () => {
-    const start = () => void run('journalWrite', {}, 'write');
+    const start = () => void run('journalWrite', {}, 'write').then(next => {
+      if (next && !next.notice && next.days.includes(next.today)) onWritten?.(next.today);
+    });
     if (!data?.days.includes(data.today)) return start();
     showDialog('重写今天这一页？', '现在这一页会被新的替换，划掉过的话也会回来。', [
       {text: '取消', style: 'cancel'},
@@ -118,8 +132,12 @@ export function BuddyJournal({id}: {id: string}) {
     </MotionPressable>
   );
 
-  return (
-    <>
+  const written = Boolean(data?.days.includes(data.today));
+  const writing = busy === 'write' ? <Text style={styles.empty} accessibilityLiveRegion="polite">正在写…</Text>
+    : button(written ? '重写今天这一页' : '现在就写今天这一页', write, false, !data);
+
+  if (view === 'settings') {
+    return (
       <View style={styles.card}>
         <View style={styles.switchRow}>
           <View style={styles.switchBody}>
@@ -145,8 +163,18 @@ export function BuddyJournal({id}: {id: string}) {
         ) : null}
         <Text style={styles.hint}>写一页会用你设置的模型一次，当天的对话会发给它。没聊天的日子不写，也不用模型</Text>
         {data?.on && data.note ? <Text style={styles.hint}>上次没写成 · {data.note}</Text> : null}
+        {writing}
+        {notice ? <Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
       </View>
+    );
+  }
 
+  return (
+    <>
+      <MotionPressable accessibilityRole="button" accessibilityLabel="回到月历" onPress={onBack} style={styles.back}>
+        <LineIcon name="back" size={16} color={c.brand} />
+        <Text style={styles.backText}>月历</Text>
+      </MotionPressable>
       <View style={styles.card}>
         {page ? (
           <>
@@ -191,8 +219,7 @@ export function BuddyJournal({id}: {id: string}) {
         ) : (
           <Text style={styles.empty}>{data ? '还没有手账。打开开关，今晚就有第一页' : '正在打开…'}</Text>
         )}
-        {busy === 'write' ? <Text style={styles.empty} accessibilityLiveRegion="polite">正在写…</Text>
-          : button(data?.days.includes(data.today) ? '重写今天这一页' : '现在就写今天这一页', write, false, !data)}
+        {!page || page.day === data?.today ? writing : null}
         {notice ? <Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
       </View>
 
@@ -212,6 +239,8 @@ function makeStyles(tv: ReturnType<typeof useTheme>) {
     switchBody: {flex: 1, gap: 2},
     title: {color: c.text, fontSize: tv.type.sm, fontWeight: '600'},
     hint: {color: c.textSecondary, fontSize: tv.type.xs, lineHeight: 18},
+    back: {minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingRight: 16},
+    backText: {color: c.brand, fontSize: tv.type.sm, fontWeight: '600'},
     pageHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
     pageDay: {color: c.text, fontSize: tv.type.sm + 1, fontWeight: '600', fontVariant: ['tabular-nums']},
     turn: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},

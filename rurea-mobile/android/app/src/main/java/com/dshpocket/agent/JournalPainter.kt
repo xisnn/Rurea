@@ -22,6 +22,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** What became private after the page was written is not drawn any more. */
+internal fun JournalPage.shown(safe: (String) -> Boolean) = copy(hidden = hidden + lines.filterNot { (_, text) -> safe(text) }.map { it.first })
+
 /**
  * Draws a finished page as a picture of 1620 × 2160. Rurea writes in one quiet column, Hotaru sticks notes all over the paper;
  * a companion with a picture of its own uses the column and gets that picture in a ring.
@@ -36,8 +39,7 @@ internal class JournalPainter(private val app: Context, private val name: String
         return MessageDigest.getInstance("SHA-256").digest(state.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
     }
 
-    /** What became private after the page was written is not drawn any more. */
-    private fun shown(page: JournalPage) = page.copy(hidden = page.hidden + page.lines.filterNot { (_, text) -> safe(text) }.map { it.first })
+    private fun shown(page: JournalPage) = page.shown(safe)
 
     fun write(page: JournalPage, out: OutputStream) {
         val bitmap = Bitmap.createBitmap((JournalInk.WIDTH * SCALE).toInt(), (JournalInk.HEIGHT * SCALE).toInt(), Bitmap.Config.ARGB_8888)

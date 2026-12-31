@@ -3,6 +3,7 @@ package com.dshpocket.agent
 import android.content.Context
 import android.net.Uri
 import com.dshpocket.agent.core.BackupArchive
+import com.dshpocket.agent.core.DayBook
 import com.dshpocket.agent.core.JournalPage
 import com.dshpocket.agent.core.MiniAppStore
 import com.dshpocket.agent.core.SoulPersonaPolicy
@@ -14,7 +15,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** What a backup holds besides the settings document: chats with their files, partners and mini app pictures. */
 internal class BackupContents(private val app: Context, private val thread: AgentThreadStore, private val miniApps: MiniAppStore,
-    private val topics: BuddyTopics, private val buddy: (String) -> BuddyFiles) {
+    private val topics: BuddyTopics, private val days: DayBook, private val buddy: (String) -> BuddyFiles) {
     private val home: File get() = app.filesDir.canonicalFile
     private val clocks get() = BuddyTimers.get(app)
 
@@ -52,7 +53,7 @@ internal class BackupContents(private val app: Context, private val thread: Agen
                 .put("journal", journal(id, store.journal))
         }
         out.document("partners.json", JSONObject().put("topics", topics.exportJson()).put("clock", clocks.exportJson(""))
-            .put("partners", JSONArray(partners)).toString())
+            .put("partners", JSONArray(partners)).put("days", JSONObject(days.export())).toString())
         for (id in JSONObject(miniApps.snapshot()).keys()) for (photo in miniApps.listPhotos(id)) {
             val media = JSONObject(photo.toString()).getString("id")
             miniApps.resolvePhoto(id, media)?.let { files["miniapps/$id/$media.jpg"] = it.toFile() }
@@ -73,6 +74,7 @@ internal class BackupContents(private val app: Context, private val thread: Agen
         val partners = JSONObject(File(root, "partners.json").readText())
         BuddyTopics.checkBackup(partners.getJSONObject("topics"))
         clocks.checkBackup("", partners.getJSONObject("clock"))
+        partners.optJSONObject("days")?.let { days.check(it.toString()) }
         val chatIds = chats.map { it.getString("id") }.toSet()
         for (partner in partners.getJSONArray("partners").rows()) {
             val id = partner.getString("id")
@@ -115,6 +117,7 @@ internal class BackupContents(private val app: Context, private val thread: Agen
         val now = System.currentTimeMillis()
         topics.restoreJson(saved.partners.getJSONObject("topics"))
         clocks.configure("", saved.partners.getJSONObject("clock"), now)
+        saved.partners.optJSONObject("days")?.let { days.restore(it.toString()) }
         for (partner in saved.partners.getJSONArray("partners").rows()) {
             val id = partner.getString("id")
             val store = buddy(id)

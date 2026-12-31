@@ -551,6 +551,7 @@ export interface AgentThreadMessage {
   anchor?: string;
   dataBrief?: DataBrief;
   miniApps?: import('./miniApps').MiniAppSummary[];
+  days?: import('./days').DayCardData;
   steerStatus?: 'applied' | 'forwarded';
   role: 'user' | 'assistant' | 'voice_marker';
   text: string;

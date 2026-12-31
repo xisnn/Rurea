@@ -349,6 +349,7 @@ class JournalAcceptance {
         val back = By.desc(Pattern.compile("Earlier page|前一页"))
         // At the top one more pull would close the sheet.
         repeat(4) { if (!ui.wait(Until.hasObject(back), 1_500)) ui.swipe(ui.displayWidth / 2, ui.displayHeight * 2 / 5, ui.displayWidth / 2, ui.displayHeight * 3 / 4, 40) }
+        SystemClock.sleep(1_200) // the list may still be sliding
         ui.findObject(back).click()
         find("2026.12.30"); shot("before")
         named("Enlarge this page|放大这一页").click(); shot("viewer")

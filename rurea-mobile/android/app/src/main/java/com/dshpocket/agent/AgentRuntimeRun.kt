@@ -189,6 +189,7 @@ internal fun AgentRuntime.executeRun(
         // “下周六”是哪天由程序算好附上，不让模型自己数。
         val dynamicContext = dynamicContextBlock(thread.projectOf(targetSessionId), clockLabel) +
             com.dshpocket.agent.core.ModelUserText.dayNote(cleanGoal, clockLabel) +
+            dayCardNote(targetSessionId) +
             com.dshpocket.agent.core.EarlierTools.note(targetSessionId?.let(thread::lastRunIn)?.let(runs::snapshot))
         val effectiveGoal = composeModelUserText(
             cleanGoal,
@@ -250,6 +251,7 @@ internal fun AgentRuntime.executeRun(
             miniAppCards[card.getString("id")] = card
         }
         toolList += deviceTools(memoryProject)
+        if (recordThread && !unattended && targetSessionId != null) toolList += rememberDayTool(id, goal, targetSessionId)
         if (recordThread && !unattended) toolList += ScheduleTaskTool { op, args ->
             manageScheduledTasks(op, args, ownerThreadId = targetSessionId)
         }

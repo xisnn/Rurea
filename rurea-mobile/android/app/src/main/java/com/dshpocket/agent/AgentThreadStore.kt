@@ -612,6 +612,9 @@ class AgentThreadStore internal constructor(
         }
         saveState(state)
     }
+    /** The ordinary chat that was used last. */
+    @Synchronized fun lastOrdinary(): String? = loadState().sessions.filter { it.buddyId == null && !it.systemInbox }.maxByOrNull { it.updatedAt }?.id
+
     @Synchronized fun mainlines(): List<String> = metadata().filterValues { it.owner != null && it.parent == null }.keys.toList()
     @Synchronized fun parentOf(id: String): String? = metadata()[id]?.parent
     @Synchronized fun editBuddy(id: String, name: String, avatar: String): JSONObject {

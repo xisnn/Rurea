@@ -4,6 +4,7 @@ import { Text } from '../i18n/native';
 
 import type {MiniAppSummary} from '../core/miniApps';
 import { DataBriefCard } from './DataBriefCard';
+import { DayCard } from './DayCard';
 import { AgentDeliverableList } from './AgentDeliverableCard';
 import { AgentMessageAttachments } from './AgentMessageAttachments';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
@@ -36,6 +37,10 @@ type HistoryRowProps = {
   onOpenMiniApp?: (app: MiniAppSummary) => void;
   onPreviewDeliverable?: (deliverable: AgentDeliverable) => void;
   onBuddyAvatar?: () => void;
+  /** 这段对话的 id；日子卡片要告诉原生是哪段对话里的 */
+  session?: string;
+  onOpenDays?: () => void;
+  onFillDraft?: (text: string) => void;
   /** 「复制 / 删除」常驻显示：只给最新一条回复。 */
   pinned?: boolean;
   /** 按住正文：在手指旁边弹出「复制全文 / 删除」。 */
@@ -55,6 +60,9 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
   onPreviewDeliverable,
   onOpenMiniApp,
   onBuddyAvatar,
+  session,
+  onOpenDays,
+  onFillDraft,
   onMenu,
 }: Omit<HistoryRowProps, 'index' | 'message' | 'pinned'> & { thread: AgentThreadMessage[]; highlight?: string; onHighlightLayout?: (y: number) => void }) {
   const latest = useRef(thread);
@@ -114,6 +122,9 @@ export const AgentThreadHistory = React.memo(function AgentThreadHistory({
             onOpenMiniApp={onOpenMiniApp}
             onPreviewDeliverable={onPreviewDeliverable}
             onBuddyAvatar={onBuddyAvatar}
+            session={session}
+            onOpenDays={onOpenDays}
+            onFillDraft={onFillDraft}
             onMenu={onMenu}
             pinned={screenReader || (message === newest && message.role !== 'user')}
           />
@@ -235,6 +246,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
   onPreviewDeliverable,
   onOpenMiniApp,
   onBuddyAvatar,
+  session, onOpenDays, onFillDraft,
   pinned = false, onMenu,
 }: HistoryRowProps) {
   const { text, deliverables } = message;
@@ -265,6 +277,7 @@ export const AgentAssistantBubble = React.memo(function AgentAssistantBubble({
         {hasText ? <View {...hold}><MarkdownView text={text} inset={false} reply /></View> : null}
         {message.childId && <Pressable accessibilityRole="button" accessibilityLabel="查看后台任务详情" onPress={() => onChild?.(message.childId!)} style={styles.bubbleSaveBtn}><Text style={styles.smallActionText}>查看任务详情 ›</Text></Pressable>}
         {message.dataBrief && <DataBriefCard card={message.dataBrief} styles={styles} />}
+        {message.days && session ? <DayCard session={session} card={message.days} onCalendar={onOpenDays} onAsk={onFillDraft} /> : null}
         {message.miniApps?.map(app => <View key={app.id} style={styles.miniAppCard}>
           <View style={styles.miniAppHead}>
             <View style={styles.miniAppIconBox}>
