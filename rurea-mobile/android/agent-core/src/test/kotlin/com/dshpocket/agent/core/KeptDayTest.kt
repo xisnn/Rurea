@@ -158,6 +158,20 @@ class KeptDayTest {
         assertEquals(7 to true, DayWords.wish("提前一周提醒我，当天再提醒一次"))
         assertEquals(2 to null, DayWords.wish("tell me 2 days before"))
         assertEquals(null to null, DayWords.wish("帮我记着"))
+        fun one(text: String, vararg marks: String) = DayWords.wish(text, marks.toList())
+        val two = "还有两件：1月4号去取快递，当天说就行；7号要交稿"
+        assertEquals("only what was said about it", null to true, one(two, "1月4号", "取快递"))
+        assertEquals(null to null, one(two, "7号", "交稿"))
+        assertEquals("words of the model that are not the user's", null to null, one(two, "这个月7号", "交稿"))
+        assertEquals("both", 2 to null, one("3号浇花，7号交稿，都提前两天告诉我", "3号", "浇花"))
+        assertEquals("said beforehand", 1 to null, one("提前一天提醒我：下面这些。3号浇花；7号交稿", "7号", "交稿"))
+        assertEquals("one day in several parts", 7 to true, one("我妈生日是腊月十七，提前一周告诉我，当天也说一声", "腊月十七", "妈妈生日"))
+        val seen = "21号体检，当天说就行；还有我妈生日是农历腊月十七，也帮我记着"
+        assertEquals(null to true, one(seen, "21号", "体检"))
+        assertEquals("a lunar day is a day too", null to null, one(seen, "农历腊月十七", "妈妈生日"))
+        assertEquals("not found: no wish of another day", null to null, one(seen, "12月17日", "母亲生辰"))
+        assertEquals("a holiday as well", 3 to null, one("端午回家，提前三天说；8号交稿，当天说", "端午", "回家"))
+        assertEquals("a lead of a month is no day", 30 to null, one("5月2号签证到期，提前一个月告诉我；6号体检", "5月2号", "签证到期"))
     }
 
     // When the user is told

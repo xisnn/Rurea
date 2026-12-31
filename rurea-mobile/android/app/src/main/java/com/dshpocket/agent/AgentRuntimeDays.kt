@@ -53,6 +53,9 @@ internal fun AgentRuntime.dayCardNote(session: String?): String = RememberDayToo
     .flatMap { DayCards.offers(app, session!!, it) }.filter { it.offer.day.made >= LocalDate.now().minusDays(1) }.takeLast(8)
     .map { it.offer to when (it.state) { DayCards.State.OPEN -> null; DayCards.State.KEPT -> true; DayCards.State.DECLINED -> false } })
 
+/** Whether a card in [session] still waits for a tap. */
+internal fun AgentRuntime.dayCardsWait(session: String): Boolean = DayCards.runs(app, session).any { run -> DayCards.offers(app, session, run).any { it.state == DayCards.State.OPEN } }
+
 internal fun AgentRuntime.dayAction(op: String, input: JSONObject): JSONObject {
     require(thread.hasSession(threadId)) { "SESSION_DELETED" }
     val today = LocalDate.now()

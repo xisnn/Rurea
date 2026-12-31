@@ -175,8 +175,27 @@ internal object DayWords {
     private val before = Regex("提前\\s?(\\d{1,2}|$HAN{1,3})\\s?(天|日|周|个?星期|个?月)|(\\d{1,2})\\s?(days?|weeks?) (?:before|ahead|earlier|in advance)", RegexOption.IGNORE_CASE)
     private val sameDay = Regex("当天(?:再|就|也)?(?:提醒|告诉|说|叫|喊)|on the day", RegexOption.IGNORE_CASE)
 
-    /** “提前一天告诉我”: how many days before, and whether on the day itself. Null for what was not said. */
-    fun wish(text: String): Pair<Int?, Boolean?> {
+    private val dated = Regex("(?:\\d|$HAN)\\s?(?:号|號|日|月)|(?:周|週|星期|礼拜)[一二三四五六日天末]|今天|明天|后天|後天|月底|月末|\\b(?:mon|tues|wednes|thurs|fri|satur|sun)day|\\d(?:st|nd|rd|th)\\b", RegexOption.IGNORE_CASE)
+    /** Whether a message speaks of a day at all. */
+    fun names(text: String): Boolean = plain(text).let { dated.containsMatchIn(it) || lunarWords.containsMatchIn(it) }
+
+    private val forAll = Regex("都|全部|\\b(?:all|both)\\b", RegexOption.IGNORE_CASE)
+
+    /** The part of a message with several days that is about the one named by [marks]. “4号取快递，当天说就行；7号交稿” wants the first told on the day, not the second. */
+    private fun about(text: String, marks: List<String>): String {
+        val parts = text.split(Regex("[，,；;。！!\\n]")).filter { it.isNotBlank() }
+        fun has(part: String) = names(plain(part).replace(before, " "))
+        if (parts.count(::has) < 2) return text
+        val own = marks.filter { it.isNotBlank() }.firstNotNullOfOrNull { mark -> parts.indexOfFirst { mark in it }.takeIf { it >= 0 } }
+        // Not found: only what was said for all of them, rather than the wish for another day.
+        val mine = if (own == null) emptyList() else parts.subList(own, (own + 1..parts.lastIndex).firstOrNull { has(parts[it]) } ?: parts.size)
+        val general = parts.filterIndexed { i, part -> !has(part) && (forAll.containsMatchIn(part) || i < parts.indexOfFirst(::has)) }
+        return (mine + general).joinToString("，")
+    }
+
+    /** “提前一天告诉我”: how many days before, and whether on the day itself. Null for what was not said. [marks]: the words for the day and the name. */
+    fun wish(message: String, marks: List<String> = emptyList()): Pair<Int?, Boolean?> {
+        val text = about(message, marks)
         val match = before.find(plain(text))
         val days = match?.let { (it.groupValues[1] + it.groupValues[3]).let { n -> n.toIntOrNull() ?: han(n)?.toInt() } }?.times(
             (match.groupValues[2] + match.groupValues[4]).lowercase(Locale.ROOT).let { if (it.startsWith("周") || it.endsWith("星期") || it.startsWith("week")) 7 else if (it.endsWith("月")) 30 else 1 })

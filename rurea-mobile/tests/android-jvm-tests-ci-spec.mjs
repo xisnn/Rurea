@@ -187,7 +187,7 @@ const EXPECTED = {
   'DuplexVoiceTest.kt': 9,
   'ToolPacksAndHistoryTest.kt': 13,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 13,
+  'FinalAnswerCheckTest.kt': 15,
   'BrowsingTrailTest.kt': 8,
   'AnswerClaimsTest.kt': 6,
   'OutgoingPrivacyTest.kt': 5,

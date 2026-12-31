@@ -4639,5 +4639,6 @@
 ["名字里有隐私内容，换个说法吧", "The name contains private content, please reword it", "名前に個人情報が含まれています。言い換えてください"],
 ["这个日子已经不在了", "This day is gone", "この日はもうありません"],
 ["这张卡片已经不在了", "This card is gone", "このカードはもうありません"],
-["这一天没有东西", "Nothing on this day", "この日には何もありません"]
+["这一天没有东西", "Nothing on this day", "この日には何もありません"],
+["程序核对：这一轮没有放出卡片，日历没有变，可以再跟我说一次", "App check: no card was made this time, so the calendar has not changed. You can tell me again.", "アプリによる確認：今回はカードが作られておらず、カレンダーは変わっていません。もう一度教えてください"]
 ]

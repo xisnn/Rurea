@@ -91,7 +91,7 @@ class RememberDayTool(
         if (name.length > KeptDay.MAX_NAME) return ToolOutput(ToolStatus.ERROR, "name is too long: ${KeptDay.MAX_NAME} characters at most, without the date and the amount")
         if (!safe(name)) return ToolOutput(ToolStatus.DENIED, "PRIVATE: this name holds something private and is not kept. Ask the user for a plainer name.")
         val kind = DayKind.of(name, (money ?: old?.money) != null)
-        val (ahead, sameDay) = DayWords.wish(messages.lastOrNull()?.text.orEmpty())
+        val (ahead, sameDay) = DayWords.wish(messages.lastOrNull()?.text.orEmpty(), listOf(words, wish))
         val before = (ahead ?: if (sameDay == true) 0 else old?.ahead ?: kind.ahead(often)).coerceAtMost(often.most)
         val day = KeptDay(
             old?.id ?: newId(), name, often, first, spot?.dayOfMonth ?: old!!.dayOfMonth, if (spot != null) spot.lunar else old!!.lunar.takeIf { often == DayRepeat.YEAR },

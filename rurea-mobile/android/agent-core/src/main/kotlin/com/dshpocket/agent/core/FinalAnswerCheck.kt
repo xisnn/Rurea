@@ -4,7 +4,7 @@ package com.dshpocket.agent.core
  * "It is done" is only the model's word. Actions of the running task that never came back with a success receipt are
  * kept here: the last answer is sent back once with the list, and if it still does not mention them the app adds a
  * line of its own. The same goes for an answer that says "they do not have it" after a look at part of a list, or "I did
- * not open it" after the app saw it being opened. Whether a price or a name in the answer is right is not checked.
+ * not open it" after the app saw it being opened, or "tap the card below" when no card was made. Whether a price or a name in the answer is right is not checked.
  */
 class FinalAnswerCheck(
     private val sends: UncertainSends? = null,
@@ -13,6 +13,8 @@ class FinalAnswerCheck(
     /** The user's own words, without the memory and date the app adds: "save" in a memory is not a request. */
     request: String = "",
     private val trail: BrowsingTrail? = null,
+    /** Whether cards of earlier answers still wait for a tap. Null where days cannot be kept at all. */
+    private val cardsWait: (() -> Boolean)? = null,
     /** Words the line for an answer that still says more than was seen, or less than was done. */
     private val claimNote: (Claim) -> String = { "" },
     /**
@@ -21,7 +23,7 @@ class FinalAnswerCheck(
      */
     private val note: (List<String>, Boolean) -> String,
 ) {
-    enum class Claim { ABSENT, NOT_OPENED, NOT_IN_CART, NOT_ORDERED }
+    enum class Claim { ABSENT, NOT_OPENED, NOT_IN_CART, NOT_ORDERED, NO_CARD }
     private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED }
 
     private val open = linkedMapOf<String, State>()
@@ -33,11 +35,19 @@ class FinalAnswerCheck(
     /** A screen, a page or search results were read: always a part, and it is not known how much is missing. */
     private var looked = false
     private var claimsAsked = false
-    private val wantsAction = asksForAction(request)
+    private val aboutEarlier = ASKS_ABOUT_EARLIER.containsMatchIn(request)
+    /** “帮我记着” with a day in it. Without a day it is a note for the memory, which needs no tool. */
+    private val wantsDay = cardsWait != null && !aboutEarlier && KEEP.containsMatchIn(request) && DayWords.names(request)
+    private val wantsAction = wantsDay || asksForAction(request)
+    private var cardMade = false
+    /** A mini app may have cards and buttons of its own. */
+    private var miniApp = false
 
     fun record(call: ToolCall, risk: ToolRisk, result: ToolResult) {
         acted = true
         if (call.name in LOOKS && result.status == ToolStatus.OK) looked = true
+        if (call.name == RememberDayTool.NAME && result.status == ToolStatus.OK && result.content.startsWith("NOT_")) cardMade = true
+        if (call.name.startsWith("miniapp")) miniApp = true
         val app = call.arguments["miniappId"] as? String
         if (app != null && result.status == ToolStatus.OK) {
             val problems = MiniAppCheck.unsolved(call.name, result.content)
@@ -81,18 +91,30 @@ class FinalAnswerCheck(
             "what did not happen or is not certain. $UNSEEN If your answer already says so, send it again unchanged.]"
     }
 
-    private fun claims(answer: String): List<Claim> = listOfNotNull(
+    private fun claims(answer: String, last: Boolean): List<Claim> = listOfNotNull(
         Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer) },
         Claim.NOT_OPENED.takeIf { !trail?.openings.isNullOrEmpty() && AnswerClaims.deniesOpening(answer) && !AnswerClaims.tellsOfOpening(answer) },
         Claim.NOT_IN_CART.takeIf { hides(answer, BrowsingTrail.Button.CART) },
         Claim.NOT_ORDERED.takeIf { hides(answer, BrowsingTrail.Button.ORDER) },
+        Claim.NO_CARD.takeIf { inventsCard(answer, last) },
     )
+
+    /**
+     * Seen on a phone: after three answers with "the card is below", the fourth said so too, but no tool had run and there was no card.
+     * With cards still waiting from before, an answer about them is right; then it is only asked once and never marked.
+     */
+    private fun inventsCard(answer: String, last: Boolean): Boolean {
+        val wait = cardsWait ?: return false
+        if (cardMade || miniApp) return false
+        val button = CARD_BUTTON.containsMatchIn(answer) && (wantsDay || CARD.containsMatchIn(answer)) || wantsDay && !acted && KEPT.containsMatchIn(answer)
+        return if (last) button && !wait() else (button || !acted && CARD_BELOW.containsMatchIn(answer)) && !(aboutEarlier && wait())
+    }
 
     private fun hides(answer: String, button: BrowsingTrail.Button) = button in trail?.buttons.orEmpty() && AnswerClaims.denies(answer, button)
 
     private fun claimsNotice(answer: String): String? {
         if (claimsAsked) return null
-        val found = claims(answer)
+        val found = claims(answer, last = false)
         if (found.isEmpty()) return null
         claimsAsked = true
         val down = trail?.screensDown ?: 0
@@ -106,6 +128,8 @@ class FinalAnswerCheck(
                     "${trail?.openings.orEmpty().takeLast(MAX_OPENINGS).joinToString()}. Say what you opened, also if you left it again. "
                 Claim.NOT_IN_CART -> "It says that nothing was put into the cart, but an add-to-cart button was pressed. Tell the user, and look at the cart if you can. "
                 Claim.NOT_ORDERED -> "It says that nothing was ordered, but an order button was pressed. Tell the user, and do not press it again. "
+                Claim.NO_CARD -> "It points to a card, but no card was made in this turn. Cards of earlier answers do not count. To keep, change or remove a day " +
+                    "call ${RememberDayTool.NAME} now, once for each day, and answer after that. If no card is needed, leave the card out. "
             }
         } + "Correct only this and write the whole answer again. $UNSEEN If your answer is right as it is, send it again unchanged.]"
     }
@@ -118,7 +142,7 @@ class FinalAnswerCheck(
         val lines = listOfNotNull(
             note(failed, false).takeIf { failed.isNotEmpty() && !admits(answer) },
             note(unsure, true).takeIf { unsure.isNotEmpty() && !UNSURE.containsMatchIn(plain(answer)) },
-        ) + claims(answer).map(claimNote).filter(String::isNotBlank)
+        ) + claims(answer, last = true).map(claimNote).filter(String::isNotBlank)
         return if (lines.isEmpty()) answer else answer.trimEnd() + "\n\n" + lines.joinToString("\n")
     }
 
@@ -166,6 +190,13 @@ class FinalAnswerCheck(
                 "downloaded|uploaded|deleted|saved)\\b)|(?i:\\b(?:re-?ran|ran (?:it|them|the tools?))\\b)|" +
                 "(?im:^[\\s>*_\\d.)-]*(?:opened|clicked|tapped|pressed|typed|sent|submitted|filled|searched|downloaded|uploaded|deleted|saved)\\b)|(?:開き|クリックし|タップし|押し|送り|送信し|入力し|検索し|保存し|削除し)ました",
         )
+
+        private val KEEP = Regex("(?:帮|幫|给|給|替)我(?:也|都|再)?(?:记|記)|(?:记|記)(?:着|著|一下|下来|下來|得提醒)|提醒我|(?i:\\b(?:remember|remind|note|keep track)\\b)|覚えて|リマインド|記録して")
+        private val KEPT = Regex("(?:记|記)(?:下|住|好|上)(?:来|來)?了|(?i:\\b(?:noted|saved it|kept it)\\b|\\bI(?:'ve| have)? (?:noted|saved|kept|added)\\b)|記録しました|覚えました")
+        private val CARD = Regex("卡片|(?i:\\bcards?\\b)|カード")
+        /** The buttons on the card of a day, in the three languages of the app. */
+        private val CARD_BUTTON = Regex("[「『“\"'\\[【]\\s*(?:记下|删掉|記録する)\\s*[」』”\"'\\]】]|(?:点|按)[^。！？\\n]{0,12}(?:记下|删掉)|(?i:\\b(?:tap|press)\\b[^.!?\\n]{0,16}[“\"']?Save\\b[^.!?\\n]{0,24}\\bcard\\b)")
+        private val CARD_BELOW = Regex("(?:下面|下方|底下)[^。！？\\n]{0,8}卡片|卡片[^。！？\\n]{0,8}(?:下面|下方|底下)|(?i:\\bcards? below\\b|\\bbelow\\b[^.!?\\n]{0,16}\\bcard\\b)|下の?カード|カード[^。\\n]{0,8}下")
 
         /** "It did not go through" is as much a guess as "it is done" when nobody saw the result. */
         private val UNSURE = Regex(

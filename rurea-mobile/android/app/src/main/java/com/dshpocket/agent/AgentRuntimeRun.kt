@@ -454,12 +454,14 @@ internal fun AgentRuntime.executeRun(
         val runResult = AgentLoop(
             trackedModel, executor, runs,
             summaryEligible = thread.runFilter(),
-            finalCheck = com.dshpocket.agent.core.FinalAnswerCheck(sends, askAgain = voiceOrigin == null, request = cleanGoal, trail = trail, claimNote = { claim ->
+            finalCheck = com.dshpocket.agent.core.FinalAnswerCheck(sends, askAgain = voiceOrigin == null, request = cleanGoal, trail = trail,
+                cardsWait = if (recordThread && !unattended && targetSessionId != null) ({ dayCardsWait(targetSessionId) }) else null, claimNote = { claim ->
                 uiText(when (claim) {
                     com.dshpocket.agent.core.FinalAnswerCheck.Claim.ABSENT -> "程序核对：上面说的“没有”只根据这次看过的内容，没看到的部分可能还有"
                     com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_OPENED -> "程序核对：这一轮里其实点开过别的页面"
                     com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_IN_CART -> "程序核对：这一轮里按过加入购物车的按钮，请你看一下购物车"
                     com.dshpocket.agent.core.FinalAnswerCheck.Claim.NOT_ORDERED -> "程序核对：这一轮里按过下单的按钮，请你看一下订单"
+                    com.dshpocket.agent.core.FinalAnswerCheck.Claim.NO_CARD -> "程序核对：这一轮没有放出卡片，日历没有变，可以再跟我说一次"
                 })
             }) { actions, mayHaveWorked ->
                 val names = actions.joinToString("、") { uiText(it) }

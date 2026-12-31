@@ -19,6 +19,7 @@ class FinalAnswerCheckTest {
         maxSteps: Int = 12,
         goal: String = "帮我发消息",
         trail: BrowsingTrail? = null,
+        cardsWait: (() -> Boolean)? = null,
     ): Outcome {
         val requests = mutableListOf<ModelRequest>()
         var rejected = 0
@@ -38,7 +39,7 @@ class FinalAnswerCheckTest {
             }
         }
         val result = AgentLoop(model, ActionExecutor(ToolRegistry(listOf(action)), ApprovalGate { ApprovalDecision.ALLOW_ONCE }), MemoryRunStore(), observer = screen,
-            finalCheck = FinalAnswerCheck(sends, askAgain, goal, trail, { "核对 $it" }) { names, mayHaveWorked -> (if (names.isEmpty()) "什么都没做" else if (mayHaveWorked) "可能已生效：" else "核对：") + names.joinToString("、") }).run(RunSpec("final", "$goal\n[memory: open, save, 发送]", maxSteps = maxSteps))
+            finalCheck = FinalAnswerCheck(sends, askAgain, goal, trail, cardsWait, { "核对 $it" }) { names, mayHaveWorked -> (if (names.isEmpty()) "什么都没做" else if (mayHaveWorked) "可能已生效：" else "核对：") + names.joinToString("、") }).run(RunSpec("final", "$goal\n[memory: open, save, 发送]", maxSteps = maxSteps))
         assertEquals(RunPhase.COMPLETED, result.phase)
         return Outcome(result.finalText.orEmpty(), requests, rejected)
     }
@@ -197,5 +198,42 @@ class FinalAnswerCheckTest {
         assertEquals("asked once, not forever", 3, stubborn.requests.size)
         assertEquals("a failed action and a claim are two questions", 5, run(listOf(ok, failed), listOf(claim), goal = shop, trail = shopTrail()).requests.size)
         assertEquals(2, run(listOf(ok), listOf(claim), goal = shop, trail = shopTrail(), askAgain = false).requests.size)
+    }
+
+    @Test fun `a card that was never made is not pointed to`() {
+        val two = "21号体检，当天说就行；还有我妈生日是农历腊月十七，也帮我记着"
+        val seen = "两件事的卡片都在下面：21号体检；妈妈生日。要生效还需要你点一下「记下」。"
+        val card = ToolOutput(ToolStatus.OK, "NOT_SAVED_YET. Below your answer the user now sees a card: 体检")
+        fun days(results: List<ToolOutput>, goal: String, vararg answers: String, waiting: Boolean = false, askAgain: Boolean = true) =
+            run(results, answers.toList(), tool = RememberDayTool.NAME, risk = ToolRisk.READ, goal = goal, askAgain = askAgain, cardsWait = { waiting })
+
+        val stubborn = days(emptyList(), two, seen)
+        assertEquals("$seen\n\n核对 NO_CARD", stubborn.answer)
+        assertEquals("told that no tool ran, then that there is no card", 3, stubborn.requests.size)
+        assertTrue(RememberDayTool.NAME in (stubborn.requests.last().messages.last() as AgentMessage.User).text)
+        assertEquals("only the words, without the button", "好的，都记下了。\n\n核对 NO_CARD", days(emptyList(), two, "好的，都记下了。").answer)
+        assertEquals("said aloud: the line alone", 1, days(emptyList(), two, seen, askAgain = false).requests.size)
+
+        for (made in listOf(days(listOf(card), two, seen), days(listOf(card), "删掉体检那天", "点「删掉」就会去掉，卡片在下面。"))) {
+            assertFalse("核对" in made.answer)
+            assertEquals(0, made.rejected)
+        }
+        val refused = ToolOutput(ToolStatus.ERROR, "NO_DAY: `when` is missing. Ask the user for the day.")
+        assertTrue("the call failed", "核对 NO_CARD" in days(listOf(refused), two, seen).answer)
+        assertFalse(days(listOf(refused), "帮我记着交稿", "交稿是哪一天？").answer.contains("核对"))
+    }
+
+    @Test fun `cards from before and other cards stay as they are`() {
+        val seen = "体检的卡片还在上面，点一下「记下」就好。"
+        fun plain(goal: String, answer: String, waiting: Boolean) = run(emptyList(), listOf(answer), goal = goal, cardsWait = { waiting })
+        assertEquals("a question about a waiting card", 0, plain("体检你记了吗", seen, true).rejected)
+        val asked = plain("那个体检呢", seen, true)
+        assertEquals("asked at most once and never marked", seen to 1, asked.answer to asked.rejected)
+        for ((goal, answer) in listOf("帮我记住我不喝咖啡" to "好的，记住了。", "怎么删联系人" to "进设置，点「删掉」。", "银行卡片有哪几种" to "有借记卡和信用卡两种。", "明天天气怎么样" to "明天多云。")) {
+            val outcome = plain(goal, answer, false)
+            assertEquals(goal, answer to 0, outcome.answer to outcome.rejected)
+        }
+        val without = run(emptyList(), listOf(seen), goal = "那个体检呢")
+        assertEquals("where days cannot be kept nothing is checked", seen to 0, without.answer to without.rejected)
     }
 }
