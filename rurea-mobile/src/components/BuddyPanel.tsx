@@ -9,6 +9,7 @@ import { HIG_ACTION_ROW } from '../design/higLayout';
 import {useTheme} from '../design/theme';
 import {typography} from '../design/typography';
 import {BuddyAvatar, builtinAvatars} from './BuddyAvatar';
+import {BuddyJournal} from './BuddyJournal';
 import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from './MotionModal';
 import {MotionPressable} from './MotionPressable';
 import {useDialog} from './RureaDialog';
@@ -50,7 +51,7 @@ const pace = [
 ] as const;
 
 const emptyCard: Card = {title: '', body: '', pin: ''};
-export type BuddyTab = '档案' | '主题记忆' | '主动搭话' | '派活' | '删除';
+export type BuddyTab = '档案' | '主题记忆' | '手账' | '主动搭话' | '派活' | '删除';
 
 export function BuddyPanel({
   session,
@@ -245,7 +246,7 @@ export function BuddyPanel({
       );
     });
 
-  const tabs: BuddyTab[] = buddy ? ['档案', '主题记忆', '主动搭话', '派活'] : ['主题记忆', '主动搭话'];
+  const tabs: BuddyTab[] = buddy ? ['档案', '主题记忆', '手账', '主动搭话', '派活'] : ['主题记忆', '主动搭话'];
 
   return (
     <MotionModal visible transparent sheet statusBarTranslucent onRequestClose={onClose}>
@@ -426,6 +427,8 @@ export function BuddyPanel({
                 </View>
               </>
             )}
+
+            {tab === '手账' && id && <BuddyJournal id={id} />}
 
             {tab === '主动搭话' && (
               <>

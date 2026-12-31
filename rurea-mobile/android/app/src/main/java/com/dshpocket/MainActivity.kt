@@ -109,7 +109,12 @@ class MainActivity : ReactActivity() {
     }
     incoming?.getStringExtra("buddy_mainline")?.let { id ->
       incoming.removeExtra("buddy_mainline")
-      if (id.startsWith("buddy-")) runCatching { AgentRuntime.get(this, id).switchSession(id) }
+      val journal = incoming.getBooleanExtra("buddy_journal", false)
+      incoming.removeExtra("buddy_journal")
+      if (id.startsWith("buddy-")) runCatching {
+        AgentRuntime.get(this, id).switchSession(id)
+        if (journal) AgentRuntime.pendingJournal.set(id)
+      }
     }
     val prompt = incoming?.getStringExtra(AgentReminderReceiver.EXTRA_SKILL_PROMPT)
       ?.takeIf { it.isNotBlank() } ?: return

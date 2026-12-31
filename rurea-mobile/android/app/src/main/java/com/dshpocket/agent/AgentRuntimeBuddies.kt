@@ -17,6 +17,9 @@ internal fun AgentRuntime.buddyAction(op: String, input: JSONObject): JSONObject
     check(!isStorageDowngradeBlocked()) { "STORAGE_DOWNGRADE_BLOCKED" }
     if (op == "beat") return heartbeat(input.optString("roll"))
     if (op == "dream") return dream(background = false)
+    if (op.startsWith("journal")) return journalAction(op, input)
+    // Drawn before the lock below: a few months of pages take a while.
+    if (op == "delete" && input.getBoolean("keep")) keepJournal()
     return synchronized(attachmentLifecycle) {
         require(thread.hasSession(threadId)) { "SESSION_DELETED" }
         val owner = buddyId.orEmpty()

@@ -3,6 +3,7 @@ package com.dshpocket.agent
 import android.content.Context
 import android.net.Uri
 import com.dshpocket.agent.core.BackupArchive
+import com.dshpocket.agent.core.JournalPage
 import com.dshpocket.agent.core.MiniAppStore
 import com.dshpocket.agent.core.SoulPersonaPolicy
 import org.json.JSONArray
@@ -48,6 +49,7 @@ internal class BackupContents(private val app: Context, private val thread: Agen
             files["files/buddies/$id/avatar.png"] = File(store.directory, "avatar.png")
             JSONObject().put("id", id).put("persona", JSONObject().put("enabled", persona.enabled).put("text", persona.text))
                 .put("memory", store.memory.list()).put("topics", store.topics.exportJson()).put("clock", clocks.exportJson(id))
+                .put("journal", journal(id, store.journal))
         }
         out.document("partners.json", JSONObject().put("topics", topics.exportJson()).put("clock", clocks.exportJson(""))
             .put("partners", JSONArray(partners)).toString())
@@ -80,6 +82,7 @@ internal class BackupContents(private val app: Context, private val thread: Agen
             LocalConfiguration.checkNotes(partner.getJSONArray("memory").rows())
             BuddyTopics.checkBackup(partner.getJSONObject("topics"))
             clocks.checkBackup(id, partner.getJSONObject("clock"))
+            partner.optJSONObject("journal")?.let(::checkJournal)
         }
         val photos = File(root, "miniapps").walkTopDown().filter { it.isFile }.toList()
         for (photo in photos) {
@@ -119,6 +122,12 @@ internal class BackupContents(private val app: Context, private val thread: Agen
             store.memory.restoreNotes(partner.getJSONArray("memory").rows())
             store.topics.restoreJson(partner.getJSONObject("topics"))
             clocks.configure(id, partner.getJSONObject("clock"), now)
+            // Pages of a day that this phone has as well stay as they are here.
+            partner.optJSONObject("journal")?.let { saved ->
+                val here = store.journal.days().toSet()
+                checkJournal(saved).filter { it.day !in here }.forEach(store.journal::save)
+                clocks.setJournal(id, saved.getBoolean("on"), saved.getInt("minutes"), now)
+            }
         }
     }
 
@@ -129,6 +138,17 @@ internal class BackupContents(private val app: Context, private val thread: Agen
             val id = photo.parentFile!!.name
             if (apps.has(id)) miniApps.savePhoto(id, photo.readBytes(), photo.nameWithoutExtension)
         }
+    }
+
+    private fun journal(id: String, pages: BuddyJournal) = clocks.journal(id).let { clock ->
+        JSONObject().put("on", clock.on).put("minutes", clock.minutes).put("pages", JSONArray(pages.days().mapNotNull(pages::read).map { JSONObject(it.toJson()) }))
+    }
+
+    /** Backups from before the journal have none. */
+    private fun checkJournal(saved: JSONObject): List<JournalPage> {
+        saved.getBoolean("on")
+        require(saved.getInt("minutes") in 0 until 24 * 60)
+        return saved.getJSONArray("pages").rows().map { JournalPage.parse(it.toString()) }
     }
 
     fun counts(saved: Prepared) = counts(saved.chats.count { it.getJSONArray("messages").length() + it.getJSONArray("archived").length() > 0 },

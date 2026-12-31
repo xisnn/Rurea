@@ -54,6 +54,7 @@ internal class BuddyFiles(app: Context, val id: String, policy: () -> Pair<Strin
     val soul = SoulPersonaStore(File(directory, "persona").toPath())
     val memory = AgentMemoryStore(app, directory)
     val topics = BuddyTopics(app, directory, policy)
+    val journal = BuddyJournal(File(directory, "journal"))
     val attachments = AgentAttachmentStore(app, workspace, File(directory, "attachments"), cache)
     val outputs = OutputLibrary(workspace, File(directory, "outputs.json").toPath()).also {
         if (Files.isRegularFile(published.resolve(OutputLibrary.LEGACY_OUTPUT_FILE), NOFOLLOW_LINKS)) it.migrateLegacyOutput()

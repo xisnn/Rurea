@@ -65,6 +65,9 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             }
         }
 
+        /** The companion whose journal a tapped notification asks for. */
+        internal val pendingJournal = java.util.concurrent.atomic.AtomicReference<String?>()
+
         private val pendingSkillLock = Any()
         private var pendingSkillLaunch: JSONObject? = null
 

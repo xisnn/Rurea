@@ -1098,6 +1098,7 @@ interface NativeAgent {
     dailyMinute: number,
   ): Promise<string>;
   consumePendingSkillLaunch(): Promise<string>;
+  consumePendingJournal(): Promise<string | null>;
   testModelConnection(
     protocol: AgentProtocol,
     baseUrl: string,
@@ -1594,6 +1595,8 @@ export const agentClient = {
         input.dailyMinute ?? -1,
       ),
     ) as AgentReminder,
+  /** 点了「今天的手账写好了」进来时，是哪位伙伴的手账；只取一次。 */
+  consumePendingJournal: () => native().consumePendingJournal(),
   consumePendingSkillLaunch: async (): Promise<AgentPendingSkillLaunch | null> => {
     const raw = await native().consumePendingSkillLaunch();
     if (!raw) return null;

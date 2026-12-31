@@ -427,6 +427,11 @@ export function AgentButlerScreen({
         persistCurrentDraft(launch.prompt, liveComposer.current.files);
         patchUi({ slashTrayOpen: false });
       }
+      const companion = await agentClient.consumePendingJournal();
+      if (companion) {
+        const session = (await agentClient.sessions()).sessions.find((item) => item.id === companion);
+        if (session) setOverlays((prev) => ({ ...prev, buddyPanel: { session, tab: '手账' } }));
+      }
     } catch {
       // Optional deep-link launch payload.
     }

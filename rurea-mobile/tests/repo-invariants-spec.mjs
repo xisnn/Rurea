@@ -79,7 +79,7 @@ test('3. deterministic production source audit: zero external brand references a
   // Explicitly walks the filesystem instead of `git diff <sha>` so shallow CI clones
   // can never silently catch and skip this audit.
   const allowedHotaru =
-    /(brand|Brand|tokens|design\/theme|AgentSettingsScreen|useBrand|VoiceCall|CallPortrait|RureaApp|RureaSplash|AgentModule|AgentService|AgentRuntime|SplashActivity|styles\.xml|AndroidManifest|strings\.xml|colors\.xml|mipmap|BuddyAvatar|BuddyPanel|AgentOverlayController)/;
+    /(brand|Brand|tokens|design\/theme|AgentSettingsScreen|useBrand|VoiceCall|CallPortrait|RureaApp|RureaSplash|AgentModule|AgentService|AgentRuntime|SplashActivity|styles\.xml|AndroidManifest|strings\.xml|colors\.xml|mipmap|BuddyAvatar|BuddyPanel|JournalFigure|AgentOverlayController)/;
 
   const files = [
     ...walkFiles(path.join(mobileRoot, 'src'), /\.(ts|tsx)$/),
