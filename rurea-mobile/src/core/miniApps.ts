@@ -5,6 +5,7 @@ export {
   buildMiniAppAiModePatch,
   buildMiniAppCreateDraft,
   buildMiniAppEditDraft,
+  buildMiniAppFixDraft,
   buildMiniAppNetworkTogglePatch,
   buildMiniAppPermissionPromptModel,
   chunkMiniAppPairs,
@@ -99,6 +100,8 @@ export interface MiniAppSummary {
   recordCount?: number;
   /** How many older versions can be brought back; absent when there are none. */
   olderVersions?: number;
+  /** Only on the card in the chat: how many errors opening it once after this change had shown. */
+  checkProblems?: number;
   capabilityTier?: MiniAppCapabilityTier;
   declaredPermissions?: MiniAppDeclaredPermissions;
   permissionGrant?: MiniAppPermissionGrant;

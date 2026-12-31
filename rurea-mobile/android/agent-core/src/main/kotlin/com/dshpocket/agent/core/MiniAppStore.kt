@@ -325,6 +325,10 @@ class MiniAppStore(private val directory: Path, private val clock: () -> Long = 
         return define(fields, true, "恢复到第 $number 版", restored = number)
     }
 
+    /** One app with its records in a store of its own, for trying the page out. Photos stay here, permissions are not taken along. */
+    @Synchronized fun copyTo(appId: String, directory: Path): MiniAppStore =
+        MiniAppStore(directory, clock).also { it.persist(JsonObject(mapOf(appId to row(appId)))) }
+
     @Synchronized fun snapshot() = apps.toString()
     @Synchronized fun restore(raw: String) {
         val validated = validateSnapshot(raw)

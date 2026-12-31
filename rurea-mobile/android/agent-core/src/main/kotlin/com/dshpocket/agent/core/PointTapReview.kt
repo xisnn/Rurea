@@ -10,6 +10,9 @@ object PointTapReview {
     /** [confidence] is the text reader's own, 0..100. Boxes and points are display pixels. */
     data class Line(val text: String, val box: VisibleArea.Box, val confidence: Float)
 
+    /** What a card may quote: the words the point lies on, or the nearest ones that belong to something next to it. */
+    data class Words(val on: String, val near: String)
+
     const val UNREADABLE_CODE = "TAP_TARGET_UNREADABLE"
     private const val MIN_CONFIDENCE = 60f
     private val HAN_GAP = Regex("(?<=\\p{IsHan})\\s+(?=\\p{IsHan})")
@@ -18,13 +21,31 @@ object PointTapReview {
     /** Null means the picture could not be taken or read, which is no better than finding nothing. */
     fun judge(lines: List<Line>?, x: Int, y: Int): Finding {
         // A button is larger than its label, so payment words count from further away than harmless ones.
-        val near = lines.orEmpty().map { it.copy(text = HAN_GAP.replace(it.text, "").trim()) }
+        val near = joined(lines)
         if (near.any { it.reaches(x, y, wide = 4.0, high = 1.5) && ActionSafetyPolicy.isPaymentLabel(it.text) }) return Finding.PAYMENT
-        val readable = near.any {
-            it.reaches(x, y, wide = 2.0, high = 1.0) && it.confidence >= MIN_CONFIDENCE && PLAIN.findAll(it.text).count() >= 2
-        }
-        return if (readable) Finding.READABLE else Finding.UNREADABLE
+        return if (near.any { it.readable(x, y) }) Finding.READABLE else Finding.UNREADABLE
     }
+
+    fun words(lines: List<Line>?, x: Int, y: Int): Words {
+        val line = joined(lines).filter { it.readable(x, y) }.minByOrNull { line ->
+            Math.hypot(maxOf(0, line.box.left - x, x - line.box.right).toDouble(), maxOf(0, line.box.top - y, y - line.box.bottom).toDouble())
+        } ?: return Words("", "")
+        return if (line.reaches(x, y, wide = 0.5, high = 0.5)) Words(line.text, "") else Words("", line.text)
+    }
+
+    /** Two readings of the same words are never quite the same. */
+    fun alike(first: String, second: String): Boolean {
+        fun pairs(text: String) = text.lowercase().filter(Char::isLetterOrDigit).let { if (it.length < 2) listOf(it) else it.zipWithNext { a, b -> "$a$b" } }
+        val a = pairs(first)
+        val rest = pairs(second).toMutableList()
+        val size = a.size + rest.size
+        return a.count(rest::remove) * 2.0 / size >= 0.6
+    }
+
+    private fun joined(lines: List<Line>?) = lines.orEmpty().map { it.copy(text = HAN_GAP.replace(it.text, "").trim()) }
+
+    private fun Line.readable(x: Int, y: Int) =
+        reaches(x, y, wide = 2.0, high = 1.0) && confidence >= MIN_CONFIDENCE && PLAIN.findAll(text).count() >= 2
 
     /** Payment is refused in every mode. A target nobody could read never runs without the user. */
     fun verdict(base: ActionSafetyPolicy.Verdict, finding: Finding?): ActionSafetyPolicy.Verdict = when {

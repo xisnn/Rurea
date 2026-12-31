@@ -1,5 +1,7 @@
 package com.dshpocket.agent.core
 
+import java.text.Normalizer
+
 /**
  * What an approval card says. The safety policy explains itself to the model in English; every card the user
  * sees (in the chat and floating over other apps) takes its Chinese from here.
@@ -17,7 +19,9 @@ object ApprovalWording {
             "即将在微信中发送，请核对文件和收件人",
         "tap target or screen requires user approval" to "无法确认这个按钮或页面是否安全",
         "tap action requires user approval" to "将点击屏幕上的按钮",
-        "coordinate tap on visual/canvas screen requires user approval" to "将按坐标点击，无法读出点到的是什么",
+        "tap would check or switch an option" to "这一下会勾选或切换一个选项",
+        "tap needs a verified accessibility click target" to "无法确认点到的是不是这个按钮",
+        "coordinate tap on visual/canvas screen requires user approval" to "将按坐标点击，请核对点的位置",
         "touch gesture requires user approval" to "将在屏幕上执行手势",
         "text input requires user approval" to "将在应用里输入文字",
         "unknown key requires approval" to "将按下一个不常用的按键",
@@ -108,6 +112,56 @@ object ApprovalWording {
         "condition" to "条件",
     )
 
+    /** Arguments that hold the package of an app on this phone. */
+    private val appArguments = setOf("package", "packageName", "targetPackage")
+    private const val MAX_APP_NAME = 40
+
+    fun namesApp(toolName: String, arguments: Map<String, Any?>): Boolean =
+        !toolName.startsWith("mcp__") && arguments.keys.any { it in appArguments }
+
+    /**
+     * The names of the apps in [arguments], by argument: "设置" says more than "com.android.settings". Any app can
+     * give itself any name, so one that another app of the [launcher] has too keeps its package beside it. An app
+     * nobody knows is left out, and the card shows the package.
+     */
+    fun apps(toolName: String, arguments: Map<String, Any?>, launcher: List<AppCatalog.InstalledApp>, label: (String) -> String?): Map<String, String> = buildMap {
+        if (!namesApp(toolName, arguments)) return@buildMap
+        for ((argument, value) in arguments) {
+            val id = (value as? String)?.trim().orEmpty()
+            if (argument !in appArguments || id.isEmpty()) continue
+            val name = ApprovalTarget.tidy(launcher.firstOrNull { it.packageName == id }?.label ?: label(id).orEmpty())
+            if (name.isEmpty() || name == id) continue
+            val taken = launcher.any { it.packageName != id && sameName(it.label, name) }
+            put(argument, ApprovalTarget.cut(name, MAX_APP_NAME) + if (taken) "（$id）" else "")
+        }
+    }
+
+    private fun sameName(a: String, b: String): Boolean {
+        fun plain(name: String) = Normalizer.normalize(ApprovalTarget.tidy(name), Normalizer.Form.NFKC).lowercase().filterNot(Char::isWhitespace)
+        return plain(a) == plain(b)
+    }
+
+    /** Said instead of the words when there are none. */
+    const val NO_WORDS = "没有读到文字，请看一眼屏幕再决定"
+    /** These only say where it is, which [ApprovalTarget] says in words. */
+    private val pointing = setOf("element", "nodeId", "x", "y", "width", "height", "requireApproval")
+
+    /** One line of a card. [ours] is false for words from elsewhere, such as a button's: they are never translated. */
+    data class Row(val label: String, val value: String, val ours: Boolean = false)
+
+    /** What the app read about the target comes first, then what the model wants to do with it. */
+    fun rows(toolName: String, arguments: Map<String, Any?>, target: ApprovalTarget): List<Row> = buildList {
+        val name = if (toolName == "phone_type") "输入到" else "要点的是"
+        add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
+        if (target.beside.isNotEmpty()) add(Row("旁边写着", target.beside))
+        if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
+        for ((argument, value) in arguments) {
+            val text = value?.toString()?.trim().orEmpty()
+            if (argument !in pointing && text.isNotEmpty()) add(Row(if (argument == "reason") "模型的说法" else label(toolName, argument) ?: argument, text))
+        }
+        if (target.app.isNotEmpty()) add(Row("所在应用", target.app))
+    }
+
     fun reason(policyReason: String?): String {
         val text = policyReason?.trim().orEmpty()
         return if (text.isEmpty() || chinese.containsMatchIn(text)) text else reasons[text] ?: GENERIC_REASON
@@ -121,15 +175,17 @@ object ApprovalWording {
         else -> labels[argument]
     }
 
-    fun labels(toolName: String, arguments: Map<String, Any?>): Map<String, String> =
-        arguments.keys.mapNotNull { name -> label(toolName, name)?.let { name to it } }.toMap()
+    /** [apps]: what [apps] found. These arguments show a name and are not called "应用包名" any more. */
+    fun labels(toolName: String, arguments: Map<String, Any?>, apps: Map<String, String> = emptyMap()): Map<String, String> =
+        arguments.keys.mapNotNull { name -> (if (name in apps) labels["app"] else label(toolName, name))?.let { name to it } }.toMap()
 
     /** The arguments as short readable lines. An unknown one keeps its raw name: nothing is approved unseen. */
-    fun lines(toolName: String, arguments: Map<String, Any?>, limit: Int = 3, maxLength: Int = 90): List<String> {
-        val shown = arguments.entries.sortedBy { label(toolName, it.key) == null }.mapNotNull { (name, value) ->
-            val text = value?.toString()?.trim().orEmpty()
+    fun lines(toolName: String, arguments: Map<String, Any?>, limit: Int = 3, maxLength: Int = 90, apps: Map<String, String> = emptyMap()): List<String> {
+        val labels = labels(toolName, arguments, apps)
+        val shown = arguments.entries.sortedBy { it.key !in labels }.mapNotNull { (name, value) ->
+            val text = (apps[name] ?: value?.toString()).orEmpty().trim()
             if (text.isEmpty()) null else {
-                "${label(toolName, name) ?: name}：" + if (text.length > maxLength) text.take(maxLength) + "…" else text
+                "${labels[name] ?: name}：" + if (text.length > maxLength) text.take(maxLength) + "…" else text
             }
         }
         return if (shown.size <= limit) shown else shown.take(limit) + "还有 ${shown.size - limit} 项，打开 Rurea 查看"

@@ -30,6 +30,12 @@ interface IBackgroundDisplayService {
     void setAccessibilityRepairEnabled(boolean enabled) = 21;
     void setAccessibilityRepairConfig(boolean enabled, boolean priorGrantAuthorized, boolean tcpKeepaliveAllowed) = 22;
     void launchSecondaryHome(int displayId, String component) = 23;
+    // A receipt and not void: a helper from an older version answers unknown calls without an error.
+    String openLink(int displayId, String component, String url) = 24;
+    // Front first, see ScreenTask. Empty from a helper of an older version.
+    String[] tasks(int displayId) = 25;
+    // Waits until no app is opening or closing any more, or for maxMs. False if this phone or an older helper cannot.
+    boolean awaitStillScreen(int maxMs) = 26;
 
     void destroy() = 16777114;
 }

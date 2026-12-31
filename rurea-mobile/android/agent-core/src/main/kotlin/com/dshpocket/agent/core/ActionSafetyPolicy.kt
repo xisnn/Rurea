@@ -61,6 +61,8 @@ object ActionSafetyPolicy {
         val targetBrowsingContent: Boolean = false,
         val shortcutValidated: Boolean = false,
         val targetInstalled: Boolean = false,
+        /** The user has the app this opens on the background screen in front of them, and would lose it there. */
+        val targetInUse: Boolean = false,
         val allowWeChatFileTransfer: Boolean = false,
         val weChatFileTransfer: WeChatFileTransfer.Confirmation? = null,
         val explorePackage: String? = null,
@@ -76,6 +78,10 @@ object ActionSafetyPolicy {
     )
 
     const val UNATTENDED_APPROVAL_UNAVAILABLE = "UNATTENDED_APPROVAL_UNAVAILABLE"
+    const val APP_IN_USE = "APP_IN_USE"
+
+    /** In every mode: this is about the user's own screen, not about how much the agent may do. */
+    private fun appInUse() = Verdict(Tier.REQUIRE_APPROVAL, APP_IN_USE, "你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了")
 
     fun unattendedDenied() = Verdict(Tier.HARD_DENY, UNATTENDED_APPROVAL_UNAVAILABLE,
         "scheduled runs cannot request approval or handoff. Report the refused step and continue with safe work")
@@ -326,6 +332,7 @@ object ActionSafetyPolicy {
         if (packages.any { AppCatalog.isPaymentRestricted(it.trim()) } || paymentSignals.any(AppShortcutPolicy::isPaymentArgument)) {
             return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED", "payment shortcut is hard-denied")
         }
+        if (ctx.targetInUse) return appInUse()
         if (ctx.approvalMode != ApprovalMode.STRICT && ctx.risk == ToolRisk.PHONE &&
             ctx.shortcutValidated && ctx.targetInstalled && !ctx.sensitivePackage && !ctx.sensitiveScreenPackage &&
             !ctx.screenSensitive && ctx.screenSensitiveReason == null && !ctx.targetPassword &&
@@ -378,6 +385,8 @@ object ActionSafetyPolicy {
                 ctx.toolName == "miniapp_write_data" && ctx.arguments["op"] in setOf("append", "append_many", "insert") -> base
                 ctx.toolName in UNATTENDED_LOCAL_TOOLS || createsWorkspaceDocument(ctx.toolName) ->
                     Verdict(Tier.AUTONOMOUS, "UNATTENDED_LOCAL_WORKSPACE", "local workspace write")
+                base.code == APP_IN_USE -> Verdict(Tier.HARD_DENY, UNATTENDED_APPROVAL_UNAVAILABLE,
+                    "the user has this app in front of them right now and a scheduled run cannot ask for it. Report this step as skipped and continue with safe work")
                 base.tier != Tier.AUTONOMOUS -> unattendedDenied()
                 ctx.risk == ToolRisk.READ || ctx.toolName in UNATTENDED_NAVIGATION_TOOLS -> base
                 else -> unattendedDenied()
@@ -605,10 +614,12 @@ if (ctx.toolName == "phone_open") {
             }
             "phone_open" -> {
                 val pkg = (ctx.arguments["package"] as? String)?.trim()
-                if (!pkg.isNullOrBlank() && !ctx.sensitivePackage) {
-                    Verdict(Tier.AUTONOMOUS, "OPEN_APP_AUTONOMOUS", "opening non-sensitive app is autonomous")
-                } else {
+                if (pkg.isNullOrBlank() || ctx.sensitivePackage) {
                     Verdict(Tier.REQUIRE_APPROVAL, "SENSITIVE_OR_INVALID_OPEN", "sensitive or invalid package requires approval")
+                } else if (ctx.targetInUse) {
+                    appInUse()
+                } else {
+                    Verdict(Tier.AUTONOMOUS, "OPEN_APP_AUTONOMOUS", "opening non-sensitive app is autonomous")
                 }
             }
             "phone_tap", "phone_tap_xy" -> {

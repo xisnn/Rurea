@@ -23,6 +23,7 @@ object ToolTitles {
         "phone_share" to "调起系统分享",
         "phone_share_file" to "分享工作区文件",
         "phone_remind" to "设定本地提醒",
+        "remember_day" to "记日子",
         "phone_calendar_list" to "查询日程",
         "phone_calendar_create" to "创建日程",
         "phone_contacts_search" to "检索联系人",

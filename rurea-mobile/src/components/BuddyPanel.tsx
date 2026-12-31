@@ -9,6 +9,7 @@ import { HIG_ACTION_ROW } from '../design/higLayout';
 import {useTheme} from '../design/theme';
 import {typography} from '../design/typography';
 import {BuddyAvatar, builtinAvatars} from './BuddyAvatar';
+import {BuddyDays} from './BuddyDays';
 import {MotionModal, SheetContentScrollView, SheetPanel, SheetScrim} from './MotionModal';
 import {MotionPressable} from './MotionPressable';
 import {useDialog} from './RureaDialog';
@@ -38,6 +39,8 @@ interface Memory {
   canUndo: boolean;
   settings: Settings;
   mount?: string;
+  /** 只告诉过这位伙伴的日子有几个 */
+  secretDays?: number;
 }
 
 const pace = [
@@ -50,12 +53,13 @@ const pace = [
 ] as const;
 
 const emptyCard: Card = {title: '', body: '', pin: ''};
-export type BuddyTab = '档案' | '主题记忆' | '主动搭话' | '派活' | '删除';
+export type BuddyTab = '档案' | '主题记忆' | '日子' | '主动搭话' | '派活' | '删除';
 
 export function BuddyPanel({
   session,
   creating,
   initial,
+  journal = false,
   onClose,
   onSessions,
   onDispatch,
@@ -63,6 +67,8 @@ export function BuddyPanel({
   session: AgentSessionSummary | null;
   creating?: boolean;
   initial: BuddyTab;
+  /** 点了「手账写好了」进来：直接翻到那一页 */
+  journal?: boolean;
   onClose: () => void;
   onSessions: (state: AgentSessionsState) => void;
   onDispatch: () => void;
@@ -245,7 +251,7 @@ export function BuddyPanel({
       );
     });
 
-  const tabs: BuddyTab[] = buddy ? ['档案', '主题记忆', '主动搭话', '派活'] : ['主题记忆', '主动搭话'];
+  const tabs: BuddyTab[] = buddy ? ['档案', '主题记忆', '日子', '主动搭话', '派活'] : ['日子', '主题记忆', '主动搭话'];
 
   return (
     <MotionModal visible transparent sheet statusBarTranslucent onRequestClose={onClose}>
@@ -373,6 +379,7 @@ export function BuddyPanel({
                 <Text style={styles.bodyText}>
                   删除「{name}」会移除主线、子任务、人格和记忆。请选择产出文件的去向。手机授权目录中的原文件会保留。
                 </Text>
+                {data?.secretDays ? <Text style={styles.bodyText}>{`只告诉过这位伙伴的 ${data.secretDays} 个日子会一起删掉，别的日子会留下。`}</Text> : null}
                 <View style={styles.stack}>
                   {button('保留产出文件到公共文件库', () => remove(true), {full: true})}
                   {button('连同工作区一并彻底清理', () => remove(false), {danger: true, full: true})}
@@ -426,6 +433,8 @@ export function BuddyPanel({
                 </View>
               </>
             )}
+
+            {tab === '日子' && !creating && <BuddyDays id={id} journal={buddy} page={journal} />}
 
             {tab === '主动搭话' && (
               <>

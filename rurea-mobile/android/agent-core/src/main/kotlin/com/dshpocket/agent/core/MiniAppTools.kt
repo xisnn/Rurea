@@ -24,7 +24,10 @@ object MiniAppPromptGuide {
             "   - Public read-only HTTPS GET via await window.RureaMiniApp.fetchPublic(url, { timeoutMs? }) and audio via await window.RureaMiniApp.playAudio(url) / window.RureaMiniApp.stopAudio() (must declare host & Chinese reason in permissions.network.domains). Preferred China-accessible free no-key sources: word pronunciation `dict.youdao.com` (`https://dict.youdao.com/dictvoice?audio=<word>&type=2` US / `type=1` UK, with offline silent/text fallback); live weather & geocoding `api.open-meteo.com` & `geocoding-api.open-meteo.com` (bundle common city coordinates & cache last result); live exchange rates `open.er-api.com` / `api.frankfurter.app` (cache last rates).\n" +
             "   - User AI via await window.RureaMiniApp.askAI({ prompt, system?, mediaIds?, jsonMode?, maxTokens? }) (must declare permissions.ai = { enabled: true, vision: boolean, reason: '...' }; pair with await window.RureaMiniApp.pickPhoto() to pass mediaIds for vision).\n" +
             "4. Graceful in-app error UX: always catch bridge errors and show friendly Chinese guidance for VISION_UNSUPPORTED (prompt user to switch to a vision-capable model in Rurea settings), PERMISSION_DENIED / PERMISSION_PAUSED (guide user to re-enable in 权限管理), RATE_LIMITED, BUSY, and offline/timeout — never blank screens or raw English stack traces.\n" +
-            "5. Changing an existing app: never rewrite it from memory and never resend the whole page for a small change. First call miniapp_read_source (with `find` for the text or CSS class in question), then miniapp_patch with only the pieces that change; the user's data stays. Use miniapp_update only when most of the page is new. Every change keeps the version before it: when the user is unhappy with a change or asks to go back, call miniapp_undo."
+            "5. NEVER use alert(), confirm() or prompt() (they show nothing here: build the question into the page), and never localStorage, sessionStorage or cookies (use getData/setData).\n" +
+            "6. Every miniapp_create, miniapp_update, miniapp_patch and miniapp_undo opens the page once out of sight, on a copy of the user's data and without network or AI, and presses its buttons. The result's `check` lists what went wrong with the line and the code. Fix every problem before you tell the user the app is ready; if one stays, say plainly what does not work.\n" +
+            "7. When the user says an app is broken: miniapp_read_source also shows the errors recorded while they used it. Start from those, not from a guess.\n" +
+            "8. Changing an existing app: never rewrite it from memory and never resend the whole page for a small change. First call miniapp_read_source (with `find` for the text or CSS class in question), then miniapp_patch with only the pieces that change; the user's data stays. Use miniapp_update only when most of the page is new. Every change keeps the version before it: when the user is unhappy with a change or asks to go back, call miniapp_undo."
 
     const val TOOL_USAGE =
         "Use one self-contained HTML document with inline styles and scripts (NEVER load external <script src>, CSS CDN, or raw browser fetch() to external URLs; WebView CSP blocks all direct external loads). " +
@@ -45,8 +48,11 @@ fun miniAppTools(
     iconLoader: MiniAppIconAttachmentLoader? = null,
     sourceSessionId: String? = null,
     sourceBuddyId: String? = null,
+    trial: MiniAppTrial? = null,
+    problems: MiniAppProblemLog? = null,
     onDefined: (JsonObject) -> Unit = {},
 ): List<AgentTool> {
+    val delivery = MiniAppDelivery(trial, onDefined)
     val definitions = listOf("miniappId", "name", "icon", "description", "html")
     val optionalDefinitions = listOf("iconAttachment", "permissions")
     val usage = MiniAppPromptGuide.TOOL_USAGE
@@ -98,12 +104,12 @@ fun miniAppTools(
         } else {
             defined
         }
-        return finalSummary.also(onDefined)
+        return delivery.of(finalSummary)
     }
     return listOf(
         tool("miniapp_create", "Create a new local mini app. $usage", definitions, optionalDefinitions) { define(it, false) },
         tool("miniapp_update", "Replace the whole definition of an existing app, retaining its data. Only when most of the page is new: for anything smaller use miniapp_read_source and miniapp_patch. $usage", definitions, optionalDefinitions + "note") { define(it, true) },
-        MiniAppReadSourceTool(store), MiniAppPatchTool(store, onDefined), MiniAppUndoTool(store, onDefined),
+        MiniAppReadSourceTool(store, problems), MiniAppPatchTool(store, delivery), MiniAppUndoTool(store, delivery),
         tool("miniapp_set_icon_from_attachment", "Set a mini app's custom photo icon (shown in the shelf, chat card, and pinned Android desktop shortcut) from a user-attached chat photo. Pass attachmentPath='latest' (default) or the image's 'uploads/...' workspacePath.",
             listOf("miniappId"), listOf("attachmentPath")) { args ->
             val loader = requireNotNull(iconLoader) { "当前环境暂不支持从聊天附件导入小工具图标" }

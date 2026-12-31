@@ -10,6 +10,8 @@ import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.Locale
 import kotlin.math.abs
 
@@ -43,6 +45,8 @@ object SemanticDream {
     const val MIN_QUOTE_LEN = 3
     const val DREAM_MAX_OUTPUT_TOKENS = 2_048
     const val DREAM_TIMEOUT_MS = 20_000L
+    /** Messages of the user which follow each other within this time, without an answer between them, are one thought sent in parts. */
+    const val ONE_GO_MS = 180_000L
     /** Chats the model could not read stay unread this long. After that the local rules take them. */
     const val RETRY_MS = 86_400_000L
 
@@ -57,6 +61,8 @@ object SemanticDream {
         val text: String,
         val at: Long,
         val excludeFromMemory: Boolean = false,
+        /** Written by the user before the reply to the message above it was finished. */
+        val beforeReply: Boolean = false,
     )
 
     enum class Op(val wire: String) {
@@ -128,7 +134,8 @@ object SemanticDream {
             "   - `conflict_resolve`: when newer turns contradict an existing card fact, overwrite the outdated fact with the current truth.\n" +
             "   - `remove`: prune an existing entry only when the user says that it no longer holds.\n" +
             "4. Keep `topic` concise (2-12 chars, e.g. 习惯与偏好 / 项目与决定 / 人物 / 工具与分工), `key` concise (<= 40 chars), `value` factual and concise (<= 240 chars). If an existing card covers the subject, use its exact title as `topic`; open a new topic only when none does.\n" +
-            "5. Every action needs `quote`: one whole sentence copied word for word from a [user] line, not shortened and not from an [assistant] or [dates] line. Copy numbers into `value` as the user wrote them. An action whose quote cannot be found is thrown away.\n" +
+            "5. Every action needs `quote`: one whole sentence copied word for word from a [user] line, not shortened and not from an [assistant] or [dates] line. Copy numbers into `value` as the user wrote them. An action whose quote cannot be found is thrown away. " +
+            "A [user+] line goes on with the user's message before it: read them as one thought, and quote all parts the fact rests on, one after the other.\n" +
             "6. Never count days yourself. The [dates] line below a message says which day its words mean; write that day in `value`. If a word is not explained there, keep the user's word and add no date.\n" +
             "7. Respond ONLY with a single JSON object of shape:\n" +
             "   {\"actions\":[{\"op\":\"upsert|temporal_update|conflict_resolve|remove\",\"topic\":\"...\",\"key\":\"...\",\"value\":\"...\",\"quote\":\"...\",\"pin\":\"optional\"}]}\n" +
@@ -148,21 +155,62 @@ object SemanticDream {
     /** [note], written at [at], with the date of words such as 明天, which would mean another day later on. */
     fun dated(note: String, at: Long): String = SpokenDates.dated(note, day(at))
 
-    private fun line(turn: Turn): String {
+    /** What the user wrote in one go: one message, or one thought sent in parts. */
+    private class Passage(val parts: List<Turn>) {
+        val text = parts.joinToString("\n") { it.text }
+        val on = day(parts.first().at)
+    }
+
+    private fun passages(turns: List<Turn>, safe: (String) -> Boolean): List<Passage> {
+        val found = mutableListOf<MutableList<Turn>>()
+        var last: Turn? = null
+        var answered = false
+        for (turn in turns) {
+            if (turn.role != "user") {
+                answered = true
+                continue
+            }
+            if (!readable(turn, safe)) {
+                last = null
+                continue
+            }
+            val before = last
+            if (before != null && turn.at - before.at in 0..ONE_GO_MS && day(turn.at) == day(before.at) && (!answered || turn.beforeReply)) {
+                found.last() += turn
+            } else {
+                found += mutableListOf(turn)
+            }
+            last = turn
+            answered = false
+        }
+        return found.map(::Passage)
+    }
+
+    /** The messages which go on with the one before. */
+    private fun laterParts(turns: List<Turn>, safe: (String) -> Boolean): Set<Turn> =
+        Collections.newSetFromMap(IdentityHashMap<Turn, Boolean>()).apply { for (passage in passages(turns, safe)) addAll(passage.parts.drop(1)) }
+
+    private fun line(turn: Turn, goesOn: Boolean): String {
         val fromUser = turn.role == "user"
         val text = cleanSingleLine(turn.text).take(if (fromUser) MAX_USER_TURN_CHARS else MAX_REPLY_CHARS)
         val dates = if (fromUser) SpokenDates.explain(text, day(turn.at)) else null
-        return "[${turn.role} ${day(turn.at)}] $text" + if (dates == null) "" else "\n[dates] $dates"
+        return "[${turn.role}${if (goesOn) "+" else ""} ${day(turn.at)}] $text" + if (dates == null) "" else "\n[dates] $dates"
     }
 
     /** How many of [turns], from the oldest on, one request can hold. The others have to wait for the next request. */
     fun batchSize(turns: List<Turn>, safe: (String) -> Boolean = ChatSearchText::safe): Int {
         var shown = 0
         var chars = 0
+        val goesOn = laterParts(turns, safe)
         turns.forEachIndexed { index, turn ->
             if (readable(turn, safe)) {
-                val size = line(turn).length + 1
-                if (shown == MAX_TURNS || (shown > 0 && chars + size > MAX_CHAT_CHARS)) return index
+                val size = line(turn, turn in goesOn).length + 1
+                if (shown == MAX_TURNS || (shown > 0 && chars + size > MAX_CHAT_CHARS)) {
+                    // Not in the middle of a thought, unless it fills the whole request.
+                    if (turns.drop(index).firstOrNull { it.role == "user" } !in goesOn) return index
+                    val start = (index - 1 downTo 0).first { turns[it].role == "user" && turns[it] !in goesOn }
+                    return if (start > 0) start else index
+                }
                 shown++
                 chars += size
             }
@@ -212,7 +260,8 @@ object SemanticDream {
                 }
             }
             append("## New Conversation Turns\n")
-            for (turn in safeTurns) append(line(turn)).append('\n')
+            val goesOn = laterParts(safeTurns, safe)
+            for (turn in safeTurns) append(line(turn, turn in goesOn)).append('\n')
         }
 
         return ModelRequest(
@@ -280,22 +329,73 @@ object SemanticDream {
     /** Where a clause ends. A space ends one between Chinese characters only; in English it stands between words. */
     private val clauseEnd = Regex("""[\n,.!?;:。、…()"“”「」《》~\p{So}]+|(?<=\p{IsHan})\s+(?=\p{IsHan})""")
 
+    private fun clauses(text: String): List<String> = Normalizer.normalize(text, Normalizer.Form.NFKC).split(clauseEnd).filter { bare(it).isNotEmpty() }
+
+    /** [quote] as it stands in a [passage], from its part [first] to its part [last]. */
+    private class Source(val passage: Passage, val first: Int, val last: Int, private val fromStart: Boolean, private val toEnd: Boolean) {
+        val isWhole get() = fromStart && toEnd
+
+        /** The parts of the quote and those next to it that can turn it round: “我以后都不喝” stands before “冰咖啡了”. */
+        val withDenials: IntRange by lazy {
+            fun reach(steps: IntProgression, clause: (List<String>) -> String?): Int? {
+                for (part in steps) {
+                    val text = passage.parts[part].text
+                    // A sentence that is closed says nothing about its neighbour.
+                    if (closed(passage.parts[if (steps.step < 0) part else part - 1].text)) return null
+                    if (clause(clauses(text))?.let(::deniesWithoutSayingWhat) == true) return part
+                    if (bare(text).length > SHORT_PART) return null
+                }
+                return null
+            }
+            val from = if (fromStart) reach(first - 1 downTo 0) { it.lastOrNull() } else null
+            val to = if (toEnd) reach(last + 1..passage.parts.lastIndex) { it.firstOrNull() } else null
+            (from ?: first)..(to ?: last)
+        }
+
+        val partsWithDay: Set<Int> get() = passage.parts.indices.filterTo(mutableSetOf()) { SpokenDates.any(passage.parts[it].text) }
+
+        fun words(parts: Collection<Int>): String = parts.sorted().joinToString(" ") { cleanSingleLine(passage.parts[it].text) }
+    }
+
+    private const val SHORT_PART = 2
+    private fun closed(text: String): Boolean = text.trimEnd().lastOrNull()?.let { it in "。！？!?." } == true
+
+    /** 不错, 不过, 是不是 and the like deny nothing. */
+    private val noDenial = Regex("""(.)不\1|不(?:错|过(?!敏)|好意思|仅|但|光|管|论|久|同(?!意)|断|然|客气|用谢)|对不起|了不起|差不多|要不|没(?:事|问题|关系|准)|[特分区级性告]别|别[人的]""")
+    private const val DENIAL = """(?:[不没沒别別戒]|讨厌|反感|受不了|拒绝|取消|算了|(?<![a-z])(?:not?|never|without|hates?|dislikes?|avoids?|quit)(?![a-z])|n['’]t(?![a-z])|ない|ません|嫌い?)"""
+    private val denial = Regex(DENIAL, RegexOption.IGNORE_CASE)
+    private fun denies(text: String): Boolean = denial.containsMatchIn(noDenial.replace(text, " "))
+
+    /** “我以后都不喝” leaves open what, so it belongs to the part next to it. “我不吃香菜” is complete. */
+    private val openDenial = Regex("$DENIAL(?:\\s*(?:怎么|这么|那么|打算|准备|可以|应该|喜欢|习惯|接受|考虑|需要|推荐|参加|支持|相信|感兴趣|允许|" +
+        "[太大再是在想要能会會敢爱愛让得到过過喝吃看买買去来來玩用做穿抽碰点點学學养養听聽写寫说說坐住选選订訂信有加行成]|" +
+        "(?:really|even|ever|to|do|want|like|love|eat|drink|use|need|go|buy|take|watch|play|have|allow|recommend|stand|bear)(?![a-z])))*\\s*[了啦啊呀呢吧的哦嘛～~]*$",
+        RegexOption.IGNORE_CASE)
+    private fun deniesWithoutSayingWhat(text: String): Boolean = openDenial.containsMatchIn(noDenial.replace(text, " ").trimEnd())
+
     /**
-     * The messages of the user which contain [quote] as whole clauses. Half a clause does not count:
+     * Where the user wrote [quote] as whole clauses, also across the parts of one thought. Half a clause does not count:
      * “喜欢咖啡” is part of “我不喜欢咖啡”, but says the opposite.
      */
-    private fun sources(quote: String, turns: List<Turn>, safe: (String) -> Boolean): List<Turn> {
+    private fun sources(quote: String, passages: List<Passage>): List<Source> {
         val wanted = bare(quote)
         if (wanted.isEmpty() || quote.length > MAX_QUOTE_LEN) return emptyList()
-        return turns.filter { it.role == "user" && readable(it, safe) }.filter { turn ->
-            val clauses = Normalizer.normalize(turn.text, Normalizer.Form.NFKC).split(clauseEnd).map(::bare).filter(String::isNotEmpty)
-            if (wanted.length < MIN_QUOTE_LEN) clauses.joinToString("") == wanted else clauses.indices.any { first ->
+        return passages.mapNotNull { passage ->
+            val pieces = passage.parts.flatMapIndexed { part, turn -> clauses(turn.text).map { part to bare(it) } }
+            fun source(from: Int, to: Int) = Source(passage, pieces[from].first, pieces[to].first,
+                fromStart = from == 0 || pieces[from - 1].first != pieces[from].first,
+                toEnd = to == pieces.lastIndex || pieces[to + 1].first != pieces[to].first)
+            fun at(from: Int): Source? {
                 val joined = StringBuilder()
-                for (i in first until clauses.size) {
-                    joined.append(clauses[i])
-                    if (joined.length >= wanted.length) break
+                for (to in from until pieces.size) {
+                    joined.append(pieces[to].second)
+                    if (joined.length >= wanted.length) return if (joined.contentEquals(wanted)) source(from, to) else null
                 }
-                joined.contentEquals(wanted)
+                return null
+            }
+            // So short that it is found nearly anywhere: it has to be all of a message.
+            pieces.indices.firstNotNullOfOrNull { from ->
+                at(from)?.takeIf { wanted.length >= MIN_QUOTE_LEN || it.isWhole }
             }
         }
     }
@@ -363,6 +463,7 @@ object SemanticDream {
         protectedTitles: Set<String> = emptySet(),
         safe: (String) -> Boolean = ChatSearchText::safe,
     ): ApplyResult {
+        val passages = passages(turns, safe)
         val draft = LinkedHashMap<String, Card>()
         for (card in existingCards) {
             draft[card.title] = card
@@ -392,11 +493,12 @@ object SemanticDream {
                 skipped++
                 continue
             }
-            val proofs = sources(action.quote, turns, safe)
-                .filter { numbersKnown(action.value + " " + action.pin.orEmpty(), it.text + " " + oldLine.orEmpty()) }
-                .map { SpokenDates.Said(action.quote, it.text, day(it.at), SpokenDates.withoutSayingDay(oldLine.orEmpty())) }
-            val said = proofs.lastOrNull { it.agrees(action.value) } ?: proofs.lastOrNull()
-            if (said == null) {
+            fun Source.said(words: String) = SpokenDates.Said(words, passage.text, passage.on, SpokenDates.withoutSayingDay(oldLine.orEmpty()))
+            val proofs = sources(action.quote, passages)
+                .filter { numbersKnown(action.value + " " + action.pin.orEmpty(), it.passage.text + " " + oldLine.orEmpty()) }
+                .map { it to it.said(action.quote) }
+            val (source, said) = proofs.lastOrNull { (_, said) -> said.agrees(action.value) } ?: proofs.lastOrNull() ?: (null to null)
+            if (source == null || said == null) {
                 // Without words of the user, the calendar can show one thing only: that a noted date is over.
                 if (action.op != Op.TEMPORAL_UPDATE || oldLine == null || !isPast(oldLine, todayIsoDate)) {
                     unproven++
@@ -405,13 +507,22 @@ object SemanticDream {
                 val oldValue = oldLine.trimStart().removePrefix("- ${action.key}").drop(1).trim()
                 action = action.copy(value = oldValue.removeSuffix(PAST) + PAST, pin = null)
             } else if (action.op != Op.REMOVE) {
-                val value = (said.checked(action.value) ?: said.ownWords()).takeIf { validField(it, MAX_VALUE_LEN, safe) }
-                    ?: action.value.takeIf(said::agrees)
+                fun fits(value: String) = validField(value, MAX_VALUE_LEN, safe)
+                val around = source.withDenials
+                // A part next to the quote denies something and the note does not: only the user's own words are safe.
+                val turnedRound = around != source.first..source.last && !denies(action.key + " " + action.value)
+                val ownWords by lazy {
+                    // “下周六”, then “去大阪看展”: the day stands in another part.
+                    val parts = if (SpokenDates.any(action.value) && !SpokenDates.any(action.quote)) around union source.partsWithDay else around.toSet()
+                    if (parts.size == 1) said.ownWords() else source.said(source.words(parts)).ownWords()
+                }
+                val value = if (turnedRound) ownWords.takeIf(::fits) else
+                    listOfNotNull(said.checked(action.value) ?: ownWords, action.value.takeIf(said::agrees), said.ownWords()).firstOrNull(::fits)
                 if (value == null) {
                     unproven++
                     continue
                 }
-                action = action.copy(value = value, pin = action.pin?.let(said::checked)?.takeIf { validField(it, MAX_PIN_LEN, safe) })
+                action = action.copy(value = value, pin = action.pin?.takeUnless { turnedRound }?.let(said::checked)?.takeIf { validField(it, MAX_PIN_LEN, safe) })
             }
 
             when (action.op) {

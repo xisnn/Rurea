@@ -1,6 +1,7 @@
 package com.dshpocket.agent.background
 
 import android.util.Log
+import android.view.Display
 import com.dshpocket.agent.AgentSettingsStore
 import com.dshpocket.agent.OutpostAccessibilityService
 import com.dshpocket.agent.PhoneBridge
@@ -53,6 +54,11 @@ internal fun BackgroundDisplayController.launchInternal(remote: IBackgroundDispl
     }
     throw IllegalStateException(lastError?.message ?: "没有找到可启动的 $packageName")
 }
+
+/** The apps the user has in front of them. Android keeps most apps on one screen only, so opening one in the background takes it from there. */
+internal fun BackgroundDisplayController.appsInUse(): Set<String> =
+    OutpostAccessibilityService.instance?.visibleMainAppPackages().orEmpty() +
+        tasks(Display.DEFAULT_DISPLAY).firstOrNull()?.packages.orEmpty()
 
 internal fun BackgroundDisplayController.launchForTool(packageName: String): String {
     PhoneBridge.markBackgroundAction(react)

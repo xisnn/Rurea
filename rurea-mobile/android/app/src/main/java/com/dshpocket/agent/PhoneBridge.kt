@@ -22,6 +22,8 @@ import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.MainScreenSpillPolicy
 import com.dshpocket.agent.core.ScreenCapture
 import com.dshpocket.agent.core.ScreenGuard
+import com.dshpocket.agent.core.FrontTasks
+import com.dshpocket.agent.core.ScreenTask
 import com.dshpocket.agent.core.ScreenSettle
 import com.dshpocket.agent.core.PhoneGesture
 import com.dshpocket.agent.core.TouchGesture
@@ -107,7 +109,10 @@ object PhoneBridge {
     private var lastBackgroundActionAt = 0L
 
     @Volatile
-    private var mainTopBeforeAction = -1
+    private var mainBeforeAction = emptyList<ScreenTask>()
+
+    /** Fed at every background action and at every spill check. */
+    val mainFront = FrontTasks()
 
     /** True while the target app is intentionally on the main display in the user's hands. */
     fun takeoverHandedOver(): Boolean = takeoverHandedOver
@@ -117,16 +122,17 @@ object PhoneBridge {
         if (active) clearSpillWindow()
     }
 
-    data class SpillWindow(val sinceElapsed: Long, val topBefore: Int, val displayId: Int)
+    data class SpillWindow(val sinceElapsed: Long, val before: List<ScreenTask>, val displayId: Int)
 
     /**
-     * R17.2: mark a secondary-display action and capture the main-screen top
-     * task so a spill check can tell new arrivals from what was already there.
+     * R17.2: mark a secondary-display action and capture the main-screen
+     * tasks so a spill check can tell new arrivals from what was already there.
      */
     fun markBackgroundAction(context: Context) {
         if (!runUsesBackground()) return
-        mainTopBeforeAction = BackgroundDisplayController.get(context).topTaskId(Display.DEFAULT_DISPLAY)
+        mainBeforeAction = BackgroundDisplayController.get(context).tasks(Display.DEFAULT_DISPLAY)
         lastBackgroundActionAt = SystemClock.elapsedRealtime()
+        mainBeforeAction.firstOrNull()?.let { mainFront.saw(it.id, lastBackgroundActionAt) }
     }
 
     /** The open action window for spill checks, or null outside it / during takeover. */
@@ -136,12 +142,17 @@ object PhoneBridge {
         if (since <= 0L || nowElapsed - since > MainScreenSpillPolicy.DEFAULT_WINDOW_MS) return null
         val id = activeDisplayId
         if (id <= Display.DEFAULT_DISPLAY) return null
-        return SpillWindow(since, mainTopBeforeAction, id)
+        return SpillWindow(since, mainBeforeAction, id)
     }
+
+    /** Whether an app that came up during [window] may still be fetched back, also after another action or more than three seconds. */
+    fun mayFetchBack(window: SpillWindow): Boolean = runUsesBackground() && !takeoverHandedOver &&
+        activeDisplayId == window.displayId && lastBackgroundActionAt >= window.sinceElapsed
 
     fun clearSpillWindow() {
         lastBackgroundActionAt = 0L
-        mainTopBeforeAction = -1
+        mainBeforeAction = emptyList()
+        mainFront.reset()
     }
 
     private fun clearLastShot() {

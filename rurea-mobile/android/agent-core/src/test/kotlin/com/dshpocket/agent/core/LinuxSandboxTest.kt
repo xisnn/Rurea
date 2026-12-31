@@ -479,7 +479,35 @@ class LinuxSandboxTest {
         val result = executor.execute(SandboxExecRequest("yes A"))
         assertEquals(ToolStatus.OK, result.status)
         assertTrue(result.truncated)
-        assertEquals(SandboxPackPolicy.MAX_OUTPUT_BYTES, result.stdout.toByteArray(Charsets.UTF_8).size)
+        assertTrue(result.stdout.toByteArray(Charsets.UTF_8).size in SandboxPackPolicy.MAX_OUTPUT_BYTES - 100..SandboxPackPolicy.MAX_OUTPUT_BYTES)
+    }
+
+    @Test
+    fun outputAboveTheLimitKeepsItsEndWhereTheErrorIs() {
+        val base = Files.createTempDirectory("rurea-sandbox-end-")
+        val manager = LinuxSandboxPackManager(base.resolve("packs"), "x86_64")
+        val workspace = base.resolve("workspace").also { Files.createDirectories(it) }
+        val zipBytes = validPackZip()
+        manager.importSaf(ByteArrayInputStream(zipBytes), manifestFor(zipBytes))
+        // Three bytes for each letter, moved by one byte each time, so a cut falls inside letters.
+        for (shift in 0..2) {
+            val said = "x".repeat(shift) + "警告".repeat(SandboxPackPolicy.MAX_OUTPUT_BYTES / 5) + "\nKeyError: 'price'\n"
+            val fakeProcess = object : Process() {
+                override fun getOutputStream(): OutputStream = OutputStream.nullOutputStream()
+                override fun getInputStream(): InputStream = ByteArrayInputStream(ByteArray(0))
+                override fun getErrorStream(): InputStream = ByteArrayInputStream(said.toByteArray(Charsets.UTF_8))
+                override fun waitFor(): Int = 1
+                override fun waitFor(timeout: Long, unit: TimeUnit): Boolean = true
+                override fun exitValue(): Int = 1
+                override fun destroy() {}
+            }
+            val result = LinuxSandboxExecutor(manager, workspace, processFactory = { _, _, _ -> fakeProcess }).execute(SandboxExecRequest("python make.py"))
+            assertTrue(result.truncated)
+            assertTrue(result.stderr.startsWith("x".repeat(shift) + "警告"))
+            assertTrue(result.stderr.takeLast(60), result.stderr.endsWith("警告\nKeyError: 'price'\n"))
+            assertFalse(result.stderr.contains('\uFFFD'))
+            assertTrue(result.stderr.toByteArray(Charsets.UTF_8).size <= SandboxPackPolicy.MAX_OUTPUT_BYTES)
+        }
     }
 
     @Test

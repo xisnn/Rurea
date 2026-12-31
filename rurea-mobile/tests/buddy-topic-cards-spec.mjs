@@ -22,6 +22,7 @@ function panel(memory, answers = {}) {
     { session: { id: 'buddy-1', buddyId: 'buddy-1', title: '流云' }, initial: '主题记忆', onClose() {}, onSessions() {}, onDispatch() {} }, {
       '../core/agent': { agentClient }, '../core/brand': { nativeBridge: {} },
       './RureaDialog': { useDialog: () => (title, message, buttons) => dialogs.push({ title, message, buttons }) },
+      './BuddyDays': { BuddyDays: 'BuddyDays' },
       './BuddyAvatar': { BuddyAvatar: 'BuddyAvatar', builtinAvatars: [] }, './SlideSegmented': { SlideSegmented: 'SlideSegmented' },
       './SoulPersonaEditor': { SoulPersonaEditor: 'SoulPersonaEditor' }, './CollapsibleDrawer': { CollapsibleDrawer: 'CollapsibleDrawer' },
     });

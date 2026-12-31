@@ -1,7 +1,12 @@
 package com.dshpocket.agent
 
+import com.dshpocket.agent.background.BackgroundDisplayController
+import com.dshpocket.agent.background.appsInUse
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
+import com.dshpocket.agent.core.AppCatalog
+import com.dshpocket.agent.core.ApprovalTarget
+import com.dshpocket.agent.core.ApprovalWording
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
 import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.ScreenGuard
@@ -23,15 +28,16 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
     val elementId = call.arguments["element"] as? String
     val el = if (tool.spec.name == "phone_tap_xy") {
         phoneCoordinatePoint(app, call, displayId).getOrNull()?.let { point ->
-            val hits = snap?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
+            val hits = snap?.let { OutpostAccessibilityService.instance?.wholePage(it) ?: it }?.elements.orEmpty().filter { it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
             fun labels(element: PhoneElement) = listOf(element.text, element.description, element.hintText, element.resourceId.substringAfterLast('/'))
             hits.firstOrNull { it.paymentTarget }
                 ?: hits.firstOrNull { labels(it).any(ActionSafetyPolicy::isPublicationLabel) }
         }
     } else if (!elementId.isNullOrBlank()) snap?.elements?.firstOrNull { it.id == elementId } else null
     val shortcutTool = tool as? AppShortcutOpenTool
+    val opensApp = tool.spec.name == "phone_open" || shortcutTool != null
     val targetPkg = when {
-        tool.spec.name == "phone_open" || shortcutTool != null -> call.arguments["package"] as? String
+        opensApp -> call.arguments["package"] as? String
         tool.spec.name in setOf("phone_share_file", "workspace_export_public") -> call.arguments["targetPackage"] as? String
         else -> null
     }
@@ -41,6 +47,8 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         snap != null && !snap.locked && !PhoneBridge.isDeviceLocked(app) &&
         (snap.error == null || (snap.error == "ACCESSIBILITY_NO_ACTIVE_WINDOW" && displayId > 0)) &&
         shortcutTool.validate(call, targetPkg) != null
+    val targetInUse = opensApp && targetPkg != null && displayId > 0 && !PhoneBridge.isDeviceLocked(app) &&
+        targetPkg.trim() in BackgroundDisplayController.get(app).appsInUse()
     val reasonArg = (call.arguments["reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val settings = AgentSettingsStore(app)
     val weChatConfirmation = if (tool.spec.name == "phone_tap" && snap?.packageName == WeChatFileTransfer.PACKAGE &&
@@ -79,6 +87,7 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
         blockedPackages = settings.blockedPackages(),
         shortcutValidated = shortcutValidated,
         targetInstalled = targetInstalled,
+        targetInUse = targetInUse,
         allowWeChatFileTransfer = weChatConfirmation != null && settings.allowsWeChatFileTransfer(),
         weChatFileTransfer = weChatConfirmation,
         unattended = activeUnattended,
@@ -88,10 +97,47 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
 /** The send button a phone tap would press, or null when it is another control. */
 internal fun AgentRuntime.sendTarget(tool: AgentTool, call: ToolCall): UncertainSends.Target? {
     if (call.name != "phone_tap" && call.name != "phone_tap_xy") return null
-    val target = buildSafetyContext(tool, call)
+    return sendTarget(buildSafetyContext(tool, call))
+}
+
+internal fun sendTarget(target: ActionSafetyPolicy.ActionContext): UncertainSends.Target? {
     val label = listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId)
         .firstOrNull { it != null && ActionSafetyPolicy.isPublicationLabel(it) } ?: return null
     return UncertainSends.Target(target.screenPackage.orEmpty(), label.substringAfterLast('/'))
+}
+
+/** The words on the smallest control under a tap by position. */
+internal fun AgentRuntime.pointWords(call: ToolCall): List<String> {
+    val displayId = PhoneBridge.currentDisplayId()
+    val point = phoneCoordinatePoint(app, call, displayId).getOrNull() ?: return emptyList()
+    val screen = OutpostAccessibilityService.instance?.snapshotSummary(displayId) ?: return emptyList()
+    val pressed = screen.elements.filter { it.clickable && it.bounds.contains(point.displayX.toInt(), point.displayY.toInt()) }
+        .minByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return emptyList()
+    return listOf(pressed.text, pressed.description, pressed.resourceId.substringAfterLast('/')).filter(String::isNotBlank)
+}
+
+/** What the approval card for this call has to name. Null when it does not point at anything on the screen. */
+internal fun AgentRuntime.approvalSubject(call: ToolCall, tool: AgentTool?): OutpostAccessibilityService.ApprovalSubject? {
+    val displayId = PhoneBridge.currentDisplayId()
+    val service = OutpostAccessibilityService.instance
+    val element = call.arguments["element"] as? String
+    return when {
+        call.name == "phone_tap_xy" -> phoneCoordinatePoint(app, call, displayId).getOrNull()?.let {
+            service?.approvalSubject(it.displayX.toInt(), it.displayY.toInt(), displayId, (tool as? PhoneTapXyTool)?.seenWords(call))
+        }
+        !element.isNullOrBlank() && call.name.startsWith("phone_") -> service?.approvalSubject(element, displayId, (tool as? PhoneTapTool)?.seenWords(call))
+            ?: OutpostAccessibilityService.ApprovalSubject(ApprovalTarget(""), null)
+        else -> null
+    }
+}
+
+/** The apps this call names by package, as the user knows them. */
+internal fun AgentRuntime.approvalApps(call: ToolCall): Map<String, String> {
+    if (!ApprovalWording.namesApp(call.name, call.arguments)) return emptyMap()
+    val launcher = PhoneBridge.launchableApps(app, Int.MAX_VALUE).map { AppCatalog.InstalledApp(it.packageName, it.label) }
+    return ApprovalWording.apps(call.name, call.arguments, launcher) { id ->
+        runCatching { app.packageManager.run { getApplicationLabel(getApplicationInfo(id, 0)).toString() } }.getOrNull()
+    }
 }
 
 internal fun AgentRuntime.evaluateActionSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {

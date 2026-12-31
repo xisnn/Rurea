@@ -45,7 +45,7 @@ export interface AgentButlerOverlaysProps {
   sessionInfoOpen: boolean;
   sidebarOpen: boolean;
   sidebarGesture: SidebarGestureController;
-  buddyPanel: { session: AgentSessionSummary | null; creating?: boolean; tab: BuddyTab } | null;
+  buddyPanel: { session: AgentSessionSummary | null; creating?: boolean; tab: BuddyTab; journal?: boolean } | null;
   modelSheetOpen: boolean;
   modelSheetBusy: boolean;
   modelSheetError: string | null;
@@ -321,6 +321,7 @@ export const AgentButlerOverlays = React.memo(function AgentButlerOverlays({
           session={buddyPanel.session}
           creating={buddyPanel.creating}
           initial={buddyPanel.tab}
+          journal={buddyPanel.journal}
           onClose={onCloseBuddyPanel}
           onDispatch={onBuddyDispatch}
           onSessions={onBuddySessions}

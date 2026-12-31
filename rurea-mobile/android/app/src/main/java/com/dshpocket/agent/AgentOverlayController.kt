@@ -345,8 +345,16 @@ class AgentOverlayController(
                     append(uiText("开始：")).append(format.format(java.util.Date(arguments.getLong("startMs")))).append('\n')
                     append(uiText("结束：")).append(format.format(java.util.Date(arguments.getLong("endMs")))).append('\n')
                     append(uiText("地点：")).append(arguments.optString("location").ifBlank { uiText("未指定") })
+                } else if (approval.optJSONObject("target") != null) {
+                    val rows = approval.getJSONObject("target").getJSONArray("rows")
+                    (0 until rows.length()).map(rows::getJSONObject).joinTo(this, "\n") { row ->
+                        val value = row.getString("value").let { if (it.length > 90) it.take(90) + "…" else it }
+                        uiLabelled(row.getString("label") + "：" + if (row.getBoolean("ours")) uiText(value) else value)
+                    }
                 } else if (arguments != null && arguments.length() > 0) {
-                    ApprovalWording.lines(rawToolName, arguments.keys().asSequence().associateWith(arguments::opt))
+                    val apps = approval.optJSONObject("appNames")
+                    ApprovalWording.lines(rawToolName, arguments.keys().asSequence().associateWith(arguments::opt),
+                        apps = apps?.keys()?.asSequence()?.associateWith(apps::getString).orEmpty())
                         .joinTo(this, "\n", transform = ::uiLabelled)
                 }
                 if (digest.isNotBlank()) {

@@ -192,6 +192,10 @@ export interface AgentApproval {
   code?: string;
   arguments: Record<string, unknown>;
   argumentLabels?: Record<string, string>;
+  /** The names of the apps that `arguments` gives as packages, by argument. */
+  appNames?: Record<string, string>;
+  /** What a tap would hit, read off the page by the app. `ours`: our own words, which are translated. */
+  target?: { name: string; rows: Array<{ label: string; value: string; ours: boolean }> } | null;
   risk: AgentApprovalRisk;
   /** Live per-snapshot state; the top-level backgroundLost is step-boundary only. */
   backgroundLost: boolean;
@@ -547,6 +551,7 @@ export interface AgentThreadMessage {
   anchor?: string;
   dataBrief?: DataBrief;
   miniApps?: import('./miniApps').MiniAppSummary[];
+  days?: import('./days').DayCardData;
   steerStatus?: 'applied' | 'forwarded';
   role: 'user' | 'assistant' | 'voice_marker';
   text: string;
@@ -1094,6 +1099,7 @@ interface NativeAgent {
     dailyMinute: number,
   ): Promise<string>;
   consumePendingSkillLaunch(): Promise<string>;
+  consumePendingJournal(): Promise<string | null>;
   testModelConnection(
     protocol: AgentProtocol,
     baseUrl: string,
@@ -1590,6 +1596,8 @@ export const agentClient = {
         input.dailyMinute ?? -1,
       ),
     ) as AgentReminder,
+  /** 点了「今天的手账写好了」进来时，是哪位伙伴的手账；只取一次。 */
+  consumePendingJournal: () => native().consumePendingJournal(),
   consumePendingSkillLaunch: async (): Promise<AgentPendingSkillLaunch | null> => {
     const raw = await native().consumePendingSkillLaunch();
     if (!raw) return null;

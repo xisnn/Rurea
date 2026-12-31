@@ -108,6 +108,17 @@ test('describeAgentTool, summarizeApprovalAction, summarizeTimelineSteps, and fo
   });
   assert.deepEqual(Array.from(filling.previewArgs, (item) => item.label + '：' + item.value), ['输入内容：13800000000'], 'the user sees what goes into the page');
   assert.match(filling.headline, /13800000000/);
+  const named = summarizeApprovalAction({
+    toolName: 'phone_tap', risk: 'phone', arguments: { element: 'n7' }, argumentLabels: { element: '目标元素' },
+    target: { name: '256GB SSD', rows: [{ label: '要点的是', value: '256GB SSD', ours: false }, { label: '所在应用', value: '京东', ours: false }] },
+  });
+  assert.equal(named.headline, '点击屏幕元素 · 256GB SSD', 'the button, not its number');
+  assert.deepEqual(Array.from(named.previewArgs, (item) => item.label + '：' + item.value), ['要点的是：256GB SSD', '所在应用：京东']);
+  const opening = summarizeApprovalAction({
+    toolName: 'phone_open', risk: 'phone', arguments: { package: 'com.android.settings' }, argumentLabels: { package: '目标应用' }, appNames: { package: '设置' }, target: null,
+  });
+  assert.equal(opening.headline, '打开应用 · 设置', 'the app, not its package');
+  assert.deepEqual(Array.from(opening.previewArgs, (item) => item.label + '：' + item.value), ['目标应用：设置']);
   const remote = summarizeApprovalAction({
     toolName: 'mcp__pc__run', risk: 'write', arguments: { target_host: 'nas', zz: 1, command: 'rm a' }, argumentLabels: { command: '执行命令' },
   });
@@ -270,6 +281,20 @@ test('AgentApprovalCard folds raw parameters/digest by default, disables allow o
   });
   assert.equal(h.button('允许一次（已超时失效）').props.disabled, true);
   assert.match(h.text(), /审批已超时失效，本次操作不会执行。/);
+
+  // A button's own words are never translated, ours are.
+  h.render({ approval: { ...approval, arguments: { element: 'n7' }, target: { name: '没有文字的位置', rows: [
+    { label: '旁边写着', value: '确定', ours: false }, { label: '屏幕位置', value: '右上方', ours: true }] } } });
+  assert.match(h.text(), /点击屏幕元素 · 没有文字的位置/);
+  const raw = value => h.nodes().find(node => node.type === 'Text' && node.children.includes(value)).props.raw;
+  assert.equal(raw('确定'), true);
+  assert.equal(raw('右上方'), false);
+
+  // The app's name is what the user reads; its package stays among the full arguments.
+  h.render({ approval: { ...approval, toolName: 'phone_open', arguments: { package: 'com.android.settings' }, argumentLabels: { package: '目标应用' }, appNames: { package: '设置' } } });
+  assert.match(h.text(), /打开应用 · 设置/);
+  assert.equal(raw('设置'), true);
+  assert.equal(h.text().split('com.android.settings').length, 2, 'only in the details, which are open here');
 
   for (const colors of [tokens.lightPalette, tokens.warmPalette, tokens.darkPalette]) {
     h.theme.colors = colors;

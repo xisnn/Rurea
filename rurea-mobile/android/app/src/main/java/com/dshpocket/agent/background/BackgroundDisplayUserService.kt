@@ -38,10 +38,13 @@ import com.dshpocket.agent.PhoneBridge
 import com.dshpocket.agent.core.AppCatalog
 import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
+import com.dshpocket.agent.core.LocalActionUrlPolicy
+import com.dshpocket.agent.core.ScreenTask
 import com.dshpocket.agent.core.AppAccessPolicy
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * Runs inside Shizuku's UserService process with shell identity.
@@ -362,15 +365,7 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
         if (displayId <= 0 || synchronized(displays) { !displays.containsKey(displayId) }) {
             return "BACKGROUND_DISPLAY_LOST"
         }
-        val separator = component.indexOf('/')
-        if (separator <= 0 || separator == component.lastIndex) return "COMPONENT_REJECTED"
-        val packageName = component.substring(0, separator)
-        val className = component.substring(separator + 1)
-        if (!PACKAGE_NAME_REGEX.matches(packageName) || !CLASS_NAME_REGEX.matches(className) ||
-            AppCatalog.isPaymentRestricted(packageName) || PhoneBridge.isSensitivePackage(packageName)
-        ) {
-            return "COMPONENT_REJECTED"
-        }
+        if (!isAllowedComponent(component)) return "COMPONENT_REJECTED"
         if (text.isBlank() || text.length > MAX_TEXT_SHARE_CHARS || text.any { it.isISOControl() }) {
             return "TEXT_REJECTED"
         }
@@ -383,18 +378,34 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
             "--es", Intent.EXTRA_TEXT, text,
             "-n", component,
         )
+        return start(command, "TEXT_SHARE")
+    }
+
+    override fun openLink(displayId: Int, component: String, url: String): String {
+        if (displayId <= 0 || synchronized(displays) { !displays.containsKey(displayId) }) return "BACKGROUND_DISPLAY_LOST"
+        if (!isAllowedComponent(component)) return "COMPONENT_REJECTED"
+        if (LocalActionUrlPolicy.validateUrl(url).normalizedUrl != url) return "LINK_REJECTED"
+        // One literal argument per value; no shell interprets the component or the address.
+        return start(listOf("/system/bin/am", "start", "--display", displayId.toString(),
+            "-a", Intent.ACTION_VIEW, "-d", url, "-n", component), "LINK_OPEN")
+    }
+
+    private fun isAllowedComponent(component: String): Boolean {
+        val packageName = component.substringBefore('/')
+        return PACKAGE_NAME_REGEX.matches(packageName) && CLASS_NAME_REGEX.matches(component.substringAfter('/', "")) &&
+            !AppCatalog.isPaymentRestricted(packageName) && !PhoneBridge.isSensitivePackage(packageName)
+    }
+
+    /** Never logs the command: it may carry the user's text or an address. */
+    private fun start(command: List<String>, name: String): String {
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
         return try {
-            if (!process.waitFor(8, TimeUnit.SECONDS)) {
-                "TEXT_SHARE_TIMEOUT"
-            } else {
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val failed = output.lineSequence().any {
-                    it.startsWith("Error", ignoreCase = true) || it.startsWith("Exception")
-                }
-                Log.i(TAG, "launchTextShare display=$displayId component=$component code=${process.exitValue()} output=$output")
-                if (process.exitValue() != 0 || failed) "TEXT_SHARE_FAILED" else "OK"
+            if (!process.waitFor(8, TimeUnit.SECONDS)) return "${name}_TIMEOUT"
+            val failed = process.inputStream.bufferedReader().useLines { lines ->
+                lines.any { it.startsWith("Error", ignoreCase = true) || it.startsWith("Exception") }
             }
+            Log.i(TAG, "$name code=${process.exitValue()} failed=$failed")
+            if (process.exitValue() != 0 || failed) "${name}_FAILED" else "OK"
         } finally {
             process.destroy()
         }
@@ -414,6 +425,20 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
         runCatching {
             Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
         }.getOrNull()
+    }
+
+    /** The window manager's own wait for the end of all animations and task changes, there since Android 11. */
+    override fun awaitStillScreen(maxMs: Int): Boolean = try {
+        val windows = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
+        val sync = windows.javaClass.getMethod("syncInputTransactions", Boolean::class.java)
+        var failed: Throwable? = null
+        // It waits up to ten seconds by itself.
+        thread(isDaemon = true) { failed = runCatching { sync.invoke(windows, true) }.exceptionOrNull() }.join(maxMs.toLong())
+        failed?.let { throw it }
+        true
+    } catch (error: Throwable) {
+        Log.w(TAG, "awaitStillScreen unavailable", error)
+        false
     }
 
     private fun taskInfoField(name: String): Field? =
@@ -452,12 +477,21 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
         -1
     }
 
+    override fun tasks(displayId: Int): Array<String> = try {
+        val idField = taskInfoField("taskId")
+        if (idField == null) emptyArray()
+        else tasksOn(displayId).map { ScreenTask(idField.getInt(it), packagesOf(it)).line() }.toTypedArray()
+    } catch (error: Throwable) {
+        Log.w(TAG, "tasks failed", error)
+        emptyArray()
+    }
+
+    private fun packagesOf(task: Any): List<String> = listOf("topActivity", "baseActivity").mapNotNull { name ->
+        runCatching { (taskInfoField(name)?.get(task) as? ComponentName)?.packageName }.getOrNull()
+    }.distinct()
+
     override fun packageOfTask(taskId: Int): String? = try {
-        taskById(taskId)?.let { task ->
-            listOf("topActivity", "baseActivity").firstNotNullOfOrNull { name ->
-                runCatching { (taskInfoField(name)?.get(task) as? ComponentName)?.packageName }.getOrNull()
-            }
-        }
+        taskById(taskId)?.let(::packagesOf)?.firstOrNull()
     } catch (error: Throwable) {
         Log.w(TAG, "packageOfTask failed", error)
         null

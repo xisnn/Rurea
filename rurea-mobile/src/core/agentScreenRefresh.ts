@@ -25,6 +25,7 @@ export function reconcileAgentThread(previous: AgentThreadMessage[], next: Agent
       old && old.anchor === message.anchor && old.role === message.role && old.text === message.text && old.at === message.at &&
       old.runId === message.runId && old.steerStatus === message.steerStatus && old.childId === message.childId &&
       old.dataBrief === message.dataBrief && old.miniApps === message.miniApps &&
+      (old.days === message.days || JSON.stringify(old.days) === JSON.stringify(message.days)) &&
       oldFiles.length === files.length && oldFiles.every((file, i) => sameFields(file, files[i])) &&
       oldDeliverables.length === deliverables.length &&
       oldDeliverables.every((file, i) => sameFields(file, deliverables[i]))

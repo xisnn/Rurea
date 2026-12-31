@@ -148,6 +148,8 @@ internal class AgentModuleSkills(host: AgentModule) : AgentModulePart(host) {
         }
     }
 
+    fun consumePendingJournal(promise: Promise) = promise.resolve(AgentRuntime.pendingJournal.getAndSet(null))
+
     fun consumePendingSkillLaunch(promise: Promise) {
         try {
             val payload = AgentRuntime.consumePendingSkillLaunch()

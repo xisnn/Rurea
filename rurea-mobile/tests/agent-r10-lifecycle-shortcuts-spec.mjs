@@ -100,6 +100,25 @@ test('shortcut launch stays bound to the validated Android package and display',
   assert.match(service, /override fun openShortcut[\s\S]+isShellSafe\(packageName, validatedUri\)[\s\S]+ProcessBuilder\(\s*"\/system\/bin\/am", "start", "--display", displayId\.toString\(\),[\s\S]+"android\.intent\.action\.VIEW"[\s\S]+"-d", validatedUri, "-p", packageName,/);
 });
 
+test('a link opens on the screen the run works on and never falls back to the main one', () => {
+  assert.match(kotlinClass('AgentRuntime'), /ON_DEMAND_DISPLAY_TOOLS = BackgroundKeepAlivePolicy\.visionTools \+ setOf\([^)]*"phone_open_url"/);
+  assert.match(android('LocalUtilityTools'), /class PhoneOpenUrlTool[\s\S]+LocalActionUrlPolicy\.validateUrl[\s\S]+return LinkOpener\.open\(app, validation\.normalizedUrl!!\)/);
+  const opener = android('LinkOpener');
+  assert.equal(opener.match(/startActivity\(/g).length, 1);
+  assert.match(opener, /if \(displayId == Display\.DEFAULT_DISPLAY\) \{\s+context\.startActivity\(intent\)[\s\S]+displayId < 0\) return failed\("BACKGROUND_DISPLAY_LOST"\)[\s\S]+controller\.openLink\(/);
+  assert.match(opener, /isPaymentRestricted\(target\)[\s\S]+target in blocked[\s\S]+isSensitivePackage\(target\)[\s\S]+target in inUse/);
+  const service = android('background/BackgroundDisplayUserService');
+  assert.match(service, /override fun openLink[\s\S]+isAllowedComponent\(component\)[\s\S]+LocalActionUrlPolicy\.validateUrl\(url\)\.normalizedUrl != url[\s\S]+"--display", displayId\.toString\(\)/);
+});
+
+test('an app in front of the user is only taken to the background screen after that very call was allowed', () => {
+  assert.match(android('AgentRuntimeSafety'), /targetInUse = opensApp && targetPkg != null && displayId > 0 && [^\n]+\s+targetPkg\.trim\(\) in BackgroundDisplayController\.get\(app\)\.appsInUse\(\)/);
+  assert.match(android('AgentRuntimeRun'), /ApprovalGate \{ request ->\s+if \(request\.code == ActionSafetyPolicy\.APP_IN_USE\) flags\.movingAppAsked = request\.call/);
+  assert.match(android('AgentRuntimeRunChecks'), /verdict\.code == ActionSafetyPolicy\.APP_IN_USE && flags\.movingAppAsked !== call\) \{\s+ToolOutput\(ToolStatus\.ERROR/);
+  assert.match(android('background/BackgroundDisplayControllerInput'), /fun BackgroundDisplayController\.appsInUse[\s\S]+visibleMainAppPackages\(\)\.orEmpty\(\) \+\s+tasks\(Display\.DEFAULT_DISPLAY\)/);
+  assert.match(android('LinkOpener'), /val inUse = controller\.appsInUse\(\)/);
+});
+
 test('verified first screens load version-aware hints and only completed runs distill tool receipts', () => {
   const tools = android('PhoneTools');
   assert.match(tools, /openedAppResult\(context, handoff, appPlaybooks, packageName, shortcutFrom = before, shortcutHint = shortcutHint\)/);

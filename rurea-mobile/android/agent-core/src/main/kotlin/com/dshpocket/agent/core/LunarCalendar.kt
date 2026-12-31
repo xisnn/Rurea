@@ -1,6 +1,7 @@
 package com.dshpocket.agent.core
 
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /**
  * The Chinese calendar from 2020 to 2050, needed for 春节 or 中秋. The calendar built into Android is not used, because it can be a day off:
@@ -29,6 +30,21 @@ internal object LunarCalendar {
             val days = if (length in "1x") 30 else 29
             if (length in "01" && ++number == month) return if (day in 1..days) start.plusDays(day - 1L) else null
             start = start.plusDays(days.toLong())
+        }
+        return null
+    }
+
+    /** The month and the day of [date]. A leap month has the number of the month before it. */
+    fun of(date: LocalDate): Pair<Int, Int>? {
+        val year = if (years[date.year]?.let { it.first <= date } == true) date.year else date.year - 1
+        val (newYear, months) = years[year] ?: return null
+        var left = ChronoUnit.DAYS.between(newYear, date)
+        var number = 0
+        for (length in months) {
+            if (length in "01") number++
+            val days = if (length in "1x") 30 else 29
+            if (left < days) return number to left.toInt() + 1
+            left -= days
         }
         return null
     }

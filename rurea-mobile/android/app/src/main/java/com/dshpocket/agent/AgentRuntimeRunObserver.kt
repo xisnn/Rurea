@@ -29,8 +29,10 @@ internal fun AgentRuntime.runObserver(
     stopSummary: com.dshpocket.agent.core.StopSummaryBuilder,
     outwardCalls: MutableSet<String>,
     sends: com.dshpocket.agent.core.UncertainSends,
+    trail: com.dshpocket.agent.core.BrowsingTrail,
 ): RunObserver {
     val sendTargets = ConcurrentHashMap<String, com.dshpocket.agent.core.UncertainSends.Target>()
+    val tapWords = ConcurrentHashMap<String, List<String>>()
     val toolStartTimes = ConcurrentHashMap<String, Long>()
     val toolArgsPreviews = ConcurrentHashMap<String, String>()
     return object : RunObserver {
@@ -168,10 +170,13 @@ internal fun AgentRuntime.runObserver(
             if (call.name in setOf("phone_type", "workspace_export_public", "workspace_export_media", "phone_clipboard_write")) outwardCalls += call.id
             if (call.name == "phone_tap" || call.name == "phone_tap_xy") {
                 val tool = toolList.firstOrNull { it.spec.name == call.name }
-                if (tool != null) sendTarget(tool, call)?.let {
+                val target = tool?.let { buildSafetyContext(it, call) }
+                target?.let(::sendTarget)?.let {
                     outwardCalls += call.id
                     sendTargets[call.id] = it
                 }
+                tapWords[call.id] = if (call.name == "phone_tap_xy") pointWords(call)
+                    else listOfNotNull(target?.targetText, target?.targetDescription, target?.targetResourceId?.substringAfterLast('/'))
             }
             toolStartTimes[call.id] = System.currentTimeMillis()
             // Shortcut queries can contain private terms; keep only the bound package in the event.
@@ -200,6 +205,7 @@ internal fun AgentRuntime.runObserver(
             toolLoopRunning = false
             playbookRunTracker.record(result)
             sendTargets.remove(call.id)?.let { sends.tapped(it, result.status, result.content) }
+            tapWords.remove(call.id)?.let { if (result.status == ToolStatus.OK) trail.pressed(it) }
             if (approvalBoundCall?.id == call.id) {
                 approvalBoundCall = null; approvalNodeIdentity = null; approvalBoundElement = false
             }

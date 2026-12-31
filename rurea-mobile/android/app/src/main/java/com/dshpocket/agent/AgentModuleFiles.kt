@@ -45,7 +45,7 @@ internal class AgentModuleFiles(host: AgentModule) : AgentModulePart(host) {
 
     private val ownerDocuments = java.util.concurrent.ConcurrentHashMap<String, AgentWorkspaceDocuments>()
 
-    fun buddyAction(session: String?, action: String, input: String, promise: Promise) = (if (action == "beat") heartbeatExecutor else packageExecutor).execute {
+    fun buddyAction(session: String?, action: String, input: String, promise: Promise) = (if (action == "beat" || action.startsWith("journal") || action.startsWith("day")) heartbeatExecutor else packageExecutor).execute {
         try {
             val runtime = AgentRuntime.get(react, session)
             val result = if (action == "delete" && session != null) synchronized(ownerDocuments) {

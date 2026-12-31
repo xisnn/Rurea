@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -231,7 +230,7 @@ class LocalUtilityTools(
         override val risk = ToolRisk.WRITE
         override val spec = ToolSpec(
             name = "phone_open_url",
-            description = "Open an https/http/mailto/geo URL using Android system handler (payment schemes blocked, requires user approval).",
+            description = "Open an https/http/mailto/geo URL in the app that handles it, on the screen this run works on: the background screen if it is in use (payment schemes blocked, requires user approval).",
             parameters = mapOf(
                 "type" to "object",
                 "properties" to mapOf(
@@ -247,10 +246,7 @@ class LocalUtilityTools(
                 val status = if (validation.isPaymentScheme) ToolStatus.DENIED else ToolStatus.ERROR
                 return ToolOutput(status, validation.error ?: "invalid url")
             }
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(validation.normalizedUrl))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            app.startActivity(intent)
-            return ToolOutput(ToolStatus.OK, "已请求系统打开链接：${validation.normalizedUrl}")
+            return LinkOpener.open(app, validation.normalizedUrl!!)
         }
     }
 

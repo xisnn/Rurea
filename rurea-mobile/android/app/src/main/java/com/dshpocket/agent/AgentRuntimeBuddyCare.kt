@@ -170,7 +170,8 @@ internal fun AgentRuntime.maintenance(clock: BuddyTimers.Deadline) {
     val id = if (clock.owner.isNotEmpty()) clock.owner else thread.ownerSessions(null).firstOrNull() ?: return
     if (!thread.hasSession(id)) return
     val lane = AgentRuntime.get(app, id)
-    if (clock.dream) {
+    if (clock.kind == BuddyTimers.Kind.JOURNAL) lane.journalDue()
+    else if (clock.kind == BuddyTimers.Kind.DREAM) {
         val eligible = synchronized(attachmentLifecycle) {
             !anyActive() && !schedules.quietNow() && thread.hasSession(id) &&
                 clocks.state(clock.owner).optBoolean("dream") && !AgentSettingsStore(app).paused()

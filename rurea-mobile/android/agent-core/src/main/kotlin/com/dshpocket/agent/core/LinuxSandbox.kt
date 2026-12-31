@@ -916,8 +916,13 @@ class LinuxSandboxExecutor(
 
     private fun elapsed(started: Long) = (System.nanoTime() - started) / 1_000_000L
 
-    private class BoundedReader(private val stream: InputStream, private val max: Int) {
+    /** Keeps the first and the last half of [max] bytes: a command says at the end what went wrong. */
+    private class BoundedReader(private val stream: InputStream, max: Int) {
         private val bytes = ByteArrayOutputStream()
+        private val headMax = max / 2
+        /** Filled in a circle once [bytes] is full; [ended] counts every byte that came to it. */
+        private val end = ByteArray(max - headMax)
+        private var ended = 0L
         @Volatile var truncated = false
 
         fun read() {
@@ -927,15 +932,38 @@ class LinuxSandboxExecutor(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
-                        val take = minOf(n, max - bytes.size())
-                        if (take > 0) bytes.write(buffer, 0, take)
-                        if (take < n) truncated = true
+                        keep(buffer, n)
                     }
                 }
             }
         }
 
-        fun text() = String(bytes.toByteArray(), Charsets.UTF_8)
+        @Synchronized private fun keep(buffer: ByteArray, count: Int) {
+            val first = minOf(count, headMax - bytes.size())
+            if (first > 0) bytes.write(buffer, 0, first)
+            for (index in first until count) end[(ended++ % end.size).toInt()] = buffer[index]
+            if (ended > end.size) truncated = true
+        }
+
+        @Synchronized fun text(): String {
+            val head = bytes.toByteArray()
+            if (ended <= end.size) return String(head + end.copyOf(ended.toInt()), Charsets.UTF_8)
+            val oldest = (ended % end.size).toInt()
+            val tail = end.copyOfRange(oldest, end.size) + end.copyOf(oldest)
+            // The mark takes the place of a few bytes, and a letter cut in two is left out.
+            var from = CUT_MARK.size
+            while (from < tail.size && isInsideLetter(tail[from])) from++
+            var to = head.size
+            while (to > 0 && isInsideLetter(head[to - 1])) to--
+            if (to > 0 && head[to - 1] < 0) to--
+            return String(head.copyOf(to) + CUT_MARK + tail.copyOfRange(from, tail.size), Charsets.UTF_8)
+        }
+
+        private fun isInsideLetter(byte: Byte) = byte.toInt() and 0xC0 == 0x80
+
+        private companion object {
+            val CUT_MARK = "\n…[output too long, middle left out]…\n".toByteArray(Charsets.UTF_8)
+        }
     }
 }
 
@@ -1016,8 +1044,9 @@ fun sandboxExecJson(result: SandboxExecResult): String = buildString {
     append('{')
     append("\"code\":").append(jsonQuote(result.code))
     result.exitCode?.let { append(",\"exitCode\":").append(it) }
-    append(",\"stdout\":").append(jsonQuote(result.stdout))
+    // The error first: whoever shows only the beginning still shows what went wrong.
     append(",\"stderr\":").append(jsonQuote(result.stderr))
+    append(",\"stdout\":").append(jsonQuote(result.stdout))
     append(",\"durationMs\":").append(result.durationMs)
     append(",\"truncated\":").append(result.truncated)
     append(",\"producedFiles\":[")

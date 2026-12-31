@@ -250,7 +250,7 @@ export function AgentButlerScreen({
 
   const [overlays, setOverlays] = useState<{
     previewDeliverable: AgentDeliverable | null;
-    buddyPanel: { session: AgentSessionSummary | null; creating?: boolean; tab: BuddyTab } | null;
+    buddyPanel: { session: AgentSessionSummary | null; creating?: boolean; tab: BuddyTab; journal?: boolean } | null;
   }>({ previewDeliverable: null, buddyPanel: null });
 
   const [pip, setPip] = useState<{
@@ -426,6 +426,11 @@ export function AgentButlerScreen({
         setDraft(launch.prompt);
         persistCurrentDraft(launch.prompt, liveComposer.current.files);
         patchUi({ slashTrayOpen: false });
+      }
+      const companion = await agentClient.consumePendingJournal();
+      if (companion) {
+        const session = (await agentClient.sessions()).sessions.find((item) => item.id === companion);
+        if (session) setOverlays((prev) => ({ ...prev, buddyPanel: { session, tab: '日子', journal: true } }));
       }
     } catch {
       // Optional deep-link launch payload.
@@ -1109,6 +1114,10 @@ export function AgentButlerScreen({
     },
     [],
   );
+  const handleOpenDays = useCallback(
+    () => handleOpenBuddyPanel({ session: activeBuddySession, tab: '日子' }),
+    [activeBuddySession, handleOpenBuddyPanel],
+  );
   const showWelcomeRef = useRef(showWelcome);
   showWelcomeRef.current = showWelcome;
   const handleCloseBuddyPanel = useCallback(() => {
@@ -1299,6 +1308,7 @@ export function AgentButlerScreen({
         onScroll={scrollCtrl.onScroll}
         onContentSizeChange={scrollCtrl.onContentSizeChange}
         onOpenSessionInfo={openSessionInfo}
+        onOpenDays={handleOpenDays}
         onContinueOnboarding={handleContinueOnboarding}
         onDismissOnboardingCard={handleDismissOnboardingCard}
         onResumeFromCheckpoint={actions.resumeFromCheckpoint}

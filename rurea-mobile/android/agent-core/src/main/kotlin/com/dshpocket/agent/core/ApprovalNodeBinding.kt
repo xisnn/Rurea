@@ -13,7 +13,7 @@ import java.security.MessageDigest
  *
  * The identity therefore excludes the ordinal and hashes exactly what the
  * approval card rendered (package + visible text/description/class/bounds/
- * flags). At execution the live node is re-resolved and compared; any
+ * flags, and the words inside the control that the card quotes). At execution the live node is re-resolved and compared; any
  * difference is STALE_NODE and any missing/unverifiable side is UNVERIFIABLE.
  * Refusal only - this never grants anything and never auto-re-approves.
  *
@@ -24,7 +24,7 @@ object ApprovalNodeBinding {
     enum class Binding { ALLOW, STALE_NODE, UNVERIFIABLE }
 
     /** Identity of one approved element, independent of its positional ordinal. */
-    fun identity(packageName: String?, sig: ScreenGuard.ElementSig): String {
+    fun identity(packageName: String?, sig: ScreenGuard.ElementSig, words: String = ""): String {
         val sb = StringBuilder()
         sb.append(packageName ?: "").append('|')
             .append(sig.text).append('|')
@@ -32,9 +32,13 @@ object ApprovalNodeBinding {
             .append(sig.className).append('|')
             .append(sig.bounds).append('|')
             .append(sig.flags)
+        if (words.isNotEmpty()) sb.append('|').append(CLOCK.replace(words, "0:00:00"))
         val digest = MessageDigest.getInstance("SHA-256").digest(sb.toString().toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    /** A sale counts down to the second, so words with such a clock would never be the same twice. */
+    private val CLOCK = Regex("(?<!\\d)\\d{1,2}\\s*[:：]\\s*\\d{2}\\s*[:：]\\s*\\d{2}(?!\\d)")
 
     fun decision(approved: String?, live: String?): Binding {
         if (approved.isNullOrBlank()) return Binding.UNVERIFIABLE

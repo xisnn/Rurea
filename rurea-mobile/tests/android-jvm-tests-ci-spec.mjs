@@ -57,17 +57,17 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 4,
+  'ScrollFallbackPolicyTest.kt': 5,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 14,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
-  'LinuxSandboxTest.kt': 20,
+  'LinuxSandboxTest.kt': 21,
   'SandboxBridgeTest.kt': 2,
   // C2 安全门与 R11 微信单收件人审批、文档出站审批。
   // AgentLoopTest +2（在途取消写 INTERRUPTED / hard-deny 不问批）；
   // SensitiveWordMatch/ApprovalTtl/RunDeadline 各 +2。
-  'ActionSafetyPolicyTest.kt': 16,
+  'ActionSafetyPolicyTest.kt': 17,
   // C1 流式 UX：AgentLoopTest 新增 2 条流式 observer 契约（14 -> 16），
   // CloudModelClientTest 新增 5 条 Responses/Anthropic/Gemini 流式增量与失败闭环契约（13 -> 18）。
   'AgentLoopTest.kt': 23,
@@ -124,7 +124,7 @@ const EXPECTED = {
   'BalancedPhoneAutonomyTest.kt': 8,
   'AppShortcutPolicyTest.kt': 13,
   'PlaybookRunTrackerTest.kt': 8,
-  'CollectionBudgetGuardTest.kt': 16,
+  'CollectionBudgetGuardTest.kt': 21,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
   'QuickPassTest.kt': 10,
@@ -142,13 +142,17 @@ const EXPECTED = {
   'FullAccessModeTest.kt': 9,
   // R17：真·副屏人工接管状态机（21）/ 主屏溢出拉回策略（13）/ 系统弹窗让位守卫（8）。
   'VirtualDisplayTakeoverTest.kt': 21,
-  'MainScreenSpillPolicyTest.kt': 13,
+  'MainScreenSpillPolicyTest.kt': 21,
   'DisplayDialogGuardTest.kt': 8,
   'BatchStepRunnerTest.kt': 6,
   'BatchConfigurationTest.kt': 10,
   'BackupArchiveTest.kt': 4,
   'MiniAppTest.kt': 16,
   'MiniAppEditTest.kt': 9,
+  // 换着写法却总是同一个错：按报错归类后提醒模型，改过文件的同一条命令可以再跑。
+  'RepeatedErrorsTest.kt': 23,
+  // 命令输出再长，最后的报错也看得到：给模型看的、压缩后的、步骤详情里的都一样。
+  'SandboxReceiptTest.kt': 7,
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,
@@ -181,9 +185,11 @@ const EXPECTED = {
   'CaptureTrayTest.kt': 11,
   'VoiceCallTest.kt': 11,
   'DuplexVoiceTest.kt': 9,
-  'ToolPacksAndHistoryTest.kt': 12,
+  'ToolPacksAndHistoryTest.kt': 13,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 10,
+  'FinalAnswerCheckTest.kt': 15,
+  'BrowsingTrailTest.kt': 8,
+  'AnswerClaimsTest.kt': 6,
   'OutgoingPrivacyTest.kt': 5,
   'ProductNamesTest.kt': 3,
   'RecallResultTest.kt': 11,
@@ -208,9 +214,9 @@ const EXPECTED = {
   // R27.11：总结要点 / 提炼待办结构化解析与纯文本回退。
   'FloatingQuickCardEngineTest.kt': 3,
   'SelfStyleDreamTest.kt': 6,
-  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4）
+  // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4） + 分几条发的一句话当成一段核对（4）
   // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
-  'SemanticDreamTest.kt': 17,
+  'SemanticDreamTest.kt': 21,
   'SpokenDatesTest.kt': 10,
   'VideoInspectPolicyTest.kt': 4,
   // R27.13 副屏资料搜索：增量读屏回执与树质量读字（17）/ 视觉双角色与证据账本核查（18）/
@@ -229,7 +235,9 @@ const EXPECTED = {
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
   'WirelessAdbFailureTest.kt': 4,
-  'ApprovalWordingTest.kt': 4,
+  'ApprovalTargetTest.kt': 9,
+  'ApprovalWordingTest.kt': 6,
+  'LinkOpeningTest.kt': 5,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
   'BackgroundDisplayHomePolicyTest.kt': 3,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
@@ -246,11 +254,17 @@ const EXPECTED = {
   'InkScenesTest.kt': 19,
   // 伙伴主动搭话：只看还新鲜的对话，问候要对得上现在的时间。
   'BuddyGreetingTest.kt': 8,
+  // 每日手账：几点写、补写哪天、事情和数字由程序认、没做过的不许说成做过、难过的日子不笑、不重样。
+  'JournalPageTest.kt': 18,
+  'KeptDayTest.kt': 25,
+  'MonthPlanTest.kt': 2,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
   // R27.29：小工具零配置安全联网与 AI 能力体系（权限 schema 校验、导出不含授权与导入清权、更新防静默提权、
   // 三档权限矩阵、HTTPS GET / URL 长度 / 重定向与 SSRF 全私网段拦截、60s 熔断与单并发锁）。
   'MiniAppCapabilitiesTest.kt': 11,
+  // 小工具做好后自己试开一次、用的时候出错会记下来：位置算对、报错不带用户输入、改过就重新算。
+  'MiniAppCheckTest.kt': 13,
   // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
   'CrashRecordsTest.kt': 16,
   'UiTextTest.kt': 7,

@@ -6,8 +6,9 @@ object BackgroundKeepAlivePolicy {
     val visionTools = setOf("phone_describe", "phone_locate", "phone_confirm")
     private val displayTools = visionTools + setOf("phone_screen", "phone_screenshot", "phone_open", "app_shortcut_open",
         "phone_tap", "phone_tap_xy", "phone_gesture", "phone_wait_for", "phone_do_steps", "phone_type",
-        "phone_scroll", "phone_key", "phone_handoff", "phone_share_file")
-    private val mainTools = setOf("phone_share", "phone_open_url")
+        "phone_scroll", "phone_key", "phone_handoff", "phone_share_file", "phone_open_url")
+    /** The share sheet asks the user to pick a receiver, so it belongs on the screen they look at. */
+    private val mainTools = setOf("phone_share")
 
     fun renewLease(sameRuns: Boolean, hasRuns: Boolean, held: Boolean, elapsedMs: Long) =
         !sameRuns || hasRuns && (!held || elapsedMs >= WAKE_TIMEOUT_MS / 2)

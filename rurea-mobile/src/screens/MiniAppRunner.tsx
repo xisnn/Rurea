@@ -10,6 +10,7 @@ import {useDialog} from '../components/RureaDialog';
 import {setPendingMiniAppIntent} from '../core/agentSkills';
 import {
   buildMiniAppEditDraft,
+  buildMiniAppFixDraft,
   buildMiniAppPermissionPromptModel,
   classifyMiniAppPinOutcome,
   formatMiniAppCapabilityBadge,
@@ -41,6 +42,7 @@ const Runner = requireNativeComponent<
     };
     permissionPromptEnabled?: boolean;
     onPermissionRequest?: (event: {nativeEvent: MiniAppPermissionRequestEvent}) => void;
+    onProblem?: () => void;
   }
 >('RureaMiniAppView');
 
@@ -62,6 +64,9 @@ export function MiniAppRunner({
   const dialog = useDialog();
   const [banner, setBanner] = useState<{text: string; showShortcutAction: boolean} | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Told once per opening: a page can fail many times in a second.
+  const [problem, setProblem] = useState<'none' | 'shown' | 'dismissed'>('none');
+  const handleProblem = useCallback(() => setProblem(now => (now === 'none' ? 'shown' : now)), []);
   const [permsInfo, setPermsInfo] = useState<MiniAppPermissionsInfo | null>(null);
   const [permSheetOpen, setPermSheetOpen] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
@@ -178,7 +183,7 @@ export function MiniAppRunner({
     void miniApps.openShortcutSettings().catch(e => dialog('开启权限', String(e)));
   }, [dialog]);
 
-  const handleEdit = useCallback(() => {
+  const openInChat = useCallback((draft: string) => {
     void (async () => {
       let resolvedSessionId = sourceSessionId ?? null;
       let resolvedBuddyId = sourceBuddyId ?? null;
@@ -194,7 +199,7 @@ export function MiniAppRunner({
         }
       }
       setPendingMiniAppIntent({
-        draft: tr(buildMiniAppEditDraft({id, name: title})),
+        draft: tr(draft),
         mode: 'edit',
         miniAppId: id,
         miniAppName: title,
@@ -204,6 +209,8 @@ export function MiniAppRunner({
       nav.popToRoot();
     })();
   }, [id, title, sourceSessionId, sourceBuddyId, nav]);
+  const handleEdit = useCallback(() => openInChat(buildMiniAppEditDraft({id, name: title})), [openInChat, id, title]);
+  const handleFix = useCallback(() => openInChat(buildMiniAppFixDraft({id, name: title})), [openInChat, id, title]);
 
   const handlePin = useCallback(() => {
     void miniApps
@@ -326,10 +333,39 @@ export function MiniAppRunner({
       ) : null}
       <Runner
         page={page}
+        onProblem={handleProblem}
         permissionPromptEnabled
         onPermissionRequest={handlePermissionRequest}
         style={{flex: 1}}
       />
+      {/* Below the page: above it, everything would move away under the finger. */}
+      {problem === 'shown' ? (
+        <View style={[styles.runnerBanner, {backgroundColor: colors.dangerWash, borderColor: colors.border}]}>
+          <Text accessibilityLiveRegion="polite" style={[styles.runnerBannerText, {color: colors.text}]}>
+            小工具出了点错，有的地方可能没反应
+          </Text>
+          <View style={styles.runnerProblemRow}>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="去聊天里修"
+              feedback="button"
+              onPress={handleFix}
+              style={[styles.shortcutPermPill, {backgroundColor: colors.surfaceElevated, borderColor: colors.accentDim}]}
+            >
+              <Text style={[styles.shortcutPermText, {color: colors.brand}]}>去聊天里修</Text>
+            </MotionPressable>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="先不管"
+              feedback="button"
+              onPress={() => setProblem('dismissed')}
+              style={[styles.shortcutPermPill, {borderColor: 'transparent'}]}
+            >
+              <Text style={[styles.shortcutPermText, {color: colors.textSecondary}]}>先不管</Text>
+            </MotionPressable>
+          </View>
+        </View>
+      ) : null}
 
       {/* 运行页顶栏权限设置抽屉（仅非纯离线小工具） */}
       <MotionModal

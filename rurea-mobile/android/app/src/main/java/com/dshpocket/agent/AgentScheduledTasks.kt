@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.dshpocket.agent.core.DayBook
 import com.dshpocket.agent.core.ScheduledOutcome
 import com.dshpocket.agent.core.ScheduledTask
 import com.dshpocket.agent.core.ScheduledTaskKind
@@ -27,6 +28,8 @@ import java.util.concurrent.Executors
 
 internal class AgentScheduledTasks private constructor(private val app: Context) {
     val store = ScheduledTaskStore(File(app.filesDir, "agent-schedules").toPath())
+    /** The days the user wants to remember. They share the alarm with everything else. */
+    val days = DayBook(File(app.filesDir, "days/days.json").toPath())
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val maintenance = Executors.newFixedThreadPool(2)
@@ -76,6 +79,14 @@ internal class AgentScheduledTasks private constructor(private val app: Context)
                     finally { maintenanceCount.decrementAndGet() }
                 }
             }
+            if (days.claim(now)) {
+                maintenanceCount.incrementAndGet()
+                maintenance.execute {
+                    try { runtime.tellDays() }
+                    catch (e: Exception) { Log.w(TAG, "Days to remember deferred", e) }
+                    finally { maintenanceCount.decrementAndGet() }
+                }
+            }
             store.list().filter { it.pending?.startedAt == null && it.pending != null }
                 .sortedBy { it.pending?.dueAt }.forEach { task ->
                     if (task.kind == ScheduledTaskKind.REMINDER) fireReminder(task)
@@ -88,7 +99,7 @@ internal class AgentScheduledTasks private constructor(private val app: Context)
     @Synchronized
     fun rearm() {
         val now = System.currentTimeMillis()
-        val next = (store.list().filter { it.enabled && it.pending == null }.mapNotNull { it.nextRunAt } + BuddyTimers.get(app).deadlines().map { it.at }).minOrNull()
+        val next = (store.list().filter { it.enabled && it.pending == null }.mapNotNull { it.nextRunAt } + BuddyTimers.get(app).deadlines().map { it.at } + listOfNotNull(days.alarm(now))).minOrNull()
         val alarm = app.getSystemService(AlarmManager::class.java)
         val pending = PendingIntent.getBroadcast(app, JOB_ID,
             Intent(app, AgentReminderReceiver::class.java).setAction(AgentReminderReceiver.ACTION_WAKE),
@@ -137,6 +148,10 @@ internal class AgentScheduledTasks private constructor(private val app: Context)
     private val quietPrefs = app.getSharedPreferences("scheduled-quiet-hours", Context.MODE_PRIVATE)
 
     fun quietNow() = quietHours().silenceScheduledResult(LocalTime.now(), false)
+
+    /** When it is no longer quiet, or null if it is not quiet now. */
+    fun quietEnds(at: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): Long? = quietHours().takeIf { it.silenceScheduledResult(at.toLocalTime(), false) }
+        ?.let { hours -> at.with(hours.end).let { if (it.isAfter(at)) it else it.plusDays(1) }.toInstant().toEpochMilli() }
 
     private fun quietHours() = com.dshpocket.agent.core.QuietHours(
         quietPrefs.getBoolean("enabled", false), LocalTime.parse(quietPrefs.getString("start", "23:00")),

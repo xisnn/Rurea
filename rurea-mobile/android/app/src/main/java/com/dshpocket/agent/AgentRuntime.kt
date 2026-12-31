@@ -65,6 +65,9 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             }
         }
 
+        /** The companion whose journal a tapped notification asks for. */
+        internal val pendingJournal = java.util.concurrent.atomic.AtomicReference<String?>()
+
         private val pendingSkillLock = Any()
         private var pendingSkillLaunch: JSONObject? = null
 
@@ -99,6 +102,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
             "phone_screenshot",
             "phone_open",
             "app_shortcut_open",
+            "phone_open_url",
             "phone_tap",
             "phone_tap_xy",
             "phone_gesture",
@@ -141,11 +145,13 @@ class AgentRuntime private constructor(internal val process: Process, val thread
         val reminders = AgentReminderStore(app)
         val schedules = AgentScheduledTasks.get(app)
         val miniApps = com.dshpocket.agent.core.MiniAppStore(File(app.noBackupFilesDir, "mini-apps").toPath())
+        val miniAppProblems = com.dshpocket.agent.core.MiniAppProblemLog(File(app.noBackupFilesDir, "mini-apps/mini-apps-problems.json").toPath(), miniApps)
+        val miniAppTrial = MiniAppTrialRunner(app, miniApps)
         val miniAppAiRateGuard = com.dshpocket.agent.core.MiniAppAiRateGuard()
         val peopleContext = AgentPeopleStore(app)
         fun buddy(id: String) = buddyFiles.computeIfAbsent(id) { BuddyFiles(app, it, thread::memoryPolicy) }
         val configuration = LocalConfiguration(app, soul, memory, skills, schedules, thread, miniApps, peopleContext,
-            BackupContents(app, thread, miniApps, topics, ::buddy)).also {
+            BackupContents(app, thread, miniApps, topics, schedules.days, ::buddy)).also {
             if (migrationReport.status != StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) it.recover()
         }
         var recovery: RunSnapshot? = if (migrationReport.status == StorageMigrator.MigrationStatus.DOWNGRADE_BLOCKED) {
@@ -211,6 +217,8 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     }
     internal val miniApps = process.miniApps
     internal val miniAppAiRateGuard = process.miniAppAiRateGuard
+    internal val miniAppProblems = process.miniAppProblems
+    internal val miniAppTrial = process.miniAppTrial
     internal val outputs = files?.outputs ?: process.outputs
     internal val browser by lazy { RureaBrowserManager(app, workspace, outputs, threadId) }
     internal fun browserForSession() = synchronized(attachmentLifecycle) {
@@ -223,6 +231,7 @@ class AgentRuntime private constructor(internal val process: Process, val thread
     internal val skills = process.skills
     internal val reminders = process.reminders
     internal val schedules = process.schedules
+    internal val days = process.schedules.days
     internal val worker = process.worker
     internal val lock = process.lock
     internal val scheduler = process.scheduler

@@ -28,6 +28,8 @@ import com.dshpocket.agent.core.ScreenSensitivity
 import com.dshpocket.agent.core.TouchGesture
 import com.dshpocket.agent.core.ToolRisk
 import com.dshpocket.agent.core.ApprovalNodeBinding
+import com.dshpocket.agent.core.ApprovalTarget
+import com.dshpocket.agent.core.PointTapReview
 import com.dshpocket.agent.core.KeyOutcomeDecision
 import com.dshpocket.agent.core.VisibleArea
 import com.dshpocket.agent.core.WeChatFileTransfer
@@ -168,8 +170,18 @@ class OutpostAccessibilityService : AccessibilityService() {
 
         internal const val MAX_ELEMENTS = 120
         internal const val MAX_DEPTH = 40
+        /** Every node counts here, not only controls. JD's front page has 920 for 116 controls: 480 ended halfway down. */
+        private const val MAX_NODES = 2_000
         private const val MAX_TEXT = 160
+        /** For [wholePage]. A shop's front page has several hundred controls, most of them below the first 120. */
+        private const val WHOLE_ELEMENTS = 1_500
+        private const val WHOLE_NODES = 6_000
+        private const val WHOLE_DEPTH = 80
+        private const val WHOLE_TEXT = 4_000
+        private const val WHOLE_MS = 2_000L
         internal const val MAX_TYPE_CHARS = 2000
+        internal const val PAGE_NOT_READ = "PAGE_NOT_READ_TO_END: this page is too long to check what is under this point, so " +
+            "nothing was tapped. Use phone_tap with an id from phone_screen, or scroll or open a simpler page."
         private val HINT_PERSONAL_DATA = Regex("[\\w.+%-]+@[\\w.-]+\\.[a-zA-Z]{2,}|\\d(?:[ .()-]*\\d){3,}")
         private val CONTENT_TITLE = Regex("(?:product|article|story|video|content|result|item)[_-](?:title|name|card|row)|(?:title|name)[_-](?:product|article|story|video|content|result|item)", RegexOption.IGNORE_CASE)
         /**
@@ -405,7 +417,23 @@ class OutpostAccessibilityService : AccessibilityService() {
         return snapshotOf(root, id, displayId)
     }
 
-    internal fun snapshotOf(root: AccessibilityNodeInfo, id: Int, displayId: Int, forCapsule: Boolean = false): PhoneSnapshot {
+    /**
+     * The same page as [screen], read to its end. A picture shows all of it, while [snapshot] stops at what the model
+     * can use, so only this can tell whether something private is in the picture. The first ids are those of [screen].
+     */
+    internal fun wholePage(screen: PhoneSnapshot): PhoneSnapshot {
+        if (!screen.truncated && screen.pixelsVerified || screen.error != null || screen.locked || screen.sensitive) return screen
+        val root = rootFor(screen.displayId)?.takeIf { it.windowId == screen.windowId && it.packageName?.toString() == screen.packageName } ?: return screen
+        return snapshotOf(root, screen.screenId, screen.displayId, whole = true)
+    }
+
+    internal fun snapshotOf(root: AccessibilityNodeInfo, id: Int, displayId: Int, forCapsule: Boolean = false, whole: Boolean = false): PhoneSnapshot {
+        val maxElements = if (whole) WHOLE_ELEMENTS else MAX_ELEMENTS
+        val maxNodes = if (whole) WHOLE_NODES else if (forCapsule) MAX_ELEMENTS * 4 else MAX_NODES
+        val maxDepth = if (whole) WHOLE_DEPTH else MAX_DEPTH
+        val maxText = if (whole) WHOLE_TEXT else MAX_TEXT
+        val deadline = if (whole) android.os.SystemClock.elapsedRealtime() + WHOLE_MS else Long.MAX_VALUE
+        var unread: String? = null
         val foreground = root.packageName?.toString()
         if (foreground in AgentSettingsStore(this).blockedPackages()) {
             return PhoneSnapshot(id, foreground, emptyList(), true, "APP_BLOCKED", false, false, null, displayId, windowId = root.windowId)
@@ -419,12 +447,11 @@ class OutpostAccessibilityService : AccessibilityService() {
             node: AccessibilityNodeInfo?, depth: Int, clickableParent: Boolean = false, path: String = rootPath,
             parentRegion: ChatHeaderContactExtractor.Region = ChatHeaderContactExtractor.Region.UNKNOWN,
         ) {
-            if (node == null || ++visited > MAX_ELEMENTS * 4 || elements.size >= MAX_ELEMENTS) {
+            if (node == null || ++visited > maxNodes || elements.size >= maxElements || depth > maxDepth ||
+                whole && android.os.SystemClock.elapsedRealtime() > deadline
+            ) {
                 truncated = true
-                return
-            }
-            if (depth > MAX_DEPTH) {
-                truncated = true
+                unread = if (node == null) "node gone" else if (depth > maxDepth) "too deep" else "too long"
                 return
             }
             val bounds = Rect()
@@ -435,11 +462,18 @@ class OutpostAccessibilityService : AccessibilityService() {
             val region = if (forCapsule) ChatHeaderContactExtractor.region(
                 parentRegion, resourceIdOf(node), node.className?.toString().orEmpty(), node.collectionInfo != null, node.isScrollable,
             ) else parentRegion
-            if (!com.dshpocket.agent.core.CapsuleCaptureSafety.completeNode(
+            // A hint is always cut at the same length, so a longer one has a part that nobody checks.
+            val hintLength = if (Build.VERSION.SDK_INT >= 26) node.hintText?.length ?: 0 else 0
+            if (hintLength > MAX_TEXT || !com.dshpocket.agent.core.CapsuleCaptureSafety.completeNode(
                     node.windowId == root.windowId && node.packageName?.toString() == foreground,
                     sensitiveData || node.isPassword,
-                    maxOf(text.length, description.length, if (Build.VERSION.SDK_INT >= 26) node.hintText?.length ?: 0 else 0), MAX_TEXT)) {
+                    maxOf(text.length, description.length), maxText)) {
                 pixelsVerified = false
+                unread = when {
+                    sensitiveData || node.isPassword -> "protected field"
+                    node.windowId != root.windowId || node.packageName?.toString() != foreground -> "other app inside"
+                    else -> "long text"
+                }
             }
             val interesting = text.isNotEmpty() || description.isNotEmpty() ||
                 node.isClickable || node.isEditable || node.isScrollable || node.isPassword || sensitiveData
@@ -448,8 +482,8 @@ class OutpostAccessibilityService : AccessibilityService() {
                     .any(ActionSafetyPolicy::isPaymentLabel)
                 elements += PhoneElement(
                     id = "n${elements.size + 1}",
-                    text = if (node.isPassword || sensitiveData) "" else text.take(MAX_TEXT),
-                    description = if (node.isPassword || sensitiveData) "" else description.take(MAX_TEXT),
+                    text = if (node.isPassword || sensitiveData) "" else text.take(maxText),
+                    description = if (node.isPassword || sensitiveData) "" else description.take(maxText),
                     className = node.className?.toString()?.take(160).orEmpty(),
                     clickable = node.isClickable,
                     editable = node.isEditable,
@@ -477,6 +511,8 @@ class OutpostAccessibilityService : AccessibilityService() {
             }
         }
         visit(root, 0)
+        // Counts and a fixed word only: what is on the page does not belong in the log.
+        if (whole) Log.i("DshPhoneA11y", "whole page: nodes=$visited controls=${elements.size} complete=${!truncated && pixelsVerified} unread=$unread")
         val pkg = root.packageName?.toString()
         // R16.2: high-confidence scenes lock the whole screen; ordinary feed
         // wording is masked per node so browsing keeps working.
@@ -645,7 +681,9 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (!PhoneGesture.displayIsCurrent(displayId, PhoneBridge.currentDisplayId(), PhoneBridge.isBackground())) {
             return failed("BACKGROUND_DISPLAY_LOST")
         }
-        val screen = snapshotSummary(displayId) ?: return failed("STALE_SCREEN")
+        val shown = snapshotSummary(displayId) ?: return failed("STALE_SCREEN")
+        // The path is judged against the whole page, the ids are those of the part the model was shown.
+        val screen = wholePage(shown)
         val ctx = ActionSafetyPolicy.ActionContext("phone_gesture", ToolRisk.PHONE,
             blockedPackages = AgentSettingsStore(this).blockedPackages(),
             screenPackage = screen.packageName, screenSensitive = screen.sensitive,
@@ -653,13 +691,13 @@ class OutpostAccessibilityService : AccessibilityService() {
         var verdict = ActionSafetyPolicy.evaluate(ctx)
         if (verdict.tier == ActionSafetyPolicy.Tier.HARD_DENY) return GestureBinding(displayId, verdict = verdict)
         if (screen.error != null || screen.packageName == null) return failed("STALE_SCREEN")
-        val fingerprint = fingerprintOf(screen)
+        val fingerprint = fingerprintOf(shown)
         if (ScreenGuard.isStaleForGesture(fingerprint, request.ids)) return failed("STALE_SCREEN")
         if (screen.truncated) return failed("GESTURE_SCREEN_UNVERIFIED")
         val (width, height) = resolveDisplaySize(displayId) ?: return failed("DISPLAY_SIZE_UNAVAILABLE")
         val point = try {
             request.resolve(width, height) { id ->
-                screen.elements.firstOrNull { it.id == id && it.enabled }?.bounds?.let {
+                shown.elements.firstOrNull { it.id == id && it.enabled }?.bounds?.let {
                     com.dshpocket.agent.core.GesturePoint(it.exactCenterX(), it.exactCenterY())
                 }
             }
@@ -680,18 +718,20 @@ class OutpostAccessibilityService : AccessibilityService() {
     internal fun dispatchTouchGesture(touch: TouchGesture): String =
         dispatchTouch(touch.start.x, touch.start.y, touch.end.x, touch.end.y, touch.durationMs.toLong(), Display.DEFAULT_DISPLAY)
 
+    /** [live] is a [wholePage]: a payment button can stand below the part the model is shown. */
     internal fun tapPointRefusal(live: PhoneSnapshot, x: Float, y: Float): String? {
         if (live.sensitiveReason == "APP_BLOCKED") return "APP_BLOCKED"
         if (live.packageName == packageName) return "SELF_UI_WRITE_DENIED"
         if (ActionSafetyPolicy.isPaymentPackage(live.packageName) || live.elements.any {
                 it.paymentTarget && it.bounds.contains(x.toInt(), y.toInt())
             }) return "PAYMENT_HARD_DENIED"
-        if (live.locked || live.sensitive || live.truncated) return "SENSITIVE_SCREEN"
+        if (live.locked || live.sensitive) return "SENSITIVE_SCREEN"
+        if (live.truncated) return PAGE_NOT_READ
         return live.error
     }
 
     fun tapCoordinates(x: Float, y: Float, displayId: Int = Display.DEFAULT_DISPLAY): String {
-        val live = snapshot(displayId)
+        val live = wholePage(snapshot(displayId))
         tapPointRefusal(live, x, y)?.let { refusal ->
             if (!(displayId > 0 && refusal == "ACCESSIBILITY_NO_ACTIVE_WINDOW")) return refusal
         }
@@ -801,16 +841,22 @@ class OutpostAccessibilityService : AccessibilityService() {
     fun elementInfo(elementId: String, displayId: Int = Display.DEFAULT_DISPLAY): PhoneElement? =
         snapshotSummary(displayId)?.elements?.firstOrNull { it.id == elementId }
 
+    /** What an approval card says, and the identity it is bound to. Both come from one look at the page. */
+    internal class ApprovalSubject(val target: ApprovalTarget, val identity: String?)
+
     /**
      * P6-next candidate 3: identity of the node an ordinal resolves to RIGHT NOW
-     * on a display, using exactly the fields the approval card rendered. Null
+     * on a display, using exactly the fields the approval card rendered. No identity
      * when the screen/element cannot be read (caller must fail closed).
      */
-    fun nodeIdentity(elementId: String, displayId: Int): String? = runCatching {
-        val e = elementInfo(elementId, displayId) ?: return null
-        val pkg = snapshotSummary(displayId)?.packageName
-        ApprovalNodeBinding.identity(
-            pkg,
+    internal fun approvalSubject(elementId: String, displayId: Int, picture: PointTapReview.Words? = null): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId) ?: return@runCatching null
+        val e = screen.elements.firstOrNull { it.id == elementId } ?: return@runCatching null
+        val page = approvalPage(screen)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        val target = ApprovalTarget.of(page, elementId, width, height, picture)
+        ApprovalSubject(target.copy(app = appLabel(screen.packageName)), ApprovalNodeBinding.identity(
+            screen.packageName,
             ScreenGuard.ElementSig(
                 id = e.id,
                 text = e.text,
@@ -819,8 +865,26 @@ class OutpostAccessibilityService : AccessibilityService() {
                 bounds = e.bounds.toShortString(),
                 flags = "${e.clickable}${e.editable}${e.scrollable}${e.enabled}${e.isPassword}",
             ),
-        )
-    }.getOrNull()
+            // A button that is only painted is read again by the tap itself.
+            words = target.words.takeUnless { target.pictured }.orEmpty(),
+        ))
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
+    internal fun approvalSubject(x: Int, y: Int, displayId: Int, picture: PointTapReview.Words?): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        val target = ApprovalTarget.at(screen?.let(::approvalPage).orEmpty(), x, y, width, height, picture)
+        ApprovalSubject(target.copy(app = appLabel(screen?.packageName)), null)
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
+    private fun approvalPage(screen: PhoneSnapshot) = (if (screen.truncated) wholePage(screen) else screen).elements.map {
+        ApprovalTarget.Control(it.id, it.path, it.text, it.description, it.hintText,
+            it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.clickable, it.editable)
+    }
+
+    private fun appLabel(pkg: String?): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg!!, 0)).toString()
+    }.getOrDefault(pkg.orEmpty())
 
     internal fun findEditableInSubtree(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         if (node.isEditable) return node
@@ -854,7 +918,9 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (ActionSafetyPolicy.isPaymentPackage(foreground)) return "PAYMENT_HARD_DENIED"
         if (foreground == packageName) return "SELF_UI_WRITE_DENIED"
         if (foreground in AgentSettingsStore(this).blockedPackages()) return "APP_BLOCKED"
-        val scrollable = findScrollable(root)
+        val scrollable = if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+            findList(root)
+        } else findScrollable(root)
         var afterSemanticScreen: PhoneSnapshot? = null
         if (scrollable != null) {
             val bounds = Rect().also(scrollable::getBoundsInScreen)
@@ -884,7 +950,7 @@ class OutpostAccessibilityService : AccessibilityService() {
                 afterSemanticScreen = afterScreen
             }
         }
-        val screen = afterSemanticScreen ?: snapshotSummary(displayId) ?: return "SCROLL_FAILED"
+        val screen = wholePage(afterSemanticScreen ?: snapshotSummary(displayId) ?: return "SCROLL_FAILED")
         if (screen.packageName != foreground || screen.error != null || screen.locked || screen.truncated ||
             !ScrollFallbackPolicy.shouldFallback("SCROLL_FAILED", screen.sensitive, screen.elements.any { it.isPassword },
                 ActionSafetyPolicy.isPaymentPackage(foreground))) return "SCROLL_FAILED"
@@ -897,7 +963,7 @@ class OutpostAccessibilityService : AccessibilityService() {
             return dispatched
         }
         if (displayId <= 0 || dispatched != "GESTURE_FAILED" || cancelRequested) return dispatched
-        val fresh = snapshotSummary(displayId) ?: return "SCROLL_FAILED"
+        val fresh = wholePage(snapshotSummary(displayId) ?: return "SCROLL_FAILED")
         if (fresh.packageName != foreground || fresh.locked || fresh.sensitive || fresh.truncated || fresh.error != null ||
             fresh.elements.any { it.isPassword }) return "SCROLL_FAILED"
         val shell = PhoneBridge.gesture(displayId, TouchGesture(com.dshpocket.agent.core.GesturePoint(swipe.fromX, swipe.fromY),
@@ -1086,6 +1152,36 @@ class OutpostAccessibilityService : AccessibilityService() {
             return null
         }
         return visit(root)
+    }
+
+    /** What "down" moves on this page. The first scrollable node is often a row of filters or tabs above the list. */
+    private fun findList(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val areas = mutableListOf<ScrollFallbackPolicy.Area>()
+        var visited = 0
+        fun visit(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > WHOLE_DEPTH || ++visited > WHOLE_NODES) return
+            if (node.isScrollable && node.isVisibleToUser) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                nodes += node
+                areas += ScrollFallbackPolicy.Area(depth, bounds.width(), bounds.height(), movesSideways(node))
+            }
+            for (index in 0 until node.childCount) visit(node.getChild(index), depth + 1)
+        }
+        visit(root, 0)
+        return ScrollFallbackPolicy.target(areas)?.let(nodes::get)
+    }
+
+    private fun movesSideways(node: AccessibilityNodeInfo): Boolean {
+        val actions = node.actionList
+        if (AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP in actions ||
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN in actions) return false
+        if (AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT in actions ||
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT in actions) return true
+        val rows = node.collectionInfo
+        val name = node.className?.toString().orEmpty()
+        return rows != null && rows.rowCount == 1 && rows.columnCount > 1 ||
+            name.endsWith("HorizontalScrollView") || name.endsWith("ViewPager")
     }
 
     private fun hintTextOf(node: AccessibilityNodeInfo): String {

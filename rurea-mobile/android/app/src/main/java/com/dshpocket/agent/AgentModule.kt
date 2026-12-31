@@ -540,6 +540,7 @@ class AgentModule(internal val react: ReactApplicationContext) : ReactContextBas
         dailyMinute: Double,
         promise: Promise,
     ) = skillCalls.scheduleSkillRoutine(skillSlug, title, prompt, delaySeconds, repeatDaily, dailyHour, dailyMinute, promise)
+    @ReactMethod fun consumePendingJournal(promise: Promise) = skillCalls.consumePendingJournal(promise)
     @ReactMethod fun consumePendingSkillLaunch(promise: Promise) = skillCalls.consumePendingSkillLaunch(promise)
 
     // Tools: packs, remote MCP nodes, reminders and direct calls.

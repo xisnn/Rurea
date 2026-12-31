@@ -63,7 +63,7 @@ data class AppPlaybook(
     companion object {
         const val PROMPT_MAX_CHARS = 600
 
-        const val COLLECTION_HINTS = "在任何 App 查资料或比较条目时，先筛列表，跳过广告、引流、无关、空泛和重复项。需要时用 phone_screenshot 读图，每个新发现用 workspace_append 记来源和要点。关键维度齐备、连续两项无新增或收到 COLLECTION_* 收口回执时，成稿并附采集摘要。"
+        const val COLLECTION_HINTS = "在任何 App 查资料或比较条目时，先筛列表，跳过广告、引流、无关、空泛和重复项。需要时用 phone_screenshot 读图，每个新发现用 workspace_append 记来源和要点。关键维度齐备或连续两项无新增时，成稿并附采集摘要。收到 COLLECTION_* 回执，照它的说明做。"
 
         fun renderShortcutHints(packageName: String, shortcuts: List<String> = emptyList()): String? {
             val hints = AppShortcutPolicy.templateHints(packageName).map { id ->

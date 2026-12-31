@@ -312,6 +312,9 @@ class AgentThreadStore internal constructor(
     fun titleOf(id: String): String? = metadata()[id]?.title
 
     @Synchronized
+    fun avatarOf(id: String): String? = metadata()[id]?.avatar
+
+    @Synchronized
     fun hasSession(sessionId: String): Boolean = metadata().containsKey(sessionId)
 
     @Synchronized
@@ -609,6 +612,9 @@ class AgentThreadStore internal constructor(
         }
         saveState(state)
     }
+    /** The ordinary chat that was used last. */
+    @Synchronized fun lastOrdinary(): String? = loadState().sessions.filter { it.buddyId == null && !it.systemInbox }.maxByOrNull { it.updatedAt }?.id
+
     @Synchronized fun mainlines(): List<String> = metadata().filterValues { it.owner != null && it.parent == null }.keys.toList()
     @Synchronized fun parentOf(id: String): String? = metadata()[id]?.parent
     @Synchronized fun editBuddy(id: String, name: String, avatar: String): JSONObject {
@@ -627,6 +633,14 @@ class AgentThreadStore internal constructor(
         metadata()
         val expected = sourceRevision + stamp(exclusionsMetadata())
         return index.recent(owner.orEmpty(), after, limit, expected, sessionId, seen)
+    }
+
+    /** All turns of a companion in [span] that may be read, oldest first, with their files and mini apps. */
+    @Synchronized fun safeRows(owner: String, span: LongRange): List<AgentThreadMessage> {
+        repairSearchIndex()
+        val wanted = safeTurns(owner, span.first, MAX_DAY_TURNS, seen = emptySet()).filter { it.at <= span.last }.mapTo(mutableSetOf()) { it.anchor }
+        if (wanted.isEmpty()) return emptyList()
+        return loadState().sessions.filter { it.buddyId == owner }.flatMap { it.find(wanted).values }.sortedBy { it.at }
     }
 
     @Synchronized
@@ -1403,6 +1417,8 @@ class AgentThreadStore internal constructor(
         private const val MAX_CHARS = 24_000
         private const val MAX_SUMMARY_CHARS = 3_200
         private const val MAX_TITLE = 40
+        /** More than anyone writes in a day. */
+        private const val MAX_DAY_TURNS = 2000
         private const val AUTO_TITLE_MAX_CHARS = 24
         private const val DEFAULT_SESSION_ID = "default"
         private const val QUICK_INBOX_ID = ResearchCollector.INBOX_SESSION_ID

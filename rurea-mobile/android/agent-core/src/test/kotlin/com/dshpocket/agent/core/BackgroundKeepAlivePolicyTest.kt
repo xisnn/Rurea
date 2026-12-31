@@ -25,7 +25,7 @@ class BackgroundKeepAlivePolicyTest {
             assertFalse(BackgroundKeepAlivePolicy.needsMainScreen(name, 7, false))
         }
         assertTrue(BackgroundKeepAlivePolicy.needsMainScreen(null, 7, true))
-        assertTrue(BackgroundKeepAlivePolicy.needsMainScreen("phone_open_url", 7, false))
+        assertTrue(BackgroundKeepAlivePolicy.needsMainScreen("phone_share", 7, false))
         assertTrue(BackgroundKeepAlivePolicy.WAKE_TIMEOUT_MS in 1..1_200_000L)
     }
     @Test fun coldRecoveryKeepsOriginAndReportsOnlyOnceAcrossReopen() {

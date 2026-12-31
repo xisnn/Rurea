@@ -7,6 +7,11 @@ object ToolPacks {
         "miniapps" to "Mini Apps", "data" to "手机原生数据", "office" to "Office 文档", "mcp" to "远程 MCP",
         "schedule" to "定时任务", "system_assistant" to "本机系统助手", "media" to "本地视频理解")
     val modes = setOf("always", "catalog", "off")
+    /** What a pack is for, where its name does not say it: the model never saw that "miniapps" is what users call 小工具. */
+    val uses = mapOf("miniapps" to
+        "miniapps makes small apps that live inside Rurea: the user opens one, taps it, and it keeps their data (小工具, for example a check-in, ledger, " +
+            "to-do list, countdown, timer, spinner or flashcards). When the user asks for such a tool, or to change or repair one, use this pack. " +
+            "An HTML file in the workspace is not a mini app. A script, a program for a computer, or a page or document the user wants as a file is not one either.")
     const val SYSTEM_ASSISTANT = "system_assistant"
     fun owner(name: String): String? = when {
         name == "video_inspect" -> "media"
@@ -70,7 +75,8 @@ class SessionToolPacks(
     fun catalog(): String {
         val state = selection()
         val ids = ToolPacks.labels.keys.filter { it in groups && state.mode(it) == "catalog" }
-        return if (ids.isEmpty()) "" else "\nuse_pack / drop_pack: " + ids.joinToString(",")
+        val uses = ToolPacks.uses.filterKeys { it in groups && state.mode(it) != "off" }.values
+        return (if (ids.isEmpty()) "" else "\nuse_pack / drop_pack: " + ids.joinToString(",")) + uses.joinToString("") { "\n$it" }
     }
     fun controls() = listOf(control(true), control(false))
     private fun control(mount: Boolean) = object : AgentTool {

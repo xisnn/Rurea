@@ -27,6 +27,7 @@ import com.dshpocket.agent.core.AppShortcutPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
 import com.dshpocket.agent.core.BackgroundDirectInputPolicy
 import com.dshpocket.agent.core.BackgroundDisplayHomePolicy
+import com.dshpocket.agent.core.ScreenTask
 import com.dshpocket.agent.core.WirelessAdbFailure
 import com.dshpocket.agent.background.adb.AdbKey
 import com.dshpocket.agent.background.adb.AdbMdnsDiscovery
@@ -708,7 +709,7 @@ class BackgroundDisplayController private constructor(
                 check(it > 0) { "createDisplay returned $it" }
             }
         } catch (error: Throwable) {
-            imageReader.close()
+            closeReader(imageReader)
             if (synchronized(lock) { service === remote && startRequested }) throw error
             return
         }
@@ -731,7 +732,7 @@ class BackgroundDisplayController private constructor(
             true
         }
         if (!accepted) {
-            imageReader.close()
+            closeReader(imageReader)
             runCatching { remote.releaseDisplay(id) }
             return
         }
@@ -802,6 +803,7 @@ class BackgroundDisplayController private constructor(
         if (AppCatalog.isPaymentRestricted(packageName)) return "PAYMENT_HARD_DENIED"
         if (PhoneBridge.isSensitivePackage(packageName)) return "SHORTCUT_SENSITIVE_PACKAGE"
         if (!AppShortcutPolicy.isShellSafe(packageName, validatedUri)) return "SHORTCUT_REJECTED"
+        PhoneBridge.markBackgroundAction(react)
         val remote = synchronized(lock) {
             service.takeIf { expectedDisplayId > 0 && displayId == expectedDisplayId }
         } ?: return "BACKGROUND_DISPLAY_LOST"
@@ -813,6 +815,24 @@ class BackgroundDisplayController private constructor(
             "OK"
         } catch (_: Exception) {
             if (PhoneBridge.runBackgroundLost()) "BACKGROUND_DISPLAY_LOST" else "SHORTCUT_UNRESOLVED"
+        }
+    }
+
+    /** Opens a link in the activity picked for it, on the background screen only. */
+    internal fun openLink(component: String, url: String, expectedDisplayId: Int): String {
+        PhoneBridge.markBackgroundAction(react)
+        val remote = synchronized(lock) {
+            service.takeIf { expectedDisplayId > 0 && displayId == expectedDisplayId }
+        } ?: return "BACKGROUND_DISPLAY_LOST"
+        if (PhoneBridge.isCancelled()) return "CANCELLED"
+        return try {
+            val mainPackage = packageOfTask(topTaskId(android.view.Display.DEFAULT_DISPLAY))
+            // A helper started by an older version does not know this call and answers with nothing.
+            val receipt = remote.openLink(expectedDisplayId, component, url) ?: "BACKGROUND_HELPER_OUTDATED"
+            if (receipt == "OK") BackgroundAudioController.mute(react, component.substringBefore('/'), mainPackage)
+            receipt
+        } catch (_: Exception) {
+            if (PhoneBridge.runBackgroundLost()) "BACKGROUND_DISPLAY_LOST" else "LINK_OPEN_FAILED"
         }
     }
 
@@ -1037,6 +1057,15 @@ class BackgroundDisplayController private constructor(
         }
     }
 
+    /** Front first. A helper from an older version only knows the one in front. */
+    internal fun tasks(displayId: Int): List<ScreenTask> {
+        val remote = synchronized(lock) { service } ?: return emptyList()
+        val lines = runCatching { remote.tasks(displayId) }.onFailure { Log.w(TAG, "tasks failed", it) }.getOrNull().orEmpty()
+        return lines.mapNotNull(ScreenTask::parse).ifEmpty {
+            listOfNotNull(topTaskId(displayId).takeIf { it > 0 }?.let { ScreenTask(it, listOfNotNull(packageOfTask(it))) })
+        }
+    }
+
     fun packageOfTask(taskId: Int): String? {
         val remote = synchronized(lock) { service } ?: return null
         return try {
@@ -1059,6 +1088,12 @@ class BackgroundDisplayController private constructor(
             Log.w(TAG, "displayOfTask failed", error)
             -1
         }
+    }
+
+    /** Waits, for five seconds at most, until no app is opening or closing any more. False if this phone cannot tell. */
+    fun awaitStillScreen(): Boolean {
+        val remote = synchronized(lock) { service } ?: return false
+        return runCatching { remote.awaitStillScreen(5_000) }.onFailure { Log.w(TAG, "awaitStillScreen failed", it) }.getOrDefault(false)
     }
 
     /** Structured status: OK / UNSUPPORTED / TASK_GONE / REJECTED / FAILED / BACKGROUND_DISPLAY_UNAVAILABLE. */
@@ -1246,8 +1281,13 @@ class BackgroundDisplayController private constructor(
         return status()
     }
 
+    /** On the thread that copies the frames: closed on another one, a frame loses its memory in the middle of being copied, which ends the app. */
+    private fun closeReader(old: ImageReader) {
+        frameHandler.post { old.close() }
+    }
+
     internal fun closeReaderLocked() {
-        reader?.close()
+        reader?.let(::closeReader)
         reader = null
         latestDisplaySize = null
         latestFrame?.recycle()

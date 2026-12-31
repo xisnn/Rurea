@@ -87,7 +87,7 @@ internal fun OutpostAccessibilityService.tapWithFallback(node: AccessibilityNode
     val context = paymentContext(node, "phone_tap")
     val identity = context.forNode(node)
     fun recheck(): String? {
-        val live = snapshot(displayId)
+        val live = wholePage(snapshot(displayId))
         tapPointRefusal(live, x, y)?.let { return it }
         if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || live.windowId != node.windowId ||
             context.forNode(node) != identity || Rect().also(node::getBoundsInScreen) != bounds) return "STALE_SCREEN"
@@ -142,7 +142,8 @@ internal fun OutpostAccessibilityService.tapActionRestriction(ctx: ActionSafetyP
         if (verdict.tier == ActionSafetyPolicy.Tier.HARD_DENY) return verdict
         if (verdict.code == "OUTWARD_ACTION_APPROVAL") restriction = verdict
         if (node.isPassword || node.isCheckable || (node.isEditable && verdict.tier != ActionSafetyPolicy.Tier.AUTONOMOUS)) {
-            restriction = restriction ?: approval
+            restriction = restriction ?: if (!node.isCheckable) approval else
+                ActionSafetyPolicy.Verdict(ActionSafetyPolicy.Tier.REQUIRE_APPROVAL, "TAP_APPROVAL", "tap would check or switch an option")
         }
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue

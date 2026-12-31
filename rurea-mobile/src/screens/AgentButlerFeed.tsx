@@ -147,6 +147,7 @@ export interface AgentButlerFeedProps {
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onContentSizeChange: (w: number, h: number) => void;
   onOpenSessionInfo: () => void;
+  onOpenDays: () => void;
   onContinueOnboarding: (step: OnboardingStep) => void;
   onDismissOnboardingCard: () => void;
   onResumeFromCheckpoint: (runId: string) => Promise<void>;
@@ -246,6 +247,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   onScroll,
   onContentSizeChange,
   onOpenSessionInfo,
+  onOpenDays,
   onContinueOnboarding,
   onDismissOnboardingCard,
   onResumeFromCheckpoint,
@@ -453,6 +455,9 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
             onPreviewDeliverable={onPreviewDeliverable}
             onOpenMiniApp={onOpenMiniApp}
             onBuddyAvatar={activeSession?.buddyId ? onOpenSessionInfo : undefined}
+            session={activeSession?.id}
+            onOpenDays={onOpenDays}
+            onFillDraft={onFillDraftFromRecovery}
             onMenu={openMessageMenu}
           />
 
