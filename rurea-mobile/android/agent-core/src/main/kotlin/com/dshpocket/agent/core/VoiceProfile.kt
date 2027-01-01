@@ -44,7 +44,10 @@ class VoiceProfile private constructor(val id: String, val name: String, val mod
                 value.jsonPrimitive.also { require(it.isString) }.content.also { require(it.length <= 2048 && it.all { c -> c.code in 32..126 }) }
             }
         }
-        fun transcript(raw: String) = Json.parseToJsonElement(raw).jsonObject.getValue("text").jsonPrimitive.also { require(it.isString) }.content.trim().take(4000)
+        fun transcript(raw: String) = Json.parseToJsonElement(raw).jsonObject.getValue("text").jsonPrimitive.also { require(it.isString) }.content
+            .replace(betweenHan, "").trim().take(4000)
+        /** The offline recogniser writes 明 天 冷 不 冷. Between other words the space belongs there. */
+        private val betweenHan = Regex("(?<=\\p{IsHan})[ \\u3000]+(?=\\p{IsHan})")
     }
 }
 

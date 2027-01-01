@@ -92,4 +92,18 @@ class SpeechExtensionTest {
         assertEquals("你好", VoiceProfile.transcript("""{"text":" 你好 "}""")); for (raw in listOf("{}", "null", """{"text":42}""")) assertThrows(Exception::class.java) { VoiceProfile.transcript(raw) }
         val profile = VoiceProfile.parse(raw); assertFalse(VoicePlaybackPolicy.cloud(null,true,true)); assertFalse(VoicePlaybackPolicy.cloud(profile,false,true)); assertFalse(VoicePlaybackPolicy.cloud(profile,true,false)); assertTrue(VoicePlaybackPolicy.cloud(profile,true,true))
     }
+
+    @Test fun offlineWordsHaveNoSpacesBetweenCharacters() {
+        fun heard(text: String) = VoiceProfile.transcript("""{"text":"$text"}""")
+        assertEquals("我想问明天冷不冷", heard("我 想 问 明天 冷 不 冷"))
+        assertEquals("打开 wi fi 设置", heard("打开 wi fi 设置"))
+        assertEquals("open the door", heard(" open the door "))
+    }
+
+    @Test fun subtitlesHaveNoMarks() {
+        assertEquals("合计 66.7 元，在报价.xlsx 里", SpokenText.plain("**合计 66.7 元**，在`报价.xlsx` 里"))
+        assertEquals("做好了\n鸡蛋\n牛奶", SpokenText.plain("## 做好了\n- 鸡蛋\n- **牛奶**"))
+        assertEquals("看说明，3 - 2 = 1", SpokenText.plain("看[说明](https://example.com)，3 - 2 = 1"))
+        assertEquals(listOf("合计 66.7 元。", "好了！"), VoiceSentenceSplitter.split("**合计 66.7 元。**好了！"))
+    }
 }

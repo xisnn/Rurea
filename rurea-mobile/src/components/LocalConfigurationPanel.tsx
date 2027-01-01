@@ -11,7 +11,7 @@ import {
   higConcentricRadius,
 } from '../design/higLayout';
 import { switchColors } from '../design/switchColors';
-import { backupSummary } from '../core/backupSummary';
+import { backupPasswordProblem, backupSummary } from '../core/backupSummary';
 import { localConfiguration as config } from '../core/localConfiguration';
 import type { AgentDeliverable } from '../core/agent';
 import { CollapsibleDrawer } from './CollapsibleDrawer';
@@ -45,6 +45,8 @@ export function LocalConfigurationPanel({
   const [files, setFiles] = useState<AgentDeliverable[]>([]);
   const [query, setQuery] = useState('');
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [passwordProblem, setPasswordProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -83,7 +85,14 @@ export function LocalConfigurationPanel({
     } finally {
       setBusy(false);
       setPassword('');
+      setAgain('');
     }
+  };
+
+  const exportBackup = () => {
+    const problem = backupPasswordProblem(password, again);
+    setPasswordProblem(problem);
+    if (!problem) void transfer(true);
   };
 
   const actionBtn = (
@@ -255,6 +264,8 @@ export function LocalConfigurationPanel({
           onToggle={() => {
             setSection(section === 'backup' ? null : 'backup');
             setPassword('');
+            setAgain('');
+            setPasswordProblem(null);
           }}>
           <View
             style={{
@@ -264,7 +275,7 @@ export function LocalConfigurationPanel({
             }}
           >
             <Text style={{ color: colors.textTertiary, fontSize: 13, lineHeight: 19 }}>
-              包含聊天和附件、伙伴、记忆、技能、计划、小工具和设置，用口令加密。不含 API Key 和产出文件。
+              包含聊天和附件、伙伴、记忆、技能、计划、小工具和大部分设置，用口令加密。不含模型和 API Key、审批档位，也不含做出来的文件。
             </Text>
             <ThemedTextInput
               secureTextEntry
@@ -275,9 +286,24 @@ export function LocalConfigurationPanel({
               placeholderTextColor={colors.textTertiary}
               placeholder="输入加密口令"
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(value) => { setPassword(value); setPasswordProblem(null); }}
               style={field}
             />
+            <ThemedTextInput
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={512}
+              accessibilityLabel="再输一次备份口令"
+              placeholderTextColor={colors.textTertiary}
+              placeholder="导出时再输一次口令"
+              value={again}
+              onChangeText={(value) => { setAgain(value); setPasswordProblem(null); }}
+              style={field}
+            />
+            {passwordProblem ? (
+              <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 13, lineHeight: 19 }}>{passwordProblem}</Text>
+            ) : null}
             <View style={HIG_ACTION_ROW}>
               {actionBtn(
                 '恢复备份',
@@ -296,7 +322,7 @@ export function LocalConfigurationPanel({
                   ),
                 { disabled: busy || !password },
               )}
-              {actionBtn('导出备份', '导出加密备份', () => void transfer(true), {
+              {actionBtn('导出备份', '导出加密备份', exportBackup, {
                 primary: true,
                 disabled: busy || !password,
               })}

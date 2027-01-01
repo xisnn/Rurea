@@ -348,8 +348,8 @@ class AgentOverlayController(
                 } else if (rawToolName == "phone_calendar_create" && arguments != null) {
                     val format = java.text.DateFormat.getDateTimeInstance()
                     append(uiText("标题：")).append(arguments.optString("title")).append('\n')
-                    append(uiText("开始：")).append(format.format(java.util.Date(arguments.getLong("startMs")))).append('\n')
-                    append(uiText("结束：")).append(format.format(java.util.Date(arguments.getLong("endMs")))).append('\n')
+                    append(uiText("开始：")).append(arguments.optString("start").ifEmpty { format.format(java.util.Date(arguments.getLong("startMs"))) }).append('\n')
+                    append(uiText("结束：")).append(arguments.optString("end").ifEmpty { format.format(java.util.Date(arguments.getLong("endMs"))) }).append('\n')
                     append(uiText("地点：")).append(arguments.optString("location").ifBlank { uiText("未指定") })
                     if (arguments.has("remindMinutes")) append('\n').append(uiText("提醒：")).append(uiText(ApprovalWording.reminder(arguments.optInt("remindMinutes"))))
                 } else if (approval.optJSONObject("target") != null) {

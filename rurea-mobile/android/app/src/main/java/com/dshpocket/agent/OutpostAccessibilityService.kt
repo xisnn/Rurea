@@ -888,7 +888,7 @@ class OutpostAccessibilityService : AccessibilityService() {
             it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.clickable, it.editable)
     }
 
-    private fun appLabel(pkg: String?): String = runCatching {
+    internal fun appLabel(pkg: String?): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg!!, 0)).toString()
     }.getOrDefault(pkg.orEmpty())
 

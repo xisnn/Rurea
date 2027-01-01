@@ -242,7 +242,7 @@ internal class VoiceCallController private constructor(private val app: Context)
             return
         }
         val answer = runtime.voiceAnswer(origin, task) ?: return
-        run = null; status = ""; attention = ""; idle.content(now); caption("Rurea · $answer")
+        run = null; status = ""; attention = ""; idle.content(now); caption("Rurea · " + SpokenText.plain(answer))
         say(feed.finish(answer))
         // Everything was spoken before the run ended, or there is nothing to say.
         if (machine.state == Thinking) endPlayback()

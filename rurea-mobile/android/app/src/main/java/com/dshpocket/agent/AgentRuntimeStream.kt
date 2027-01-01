@@ -71,7 +71,7 @@ internal fun AgentRuntime.openBrowserArtifact(source: AgentRuntime, relativePath
 }
 
 internal fun AgentRuntime.buildStreamUpdateLocked(immediate: Boolean): StreamUpdate {
-    val text = if (active && liveText.isNotEmpty()) liveText.toString() else null
+    val text = if (active && liveText.isNotEmpty()) com.dshpocket.agent.core.AppNotes.strip(liveText.toString()) else null
     val thinking = if (liveThinking.isNotEmpty()) liveThinking.toString() else lastThinkingText
     val thinkingLive = active && thinkingStartedAt > 0L && thinkingFinishedAt == 0L
     return StreamUpdate(

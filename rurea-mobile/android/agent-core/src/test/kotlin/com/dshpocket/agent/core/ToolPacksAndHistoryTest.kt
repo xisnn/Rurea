@@ -188,6 +188,43 @@ class ToolPacksAndHistoryTest {
         assertTrue(boxes.getValue("北门").x < boxes.getValue("站点").x)
     }
 
+    @Test fun aTablePreviewKeepsDecimalsAndWholeWords() {
+        val workspace = Workspace(directory.newFolder().toPath())
+        val long = "超市买的有机牛奶和两盒草莓，周末早餐用"
+        DocCreateExcelTool(workspace).execute(ToolCall("sheet", "doc_create_excel", mapOf("path" to "shop.xlsx", "sheets" to listOf(mapOf("name" to "买菜",
+            "rows" to listOf(listOf("项目", "金额", "备注"), listOf(long, mapOf("value" to 12, "format" to "decimal"), "鲜"), listOf("合计", mapOf("formula" to "SUM(B2:B2)", "format" to "decimal")), listOf(long)))))))
+        val pages = mutableListOf<OfficeLayout>()
+        OfficeLayouts.pages(workspace.root.resolve("shop.xlsx"), "xlsx", pages::add)
+        val boxes = pages.single().boxes
+        assertEquals(2, boxes.count { it.text == "12.00" })
+        val (beside, alone) = boxes.filter { it.text == long }
+        assertTrue("a neighbour is in the way: more lines", beside.h > alone.h || beside.w >= long.length * 10f)
+        assertTrue("nothing to the right: it runs on", alone.w >= beside.w)
+        assertEquals(boxes.first { it.text == "合计" }.y, beside.y + beside.h, 0.01f)
+    }
+
+    @Test fun aTableHeaderIsPaintedWithItsOwnColourAndNotWithTheBorders() {
+        val workspace = Workspace(directory.newFolder().toPath())
+        val made = DocCreatePptTool(workspace).execute(ToolCall("slides", "doc_create_ppt", mapOf("path" to "plan.pptx", "slides" to listOf(
+            mapOf("layout" to "table", "title" to "预算", "headers" to listOf("项目", "金额"), "rows" to listOf(listOf("牛奶", "12")))))))
+        assertEquals(made.content, ToolStatus.OK, made.status)
+        fun fills(name: String) = mutableListOf<OfficeLayout>().also { OfficeLayouts.pages(workspace.root.resolve(name), "pptx", it::add) }
+            .single().boxes.filter { it.cell }.map { it.fill }
+        // The same slide with borders, as other programs write them: in front of the colour of the cell.
+        val line = "<a:ln%s w=\"6350\"><a:solidFill><a:srgbClr val=\"ABCDEF\"/></a:solidFill></a:ln%s>"
+        val borders = listOf("L", "R", "T", "B").joinToString("") { line.format(it, it) }
+        java.util.zip.ZipFile(workspace.root.resolve("plan.pptx").toFile()).use { zip ->
+            java.util.zip.ZipOutputStream(Files.newOutputStream(workspace.root.resolve("lined.pptx"))).use { out ->
+                for (entry in zip.entries()) {
+                    out.putNextEntry(java.util.zip.ZipEntry(entry.name)); val bytes = zip.getInputStream(entry).readBytes()
+                    out.write(if (entry.name == "ppt/slides/slide1.xml") bytes.toString(Charsets.UTF_8).replace(Regex("<a:tcPr[^>]*[^/]>|<a:tcPr>")) { it.value + borders }.toByteArray() else bytes)
+                }
+            }
+        }
+        assertTrue(fills("plan.pptx").filterNotNull().isNotEmpty())
+        assertEquals(fills("plan.pptx"), fills("lined.pptx"))
+    }
+
     @Test fun invalidRenderPreventsDocumentPublication() {
         val workspace = Workspace(Files.createTempDirectory("office-check"), OfficeRenderer { _, _, _, _ -> error("空白页") })
         val output = runCatching { DocCreateExcelTool(workspace).execute(ToolCall("x", "doc_create_excel", mapOf(

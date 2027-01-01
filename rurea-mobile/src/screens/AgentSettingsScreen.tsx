@@ -611,7 +611,7 @@ export function AgentSettingsScreen({
                 readyLabel={settingsText(
                   modelReady === null || phone === null || phoneError || backgroundIssue === undefined
                     ? 'status.checking'
-                    : 'status.ready',
+                    : defaultAssistant === false ? 'status.readyOptional' : 'status.ready',
                 )}
                 title={problem ? settingsText(problem.titleKey) : ''}
                 detail={problem ? settingsText(problem.detailKey) : ''}

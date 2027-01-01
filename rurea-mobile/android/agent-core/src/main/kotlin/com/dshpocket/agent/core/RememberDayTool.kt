@@ -52,7 +52,8 @@ class RememberDayTool(
     override val spec = ToolSpec(NAME,
         "The user's calendar of days to remember: subscriptions and bills, birthdays and anniversaries, appointments. Rurea speaks up shortly before each one. " +
             "Use this, not memory_save or phone_remind, when the user wants to remember or be reminded of something that has a date (视频会员每月22号扣25块, 我妈生日是腊月十七, 30号带猫打疫苗). " +
-            "A time of day is kept with the day in `time`. Only for something within hours (in two hours, at 7 pm today) use phone_remind instead. " +
+            "A time of day is kept with the day in `time`. When the user names the moment at which they want to be told (in two hours, 明早九点叫我, 1月3日上午9点提醒我带伞), " +
+            "use phone_remind from the pack schedule instead: it rings at that minute, a day kept here does not. " +
             "op=add also changes a day that has the same name; leave out what stays the same. op=skip leaves out one single time of a day that comes back (下周三去不了): name, and the words for that day in `when`. " +
             "op=list tells what is coming up and what is paid each month.",
         mapOf("type" to "object", "properties" to mapOf(

@@ -54,6 +54,7 @@ import {
   classifyAgentFailure,
   extractAgentError,
   formatTimelineEvent,
+  asksForAccessibility,
   hasAccessibilityToolError,
   hasRunSideEffects,
   isBackgroundFailureState,
@@ -666,6 +667,8 @@ export function AgentButlerScreen({
     () => !running && hasAccessibilityToolError(events),
     [events, running],
   );
+  const offerAccessibility = !running && !showTimelineA11yNotice &&
+    asksForAccessibility(phone?.accessibilityConnected, thread[thread.length - 1]);
   const sideEffects = hasRunSideEffects(events);
   const runFailureKey =
     snapshot &&
@@ -1293,6 +1296,7 @@ export function AgentButlerScreen({
         latestEventSummary={latestEventSummary}
         liveDeliverableCount={liveDeliverableCount}
         showTimelineA11yNotice={showTimelineA11yNotice}
+        offerAccessibility={offerAccessibility}
         runFailurePlan={runFailurePlan}
         actionErrorPlan={actionErrorPlan}
         actionErrorGoal={errors.actionError?.goal ?? null}

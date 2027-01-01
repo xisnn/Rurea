@@ -50,6 +50,10 @@ const testRoot = path.join(androidDir, 'agent-core', 'src', 'test', 'kotlin', 'c
 
 /** agent-core 各测试类及其预期 @Test 数量。 */
 const EXPECTED = {
+  'PackDownloadTest.kt': 4,
+  'LocalMomentTest.kt': 3,
+  'ExcelShownNumberTest.kt': 2,
+  'AppNotesTest.kt': 1,
   'AccessibilityKeepalivePolicyTest.kt': 10,
   'AccessibilityRepairMonitorTest.kt': 5,
   'AccessibilityRepairPolicyTest.kt': 3,
@@ -161,7 +165,7 @@ const EXPECTED = {
   'BatchHandoffTextTest.kt': 2,
   'AgentRuntimeQueueTest.kt': 1,
   'PhoneSeatSchedulerTest.kt': 7,
-  'PhoneDataPolicyTest.kt': 10,
+  'PhoneDataPolicyTest.kt': 11,
   'StopSummaryBuilderTest.kt': 2,
   'ScreenOcrFallbackPolicyTest.kt': 3,
   'PointTapReviewTest.kt': 6,
@@ -175,7 +179,7 @@ const EXPECTED = {
   'UnattendedSafetyPolicyTest.kt': 5,
   'SoulPersonaPolicyTest.kt': 4,
   'SoulPersonaStoreTest.kt': 3,
-  'BackgroundKeepAlivePolicyTest.kt': 4,
+  'BackgroundKeepAlivePolicyTest.kt': 5,
   'ThreadMessageDeletionPolicyTest.kt': 5,
   'DemonstrationDraftBuilderTest.kt': 7,
   'CapsuleHttpTransportTest.kt': 3,
@@ -185,7 +189,7 @@ const EXPECTED = {
   'CaptureTrayTest.kt': 11,
   'VoiceCallTest.kt': 14,
   'DuplexVoiceTest.kt': 9,
-  'ToolPacksAndHistoryTest.kt': 14,
+  'ToolPacksAndHistoryTest.kt': 16,
   'EarlierToolsTest.kt': 4,
   'FinalAnswerCheckTest.kt': 16,
   'BrowsingTrailTest.kt': 8,
@@ -196,7 +200,7 @@ const EXPECTED = {
   'RollingSummaryTest.kt': 7,
   'TaskPinTest.kt': 10,
   'UncertainSendsTest.kt': 3,
-  'SpeechExtensionTest.kt': 12,
+  'SpeechExtensionTest.kt': 14,
   'FileTransferRegressionTest.kt': 8,
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
   'BackgroundDirectInputPolicyTest.kt': 8,

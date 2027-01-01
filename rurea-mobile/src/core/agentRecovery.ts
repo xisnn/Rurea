@@ -158,6 +158,16 @@ export function hasAccessibilityToolError(events: readonly AgentRunEvent[] | nul
     );
 }
 
+/**
+ * 她只用文字说「请先打开无障碍」，用户还得自己去设置里找。没连上、又确实说到了它，就在回答下面给一个按钮。
+ */
+export function asksForAccessibility(
+  connected: boolean | undefined,
+  last: { role: string; text: string } | undefined,
+): boolean {
+  return connected === false && last?.role === 'assistant' && /无障碍|accessibility|ユーザー補助/i.test(last.text);
+}
+
 export function isRecoverableInterruptedReason(reason: string | null | undefined): boolean {
   if (!reason) return false;
   return RECOVERABLE_INTERRUPTED_REASONS.has(reason.trim());

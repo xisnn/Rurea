@@ -19,25 +19,38 @@ class PhoneDataPolicyTest {
     }
     @get:Rule val temp = TemporaryFolder()
     private val day = PhoneDataPolicy.DAY
-    private val args = mapOf("startMs" to 0L, "endMs" to 1L, "title" to "  Meeting  ")
+    private val t = 1_800_000_000_000L
+    private val args = mapOf("startMs" to t, "endMs" to t + 1, "title" to "  Meeting  ")
     private fun invalid(block: () -> Unit) { assertThrows(IllegalArgumentException::class.java, block) }
 
     @Test fun calendarDefaultsAndBounds() {
         assertEquals(PhoneDataPolicy.Window(1, 1 + 7 * day, 50), PhoneDataPolicy.window(emptyMap(), 1))
-        assertEquals(1, PhoneDataPolicy.window(mapOf("startMs" to 0, "endMs" to 90 * day, "limit" to 1), 5).limit)
-        for (end in listOf(-1, 0, 90 * day + 1, Long.MAX_VALUE)) invalid { PhoneDataPolicy.window(mapOf("endMs" to end), 0) }
+        assertEquals(1, PhoneDataPolicy.window(mapOf("startMs" to t, "endMs" to t + 90 * day, "limit" to 1), 5).limit)
+        for (end in listOf(-1, t, t + 90 * day + 1, Long.MAX_VALUE)) invalid { PhoneDataPolicy.window(mapOf("endMs" to end), t) }
         for (value in listOf(0, 51, "2", 1.2, null)) invalid { PhoneDataPolicy.window(mapOf("limit" to value), 0) }
         invalid { PhoneDataPolicy.window(mapOf("startMs" to 253402300799999L), 0) }
     }
 
     @Test fun eventRequiresRealTimesAndBoundedText() {
-        assertEquals(PhoneDataPolicy.Event("Meeting", 0, 1, ""), PhoneDataPolicy.event(args))
+        assertEquals(PhoneDataPolicy.Event("Meeting", t, t + 1, ""), PhoneDataPolicy.event(args))
         assertEquals(500, PhoneDataPolicy.event(args + mapOf("location" to "x".repeat(500), "title" to "x".repeat(200))).location.length)
         assertEquals("", PhoneDataPolicy.event(args + ("location" to " ")).location)
         for (key in args.keys) invalid { PhoneDataPolicy.event(args - key) }
-        for ((key, value) in listOf("startMs" to -1, "startMs" to 2, "endMs" to 0, "endMs" to 90 * day + 1,
+        for ((key, value) in listOf("startMs" to -1, "startMs" to t + 2, "endMs" to t, "endMs" to t + 90 * day + 1,
             "endMs" to 253402300800000L, "title" to 1, "title" to "  ", "title" to "a\nb", "title" to "a".repeat(201),
             "location" to "x".repeat(501), "location" to null)) invalid { PhoneDataPolicy.event(args + (key to value)) }
+    }
+
+    @Test fun timesComeAsLocalText() {
+        val local = mapOf("title" to "Meeting", "start" to "2027-01-08 15:00", "end" to "2027-01-08 16:30")
+        val event = PhoneDataPolicy.event(local)
+        assertEquals("2027-01-08 15:00", LocalMoment.text(event.start)); assertEquals(90 * 60_000L, event.end - event.start)
+        val window = PhoneDataPolicy.window(mapOf("start" to "2027-01-06", "end" to "2027-01-08"), 0)
+        assertEquals("2027-01-06 00:00", LocalMoment.text(window.start)); assertEquals("2027-01-08 00:00", LocalMoment.text(window.end))
+        invalid { PhoneDataPolicy.event(local + ("start" to "2027-01-08")) }
+        invalid { PhoneDataPolicy.event(local + ("startMs" to t)) }
+        val seconds = assertThrows(IllegalArgumentException::class.java) { PhoneDataPolicy.window(mapOf("startMs" to t / 1000, "endMs" to t / 1000 + 86_400), 0) }
+        assertTrue("an empty list used to come back", "seconds" in seconds.message!!)
     }
 
     @Test fun aReminderBelongsToTheEvent() {

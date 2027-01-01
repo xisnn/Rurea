@@ -150,6 +150,14 @@ export function AgentDeliverableCard({deliverable, onPreview, onDelete, library}
   const { kind, name, relativePath, sizeBytes, pageCount, pageSize } = deliverable;
   const summary = plainSummary(deliverable.summary);
   const { pending, feedback, runAction } = useDocumentActions(relativePath);
+  if (deliverable.missing) {
+    return (
+      <View style={styles.card} accessible accessibilityLabel={tr(name + '，文件不在这台手机上')}>
+        <Text raw style={[styles.name, { color: tv.colors.textSecondary }]} numberOfLines={2}>{name}</Text>
+        <Text style={styles.detail}>文件不在这台手机上：可能删掉了，或是从备份恢复的对话，备份里不带做出来的文件。需要的话，可以请她重做一份。</Text>
+      </View>
+    );
+  }
   if (kind === 'file') {
     const FileCard = !onPreview && isHtmlOutput(deliverable) ? HtmlDeliverableCard : AgentFileDeliverableCard;
     return <FileCard key={relativePath} {...{deliverable, onPreview, onDelete, library}} />;

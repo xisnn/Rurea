@@ -13,7 +13,7 @@ import { LineIcon } from './LineIcon';
 import type { LineIconName } from '../design/lineIcons';
 
 export const dataNotice = '你发来的任务、用到的文件片段、屏幕内容和操作结果会发送给你选择的模型服务商。密钥只加密保存在这台手机上。';
-const titles = { welcome: '欢迎使用 Rurea', model: '配置模型', phone: '让 Rurea 帮你操作手机' };
+const titles = { welcome: '欢迎使用 Rurea', model: '配置模型', phone: '替你操作手机' };
 const uses: [LineIconName, string][] = [['phone', '替你操作手机应用'], ['file', '收集资料，整理成文档'], ['swap', '在多个应用之间接力办事'], ['bell', '随时提醒，重要操作等你确认']];
 
 export function OnboardingFlow({ step, phoneReady, onNext, onDefer, onChatOnly, onRecheck }: {

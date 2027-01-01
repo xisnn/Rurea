@@ -105,7 +105,7 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
                   <Text style={{ color: tv.colors.brand, fontWeight: '700' }}>{index + 1}</Text>
                 </View>
                 <View style={styles.stepBody}>
-                  <Text numberOfLines={1} style={{ color: tv.colors.textSecondary, fontSize: 11 }}>{state.steps[index]?.packageName}</Text>
+                  <Text raw numberOfLines={1} style={{ color: tv.colors.textSecondary, fontSize: 11 }}>{state.steps[index]?.app || state.steps[index]?.packageName}</Text>
                   <TextInput accessibilityLabel={'示范步骤 '+(index + 1)} style={[styles.stepInput, { color: tv.colors.text }]}
                     underlineColorAndroid="transparent" value={value} maxLength={160} multiline
                     onChangeText={text => setEdits(current => current.map((step, i) => i === index ? text : step))} />

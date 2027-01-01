@@ -114,6 +114,11 @@ check('加粗', () => {
   return r.length === 3 && r[1].kind === 'bold' && r[1].text === '重点' ? true : JSON.stringify(r);
 });
 
+check('加粗里的文件名不露反引号', () => {
+  const r = parseInline('做好了 **`买菜.xlsx`**');
+  return !JSON.stringify(r).includes('`') && !JSON.stringify(r).includes('*') && JSON.stringify(r).includes('买菜.xlsx') ? true : JSON.stringify(r);
+});
+
 check('斜体', () => {
   const r = parseInline('这是*斜体*');
   return r.some((x) => x.kind === 'italic' && x.text === '斜体') ? true : JSON.stringify(r);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {loadSource} from './support/component-harness.mjs';
-import {backupSummary} from '../src/core/backupSummary.ts';
+import {backupPasswordProblem, backupSummary} from '../src/core/backupSummary.ts';
 const read = name => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 
 test('file library preserves native provenance, file size and relative path', async () => {
@@ -52,8 +52,17 @@ test('migration uses encrypted transfers and recovery, and rejects app-owned doc
 });
 
 test('the backup result says what was saved, and that keys and old backups are different', () => {
-  assert.equal(backupSummary(true, { chats: 12, partners: 3, files: 48 }), '已存入：12 段聊天、3 位伙伴、48 个附件和照片、全部设置。请记住口令，忘记后无法打开。');
-  assert.equal(backupSummary(true, { chats: 0, partners: 0, files: 0 }), '已存入：全部设置。请记住口令，忘记后无法打开。');
-  assert.match(backupSummary(false, { chats: 1, partners: 0, files: 0 }), /^已恢复：1 段聊天、全部设置。API Key 不在备份里/);
+  assert.equal(backupSummary(true, { chats: 12, partners: 3, files: 48 }), '已存入：12 段聊天、3 位伙伴、48 个附件和照片、大部分设置。请记住口令，忘记后无法打开。');
+  assert.equal(backupSummary(true, { chats: 0, partners: 0, files: 0 }), '已存入：大部分设置。请记住口令，忘记后无法打开。');
+  assert.match(backupSummary(false, { chats: 1, partners: 0, files: 0 }), /^已恢复：1 段聊天、大部分设置。模型和 API Key、审批档位、系统权限不在备份里/);
   assert.match(backupSummary(false, { old: true }), /旧版备份，里面没有聊天和伙伴/);
+});
+
+test('a backup passphrase is long enough and typed twice the same', () => {
+  assert.match(backupPasswordProblem('1', '1'), /至少 8 位/);
+  assert.match(backupPasswordProblem('correct horse', ''), /再输一次/);
+  assert.match(backupPasswordProblem('correct horse', 'correct hosre'), /不一样/);
+  assert.equal(backupPasswordProblem('correct horse', 'correct horse'), null);
+  // An older backup may have a shorter one, so restoring takes what is typed.
+  assert.match(read('android/app/src/main/java/com/dshpocket/agent/' + 'BackupDocuments.kt'), /if \(export\) 8 else 1/);
 });

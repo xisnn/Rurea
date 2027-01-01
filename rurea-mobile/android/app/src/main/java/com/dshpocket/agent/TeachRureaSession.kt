@@ -199,6 +199,7 @@ internal object TeachRureaSession {
                 put("source", pending.draft.source)
                 put("goal", pending.draft.goal)
                 put("steps", JSONArray(pending.draft.steps.map { JSONObject().put("packageName", it.packageName).put("text", it.text)
+                    .put("app", OutpostAccessibilityService.instance?.appLabel(it.packageName) ?: it.packageName)
                     .put("tool", it.tool).put("startCondition", it.startCondition).put("postCheck", it.postCheck).put("stopCondition", it.stopCondition) }))
             }
         }
@@ -234,10 +235,14 @@ internal object TeachRureaSession {
         val fields = listOf(id, hint, description, label, earlier)
         if (fields.any { !DemonstrationDraftBuilder.safe(it) || ActionSafetyPolicy.isPaymentText(it) }) return
         val shown = listOf(earlier, hint, description, label).firstOrNull { it.isNotBlank() }
-        val target = if (action == DemonstrationAction.OPEN) pkg else shown ?: id.substringAfterLast('/')
+        val target = if (action == DemonstrationAction.OPEN) appName(service, pkg) else shown ?: id.substringAfterLast('/')
         active.recorder.record(DemonstrationEvent(action, pkg, target, event.eventTime, targetId = id,
             named = shown != null, before = page?.labels.orEmpty()))
     }
+
+    /** People know the app by its name. The package stays with the step for whoever carries it out. */
+    private fun appName(service: OutpostAccessibilityService, pkg: String): String =
+        service.appLabel(pkg).takeIf { it.isNotBlank() && DemonstrationDraftBuilder.safe(it) } ?: pkg
 
     fun finish(): JSONObject {
         val active = recording ?: return state()

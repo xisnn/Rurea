@@ -509,7 +509,7 @@ test('floating avatar is 76-84dp, follows brand/custom avatar, and yields to the
   assert.match(src, /buildAvatarFadeGradient\(tv\.colors\.bg\)/);
   assert.doesNotMatch(src, /styles\.avatarScrollFeather|styles\.floatingAvatarFeather/);
   // 收起态通话横条在 NavHost header 上，结构上不与头像带重叠。
-  assert.match(read('src/rurea/RureaApp.tsx'), /header=\{<CallBanner \/>\}/);
+  assert.match(read('src/rurea/RureaApp.tsx'), /header=\{<>.*<CallBanner \/><\/>\}/);
 });
 
 test('floating avatar toggle defaults on, persists, and is reachable in appearance settings', () => {

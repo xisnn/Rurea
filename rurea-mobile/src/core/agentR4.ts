@@ -75,7 +75,10 @@ export function formatTokenUsage(usage?: AgentTokenUsage | null): string | null 
   const rate = measured > 0 && read != null && read >= 0 && read <= measured
     ? (100 * read / measured).toFixed(1) + '%'
     : '未计';
-  return `${tokens} · 缓存 ${rate}（回报 ${usage.cacheReadReports}/${usage.attempts}）`;
+  // 每次都有回报就不用提；有几次没回报，缓存那个数才要打折扣看
+  return usage.cacheReadReports < usage.attempts
+    ? `${tokens} · 缓存 ${rate}（${usage.attempts} 次里 ${usage.cacheReadReports} 次有数）`
+    : `${tokens} · 缓存 ${rate}`;
 }
 
 export function parseDailyTimeInput(raw: string): { hour: number; minute: number } | null {

@@ -3,9 +3,10 @@
  * 遵循苹果 HIG 规范：单行顶栏、Inset Grouped 分组卡、左缩进分割线、主钮右对齐、主题化 Switch、0 闪烁。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Switch, Text } from '../i18n/native';
 
+import { readsOneWindow } from '../core/settingsPreflight';
 import { Header } from '../components/Header';
 import { MotionPressable as Pressable } from '../components/MotionPressable';
 import { CollapsibleDrawer } from '../components/CollapsibleDrawer';
@@ -506,7 +507,8 @@ export function PeopleContextScreen({ active = true }: { active?: boolean }) {
             </Text>
             <Text style={styles.emptyHint}>
               {state.people.length === 0
-                ? '在聊天界面使用悬浮球「帮我拟回复」时会自动识别对象，也可以点右上角「添加」提前配置关系与口吻。'
+                ? !readsOneWindow(Platform.Version) ? '这里是给「帮我拟回复」用的。它要 Android 14 以上，这台手机用不了。'
+                  : '在聊天界面使用悬浮球「帮我拟回复」时会自动识别对象，也可以点右上角「添加」提前配置关系与口吻。'
                 : '换个关键词试试，或清空搜索框查看全部对象。'}
             </Text>
           </View>

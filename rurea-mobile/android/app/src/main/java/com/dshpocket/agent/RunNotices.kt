@@ -20,6 +20,7 @@ internal object RunNotices {
     private const val CHANNEL = "rurea-run-done"
     private const val DONE_ID = 4203
     private const val STALL_ID = 4204
+    private const val PACK_ID = 4205
 
     /** Chats with a notice from this process. Empty is the usual case, so coming back to Rurea costs nothing. */
     private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -62,6 +63,20 @@ internal object RunNotices {
                 .setContentTitle(AgentService.displayName(context) + " · " + uiText("通话结束")).setContentText(uiText(reason))
                 .setStyle(Notification.BigTextStyle().bigText(uiText(reason)))
                 .setContentIntent(chat(context, threadId)).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build())
+        }
+    }
+
+    /** The voice pack takes minutes, nobody waits on that page. [problem] null: installed. */
+    fun packEnded(context: Context, problem: String?) {
+        if (AppForegroundTracker.isForeground) return
+        runCatching {
+            val text = uiText(problem ?: "离线语音包装好了，不联网也能听写和通话。")
+            manager(context).notify(PACK_ID, builder(context).setSmallIcon(if (problem == null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+                .setContentTitle(AgentService.displayName(context) + " · " + uiText(if (problem == null) "语音包装好了" else "语音包没有装好"))
+                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true).build())
         }
     }
 

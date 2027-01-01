@@ -97,6 +97,8 @@ object ApprovalWording {
         "schedule" to "时间安排",
         "time" to "时间",
         "at" to "时间",
+        "start" to "开始",
+        "end" to "结束",
         "weekdays" to "星期",
         "steps" to "步骤",
         "route" to "路线",

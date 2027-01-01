@@ -155,7 +155,8 @@ test('R23.16 image attachments render compact square tiles with concentric clipp
   const h = harness({ attachments, onVoiceCall: () => {} });
   const surface = h.render();
   const surfaceStyle = surface.props.style[0];
-  assert.equal(surfaceStyle.overflow, 'hidden');
+  // The hold-to-talk hint stands above the box. The tiles are clipped by their own viewport below.
+  assert.equal(surfaceStyle.overflow, 'visible');
 
   // Viewport inset + inner corner radius equals surface outer borderRadius (20 = 12 + 8).
   const scroll = h.find(node => node.type === 'ScrollView');

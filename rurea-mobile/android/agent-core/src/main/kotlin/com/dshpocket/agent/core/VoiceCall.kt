@@ -33,6 +33,14 @@ class VoiceCallMachine {
     }
 }
 
+/** A reply without the marks that only mean something on a page: nobody hears two stars, and a subtitle shows them as they are. */
+object SpokenText {
+    private val link = Regex("!?\\[([^\\]\\n]*)]\\([^)\\n]*\\)")
+    private val lead = Regex("(?m)^[ \\t]*(?:#{1,6}[ \\t]+|>[ \\t]?|[-*+][ \\t]+)+")
+    private val marks = Regex("\\*\\*|__|~~|`+")
+    fun plain(text: String): String = text.replace(link, "$1").replace(lead, "").replace(marks, "").trim()
+}
+
 object VoiceSentenceSplitter {
     fun split(text: String): List<String> = sentences(text, finished = true)
 
@@ -51,7 +59,7 @@ object VoiceSentenceSplitter {
         if (finished) spoken(buffer)?.let(::add)
     }
     /** Punctuation left on its own has no sound. */
-    private fun spoken(part: CharSequence) = part.trim().toString().takeIf { it.any(Char::isLetterOrDigit) }
+    private fun spoken(part: CharSequence) = SpokenText.plain(part.toString()).takeIf { it.any(Char::isLetterOrDigit) }
 }
 
 class VoiceCallEchoGuard {

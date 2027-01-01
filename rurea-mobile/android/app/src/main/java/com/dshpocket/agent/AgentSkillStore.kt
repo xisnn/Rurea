@@ -913,7 +913,7 @@ class AgentSkillStore(context: Context) {
                 slug = "remind",
                 title = "创建本机定时提醒",
                 description = "设定一条离线本机闹钟通知提醒（需确认）",
-                prompt = "请根据我的描述整理提醒标题、备注和倒计时秒数，然后调用 phone_remind 为我安排一条手机本地提醒：",
+                prompt = "请根据我的描述整理提醒标题、备注和时间（说了几点就按几点，不要自己换算秒数），然后调用 phone_remind 为我安排一条手机本地提醒：",
                 category = "daily",
                 toolHints = listOf("phone_remind"),
             ),

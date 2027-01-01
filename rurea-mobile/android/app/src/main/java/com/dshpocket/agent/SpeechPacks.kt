@@ -25,31 +25,43 @@ internal class SpeechPacks private constructor(context: Context) {
         fun get(context: Context) = instance ?: synchronized(this) { instance ?: SpeechPacks(context.applicationContext).also { instance = it } }
         val preset = SpeechPackManifest("中文普通话 · 小型", "https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip", "3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba", 43898754)
         private const val runtimeUrl = "https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar"
+        private const val runtimeBytes = 13472638L
+        private const val runtimeDigest = "ab2f8b91ac8051561aa325546b35fed9a68b36b8121bac5c6fb927525c4adfad"
+        /** What really comes over the line: the recogniser itself belongs to it. */
+        val presetDownload = preset.bytes + runtimeBytes
+        private const val KEEP_PARTS_MS = 7L * 24 * 3600 * 1000
         private val hashes = mapOf("arm64-v8a" to "06965ebb4e5eb3a9e4a815755e178d9553392e3fe8d3d368ac46952ad3694173",
             "armeabi-v7a" to "a89defe2b093be392c793fd9fe21c65dd0a86818de9e42eef51b76db92549181",
             "x86" to "ecc56ef0a441f2bab6ff34401f4b6935576fd58e9f41d207026efabd748b3982",
             "x86_64" to "139c42691fae9f5a65c390c0a1311fac1fc9119be662469f32e1af6cefbe496f")
     }
-    private val store = OfflineSpeechPackStore(File(context.noBackupFilesDir, "speech-packs"))
+    private val root = File(context.noBackupFilesDir, "speech-packs")
+    private val store = OfflineSpeechPackStore(root)
+    /** Half-finished downloads, by checksum. */
+    private val parts = File(root, "parts").also { dir ->
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > KEEP_PARTS_MS }?.forEach(File::delete)
+    }
     private val abi = Build.SUPPORTED_ABIS.first { it in hashes }
     private var modelDigest: String? = null
     private val busy = AtomicBoolean(false)
-    @Volatile private var cancelled = false
+    @Volatile var cancelled = false; private set
+    @Volatile private var waiting = false
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile var progress = 0L; private set
     @Volatile var total = 0L; private set
     @Volatile private var installed = store.manifest()?.name.orEmpty()
     @Volatile private var size = store.diskBytes()
-    fun state() = JSONObject().put("installed", installed).put("bytes", size).put("busy", busy.get()).put("progress", progress).put("total", total)
+    fun state() = JSONObject().put("installed", installed).put("bytes", size).put("busy", busy.get()).put("progress", progress).put("total", total).put("waiting", waiting)
     fun available() = installed.isNotEmpty()
     @Synchronized fun reserve(): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         cancelled = false; progress = 0; total = 0
         return true
     }
-    fun finishInstall() { connection = null; busy.set(false) }
+    fun finishInstall() { connection = null; waiting = false; if (cancelled) parts.deleteRecursively(); busy.set(false) }
     fun cancel() { cancelled = true; connection?.disconnect() }
     private fun checkActive() { check(!cancelled) { "安装已取消" } }
+    /** [read] gets the whole answer. For the big files see [fetch]. */
     private fun <T> download(url: String, limit: Long, read: (InputStream) -> T): T {
         val http = URL(url).openConnection() as HttpURLConnection
         connection = http
@@ -58,6 +70,27 @@ internal class SpeechPacks private constructor(context: Context) {
             checkActive(); require(http.responseCode == 200 && http.contentLengthLong <= limit) { "下载失败或超过大小上限" }
             return http.inputStream.use(read)
         } finally { http.disconnect(); if (connection === http) connection = null }
+    }
+    private fun fetch(url: String, bytes: Long, sha256: String, progress: (Long) -> Unit): File {
+        val part = File(parts, sha256)
+        PackDownload(open = { offset ->
+            val http = URL(url).openConnection() as HttpURLConnection
+            connection = http
+            http.connectTimeout = 10000; http.readTimeout = 15000; http.instanceFollowRedirects = false
+            http.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) http.setRequestProperty("Range", "bytes=$offset-")
+            checkActive()
+            when (val code = http.responseCode) {
+                200, 206 -> { waiting = false; PackDownload.Piece(if (code == 206) offset else 0, http.inputStream) }
+                in 500..599, 408, 429 -> throw java.io.IOException("HTTP $code")
+                else -> throw IllegalArgumentException(PackDownload.REFUSED)
+            }
+        }, active = ::checkActive, wait = { ms ->
+            waiting = true
+            val until = android.os.SystemClock.elapsedRealtime() + ms
+            while (android.os.SystemClock.elapsedRealtime() < until) { checkActive(); Thread.sleep(200) }
+        }).fetch(part, bytes, sha256, progress)
+        return part
     }
     fun manifest(raw: String): SpeechPackManifest {
         val source = raw.trim()
@@ -68,7 +101,7 @@ internal class SpeechPacks private constructor(context: Context) {
         } }
     }
     fun install(m: SpeechPackManifest, local: (() -> InputStream)?) {
-        checkActive(); total = m.bytes
+        checkActive(); total = m.bytes + runtimeBytes
         run {
             val install: (InputStream) -> Unit = { input ->
                 store.install(m, input, { n -> checkActive(); progress = maxOf(progress, n) }) { data ->
@@ -76,9 +109,8 @@ internal class SpeechPacks private constructor(context: Context) {
                     if (!lib.exists()) {
                         lib.parentFile!!.mkdirs()
                         val archive = File(data.parentFile, "runtime.tmp")
-                        total = m.bytes + 13472638
-                        download(runtimeUrl, 13472638) { source -> SpeechPackIO.verified(source, archive, 13472638,
-                            "ab2f8b91ac8051561aa325546b35fed9a68b36b8121bac5c6fb927525c4adfad") { n -> checkActive(); progress = m.bytes + n } }
+                        val part = fetch(runtimeUrl, runtimeBytes, runtimeDigest) { n -> progress = m.bytes + n }
+                        check(part.renameTo(archive))
                         ZipFile(archive).use { zip -> zip.getInputStream(zip.getEntry("jni/$abi/libvosk.so")).use { source ->
                             lib.outputStream().use { SpeechPackIO.copy(source, it, 12L * 1024 * 1024) { checkActive() } }
                         } }
@@ -89,7 +121,8 @@ internal class SpeechPacks private constructor(context: Context) {
                     }
                 }
             }
-            if (local != null) local().use(install) else download(m.url, m.bytes, install)
+            if (local != null) local().use(install) else fetch(m.url, m.bytes, m.sha256) { n -> progress = n }.inputStream().use(install)
+            parts.deleteRecursively()
             installed = m.name; size = store.diskBytes()
         }
     }
@@ -111,7 +144,7 @@ internal class SpeechPacks private constructor(context: Context) {
     }
     fun uninstall() {
         check(busy.compareAndSet(false, true)) { "请先取消安装" }
-        try { synchronized(this) { if (modelDigest != null) SpeechDecoder.release(); modelDigest = null; store.uninstall(); installed = ""; size = 0 } }
+        try { synchronized(this) { if (modelDigest != null) SpeechDecoder.release(); modelDigest = null; store.uninstall(); parts.deleteRecursively(); installed = ""; size = 0 } }
         finally { busy.set(false) }
     }
 }

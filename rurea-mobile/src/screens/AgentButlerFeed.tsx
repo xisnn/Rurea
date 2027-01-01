@@ -130,6 +130,8 @@ export interface AgentButlerFeedProps {
   latestEventSummary: string | null;
   liveDeliverableCount: number;
   showTimelineA11yNotice: boolean;
+  /** 回答里说要先开无障碍，而它还没连上 */
+  offerAccessibility: boolean;
   runFailurePlan: AgentRecoveryPlan | null;
   actionErrorPlan: AgentRecoveryPlan | null;
   /** 出错的是发送时，那条没发出去的消息 */
@@ -231,6 +233,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   latestEventSummary,
   liveDeliverableCount,
   showTimelineA11yNotice,
+  offerAccessibility,
   runFailurePlan,
   actionErrorPlan,
   actionErrorGoal,
@@ -782,6 +785,17 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
           ) : null}
 
           </HandScope>
+
+          {offerAccessibility ? (
+            <View style={[styles.systemCard, styles.attentionCard]}>
+              <Text style={styles.systemText}>看屏幕、替你点按钮，要先打开无障碍里的 Rurea。不开也能聊天和做文件。</Text>
+              <View style={styles.actions}>
+                <Pressable onPress={() => void onOpenAccessibility()} accessibilityRole="button" style={styles.brandBtn}>
+                  <Text style={styles.brandBtnText}>去打开无障碍</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {compactVisibility.showUsagePill && !running && formatTokenUsage(snapshot?.usage) ? (
             <View style={styles.usagePillWrap}>

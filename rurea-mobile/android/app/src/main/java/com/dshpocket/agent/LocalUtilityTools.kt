@@ -14,6 +14,7 @@ import android.os.Looper
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.HalfSaid
 import com.dshpocket.agent.core.LocalActionUrlPolicy
+import com.dshpocket.agent.core.LocalMoment
 import com.dshpocket.agent.core.NearNotes
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
@@ -290,27 +291,31 @@ class LocalUtilityTools(
         override val risk = ToolRisk.WRITE
         override val spec = ToolSpec(
             name = "phone_remind",
-            description = "Schedule an offline local Android notification reminder between 5 seconds and 7 days (requires user approval).",
+            description = "Schedule an offline local Android notification reminder between 5 seconds and 7 days (requires user approval). " +
+                "For a clock time, also one before an appointment, give `at`; only for \"in 10 minutes\" give delaySeconds. Never count the seconds to a clock time yourself.",
             parameters = mapOf(
                 "type" to "object",
                 "properties" to mapOf(
                     "title" to mapOf("type" to "string", "description" to "Short reminder title (1-80 chars)."),
                     "body" to mapOf("type" to "string", "description" to "Optional reminder note (up to 400 chars)."),
-                    "delaySeconds" to mapOf("type" to "integer", "description" to "Seconds until reminder fires (5..604800)."),
+                    "at" to mapOf("type" to "string", "description" to "Local time on this phone as ${LocalMoment.FORMAT}."),
+                    "delaySeconds" to mapOf("type" to "integer", "description" to "Seconds from now (5..604800), instead of at."),
                 ),
-                "required" to listOf("title", "delaySeconds"),
+                "required" to listOf("title"),
             ),
         )
 
         override fun execute(call: ToolCall): ToolOutput {
             val title = call.arguments["title"] as? String
             val body = (call.arguments["body"] as? String).orEmpty()
-            val delayNum = call.arguments["delaySeconds"] as? Number
-                ?: return ToolOutput(ToolStatus.ERROR, "argument delaySeconds must be a number")
+            val delay = call.arguments["delaySeconds"] as? Number
+            val at = call.arguments["at"]
+            if ((delay == null) == (at == null)) return ToolOutput(ToolStatus.ERROR, "give either at (${LocalMoment.FORMAT}) or delaySeconds")
             val saved = reminders.schedule(
                 title = title ?: "",
                 body = body,
-                delaySeconds = delayNum.toLong(),
+                delaySeconds = delay?.toLong() ?: 0,
+                at = at?.let { LocalMoment.of(it, "at") },
             )
             val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA)
             val triggerText = fmt.format(Date(saved.optLong("triggerAt")))

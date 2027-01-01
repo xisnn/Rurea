@@ -383,6 +383,10 @@ export function makeSettingsStyles(tv: ReturnType<typeof useTheme>) {
     connectActionRow: {
       marginTop: tv.space.md,
     },
+    nextActionRow: {
+      marginTop: tv.space.md,
+      marginHorizontal: HIG_INSET_MARGIN,
+    },
     primaryFullBtn: {
       width: '100%',
       minHeight: 46,

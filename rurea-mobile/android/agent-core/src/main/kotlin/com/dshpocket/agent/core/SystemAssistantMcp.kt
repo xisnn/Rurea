@@ -24,6 +24,8 @@ package com.dshpocket.agent.core
  */
 object SystemAssistantMcp {
     const val PACK = "system_assistant"
+    /** The built-in skill that explains the pack. */
+    const val SKILL = "system-assistant-mcp"
     const val HARD_DENIED = "ASSISTANT_ACTION_HARD_DENIED"
     const val NO_RESULT = "ASSISTANT_NO_RESULT"
     const val COST_ROUTING_GUIDE = "国内天气/资讯/系统/米家/捷径首选 assistant_*；精确 URL/外文或 ASSISTANT_NO_RESULT 再 web_*；仅深度操作 App 用 phone_*。"

@@ -194,3 +194,8 @@ export function statusCardProblem(list: readonly Precondition[]): Precondition |
 export function subPageProblems(list: readonly Precondition[]): Precondition[] {
   return list.filter((item) => item.statusCardExcluded);
 }
+
+/** 只截某一个应用的窗口是 Android 14 才有的本事，「帮我拟回复」和双击收集都靠它 */
+export function readsOneWindow(version: string | number): boolean {
+  return Number(version) >= 34;
+}

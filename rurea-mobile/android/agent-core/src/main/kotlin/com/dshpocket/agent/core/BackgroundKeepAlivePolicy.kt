@@ -29,11 +29,14 @@ object BackgroundKeepAlivePolicy {
     fun interruption(run: RunSnapshot): String? {
         if (run.sessionId == null || run.interruptionReported || run.phase != RunPhase.INTERRUPTED ||
             run.reason?.startsWith("process-interrupted:") != true) return null
-        val completed = run.events.filter { it.type == "tool_finished" && it.status == "OK" }
-            .takeLast(4).mapNotNull { it.toolName }.map { StopSummaryBuilder.label(it) }
-        val progress = if (completed.isEmpty()) "尚无已完成的操作记录。" else "最近完成了" + completed.joinToString("、") + "。"
-        val hint = if (run.requiresReconciliation) "最后一次操作的结果待核对，请先查看现场，再决定是否继续。"
-            else if (RunRecovery.isResumable(run)) "可在运行记录里点「续跑」，从已记录的进度继续。" else "可在这里重新发送任务。"
-        return "上次运行因进程退出而中断，停在第 " + run.step.coerceAtLeast(1) + " 步。" + progress + "\n" + hint
+        val completed = linkedMapOf<String, Int>()
+        run.events.filter { it.type == "tool_finished" && it.status == "OK" }.mapNotNull { it.toolName }
+            .forEach { name -> StopSummaryBuilder.label(name).let { completed[it] = (completed[it] ?: 0) + 1 } }
+        val progress = if (completed.isEmpty()) "还没有做完的步骤。"
+            else "已经做过" + completed.entries.toList().takeLast(4).joinToString("、") { (action, count) -> "$action $count 次" } + "。"
+        // Going on by word works in every chat. The button for it is on a page of the settings nobody finds from here.
+        val hint = if (run.requiresReconciliation) "最后一步做没做成还不清楚，请先看一眼，再决定要不要继续。"
+            else if (RunRecovery.isResumable(run)) "说「继续」，就接着做。" else "需要的话，请重新发一次任务。"
+        return "任务被打断了：Rurea 被划掉或被系统关掉，停在第 " + run.step.coerceAtLeast(1) + " 步。" + progress + "\n" + hint
     }
 }

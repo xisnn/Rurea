@@ -45,6 +45,7 @@ import {
   type WebSearchProviderPreset,
 } from '../core/agentUi';
 import { getModelThinkingSpec } from '../core/modelThinking';
+import { modelAddressProblem, tidyModelAddress } from '../core/modelAddress';
 import { connectionRecordFor } from '../core/onboarding';
 import { haptic } from '../design/haptics';
 import { useTheme } from '../design/theme';
@@ -64,19 +65,6 @@ const SHORT_LABEL: Record<AgentProtocol, string> = {
   ANTHROPIC: 'Claude',
   GEMINI: 'Gemini',
 };
-
-function cloudBaseUrlAllowed(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol === 'https:') return true;
-    return (
-      parsed.protocol === 'http:' &&
-      ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(parsed.hostname)
-    );
-  } catch {
-    return false;
-  }
-}
 
 export interface SettingsInitialModelBundle {
   revision: number;
@@ -133,6 +121,10 @@ export function AgentSettingsModelPage({
   const [fetchingCatalog, setFetchingCatalog] = useState(false);
   const [catalogFallback, setCatalogFallback] = useState(false);
   const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
+  /** 「一键连接」自己的问题就写在按钮下面，写到页尾没人看得见 */
+  const [connectError, setConnectError] = useState<string | null>(null);
+  /** 初次设置里模型已经连通：等用户看完勾选再自己往下走 */
+  const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<AgentConnectionTestResult | null>(null);
@@ -608,16 +600,23 @@ export function AgentSettingsModelPage({
     }
   }, [webAllowLanHttp, webApiKey, webCustomUrl, webProvider]);
 
+  /** 检查前先把中文标点改过来，改了也写回输入框，让人看见用的是哪个地址 */
+  const checkedAddress = useCallback(() => {
+    const url = tidyModelAddress(effectiveBaseUrl);
+    if (url !== effectiveBaseUrl) setBaseUrl(url);
+    return { url, problem: modelAddressProblem(url) };
+  }, [effectiveBaseUrl]);
+
   const save = useCallback(async () => {
-    const url = effectiveBaseUrl.trim();
+    const { url, problem } = checkedAddress();
     const name = effectiveModel.trim() || enabledModels[0] || '';
     const displayLabel =
       profileName.trim() ||
       (activePreset.id !== 'custom' ? activePreset.name : '') ||
       name ||
       '自定义服务商';
-    if (!cloudBaseUrlAllowed(url)) {
-      setError(url ? '服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1' : '请先填写服务地址');
+    if (problem) {
+      setError(problem);
       return;
     }
     if (!name) {
@@ -710,15 +709,10 @@ export function AgentSettingsModelPage({
   ]);
 
   const connectAndFetchModels = useCallback(async () => {
-    const url = effectiveBaseUrl.trim();
-    if (!cloudBaseUrlAllowed(url)) {
-      setError(url ? '服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1' : '请先填写服务地址');
-      return;
-    }
-    if (!effectiveHasKey && !cleanApiKey(apiKey)) {
-      setError('请先填写 API Key');
-      return;
-    }
+    const { url, problem } = checkedAddress();
+    const missing = problem ?? (!effectiveHasKey && !cleanApiKey(apiKey) ? '请先填写 API Key' : null);
+    setConnectError(missing);
+    if (missing) return;
     setFetchingCatalog(true);
     setError(null);
     setSaved(false);
@@ -783,7 +777,7 @@ export function AgentSettingsModelPage({
       if (savedProfile?.hasKey) {
         if (onModelVerified) {
           const probe = await probeAndRecord(effectiveProtocol, url, preferred, savedProfile.id, null);
-          if (probe.ok) onModelVerified();
+          if (probe.ok) setVerified(true);
           else setCatalogNotice(probe.errorCode === 'http-402'
             ? '密钥没问题，但账户余额不足。到服务商官网充值后，再点一次连接。'
             : '模型列表已保存，但连接测试未通过，请检查密钥与模型权限后重试');
@@ -888,10 +882,10 @@ export function AgentSettingsModelPage({
   );
 
   const testConnection = useCallback(async () => {
-    const url = effectiveBaseUrl.trim();
+    const { url, problem } = checkedAddress();
     const name = effectiveModel.trim();
-    if (!cloudBaseUrlAllowed(url)) {
-      setError(url ? 'Base URL 必须使用 HTTPS；只有 localhost / 127.0.0.1 可用 HTTP 做本地测试' : '请先填写服务地址');
+    if (problem) {
+      setError(problem);
       return;
     }
     if (!name) {
@@ -899,7 +893,7 @@ export function AgentSettingsModelPage({
       return;
     }
     await probeAndRecord(effectiveProtocol, url, name, editingProfileId ?? null, cleanApiKey(apiKey) || null);
-  }, [apiKey, editingProfileId, effectiveBaseUrl, effectiveModel, effectiveProtocol, probeAndRecord]);
+  }, [apiKey, checkedAddress, editingProfileId, effectiveModel, effectiveProtocol, probeAndRecord]);
 
   const probeFailurePlan = useMemo(() => {
     if (!probeResult || probeResult.ok) return null;
@@ -1130,8 +1124,10 @@ export function AgentSettingsModelPage({
               onChangeText={(value) => {
                 setBaseUrl(value);
                 setSaved(false);
+                setConnectError(null);
                 setProbeResult(null);
               }}
+              onBlur={() => { void checkedAddress(); }}
               placeholder={activePresetId === 'custom' ? '例如 https://你的地址/v1' : PROTOCOL_DEFAULT_BASE[effectiveProtocol]}
               placeholderTextColor={tv.colors.textFaint}
               autoCapitalize="none"
@@ -1185,9 +1181,10 @@ export function AgentSettingsModelPage({
             onChangeText={(value) => {
               setApiKey(value);
               setSaved(false);
+              setConnectError(null);
               setProbeResult(null);
             }}
-            placeholder={effectiveHasKey ? '留空沿用已保存密钥；填入新密钥可替换' : activePreset.keyPlaceholder}
+            placeholder={effectiveHasKey ? '留空就用已存的 Key' : activePreset.keyPlaceholder}
             placeholderTextColor={tv.colors.textFaint}
             autoCapitalize="none"
             autoCorrect={false}
@@ -1224,6 +1221,7 @@ export function AgentSettingsModelPage({
             </Text>
           </Pressable>
         </View>
+        {connectError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{connectError}</Text> : null}
         <Text style={styles.hint}>
           填入密钥后一键连接：自动拉取该服务商全部可用模型并默认全部启用，同时在后台完成看图与工具能力自检。
         </Text>
@@ -1303,6 +1301,13 @@ export function AgentSettingsModelPage({
           <View style={styles.noticeBox}>
             <View style={styles.noticeDot} />
             <Text style={styles.notice}>{catalogNotice}</Text>
+          </View>
+        ) : null}
+        {verified && onModelVerified ? (
+          <View style={styles.nextActionRow}>
+            <Pressable onPress={onModelVerified} accessibilityRole="button" style={[styles.primaryBtn, styles.primaryFullBtn]}>
+              <Text style={styles.primaryText}>模型连通了，下一步</Text>
+            </Pressable>
           </View>
         ) : null}
 

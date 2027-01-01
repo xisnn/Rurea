@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL_PROVIDER_PRESETS, chooseDefaultModel } from '../src/core/agentUi.ts';
 import { cleanApiKey, maskApiKey, recognizeApiKey } from '../src/core/apiKeys.ts';
-import { classifyAgentFailure } from '../src/core/agentRecovery.ts';
+import { asksForAccessibility, classifyAgentFailure } from '../src/core/agentRecovery.ts';
+import { modelAddressProblem, tidyModelAddress } from '../src/core/modelAddress.ts';
+import { readsOneWindow } from '../src/core/settingsPreflight.ts';
+import { sheetColumnWidths } from '../src/core/sheetColumns.ts';
+import { addSharedText } from '../src/core/sharedComposer.ts';
 import { getModelThinkingSpec } from '../src/core/modelThinking.ts';
 import { componentHarness } from './support/component-harness.mjs';
 
@@ -155,4 +159,43 @@ test('an entry that is there already keeps its address when it is changed by han
   const { h } = await openGuide({ text: '', reads: 0 }, [], bundle, false);
   h.button('选择服务商 自定义').props.onPress(); h.render();
   assert.equal(h.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '模型服务地址').props.value, 'https://api.deepseek.com/v1');
+});
+
+test('an address typed with Chinese punctuation is put right, and a wrong one is called by its name', () => {
+  for (const typed of ['https：//api.deepseek.com/v1', 'https：／／api。deepseek。com／v1', ' https:、、api.deepseek.com、v1 ']) {
+    assert.equal(tidyModelAddress(typed), 'https://api.deepseek.com/v1', typed);
+  }
+  assert.equal(modelAddressProblem('https://api.deepseek.com/v1'), null);
+  assert.equal(modelAddressProblem('http://127.0.0.1:8080/v1'), null);
+  assert.match(modelAddressProblem(''), /请先填写/);
+  assert.match(modelAddressProblem('api.deepseek.com/v1'), /https:\/\/ 开头/);
+  assert.match(modelAddressProblem('https://'), /打不开/);
+  assert.match(modelAddressProblem('http://api.deepseek.com'), /必须使用 HTTPS/);
+});
+
+test('shared text goes into the draft, and only a text too long for it is attached as well', () => {
+  assert.deepEqual(addSharedText('帮我总结', ' 一段文字 ', 100), { draft: '帮我总结\n一段文字', whole: true });
+  assert.deepEqual(addSharedText('', '一二三四五', 3), { draft: '一二三', whole: false });
+  assert.deepEqual(addSharedText('草稿', '  ', 3), { draft: '草稿', whole: true });
+});
+
+test('the button for accessibility comes when it is off and her answer is about it', () => {
+  const said = { role: 'assistant', text: '要先打开无障碍，我才能看到屏幕。' };
+  assert.equal(asksForAccessibility(false, said), true);
+  assert.equal(asksForAccessibility(true, said), false);
+  assert.equal(asksForAccessibility(undefined, said), false);
+  assert.equal(asksForAccessibility(false, { role: 'user', text: '无障碍是什么' }), false);
+  assert.equal(asksForAccessibility(false, { role: 'assistant', text: '好了' }), false);
+});
+
+test('a column is as wide as its longest words, within reason', () => {
+  const [name, price, note] = sheetColumnWidths([['项目', '金额', '备注'], ['有机牛奶和两盒草莓', '12.00', '很'.repeat(80)], ['合计']], 130, 13);
+  assert.ok(name >= 9 * 13, String(name));
+  assert.equal(price, 120);
+  assert.equal(note, 260);
+  assert.deepEqual(sheetColumnWidths([], 360, 13), [120]);
+});
+
+test('reading one window of another app starts with Android 14', () => {
+  assert.deepEqual([31, 33, 34, 36].map(readsOneWindow), [false, false, true, true]);
 });

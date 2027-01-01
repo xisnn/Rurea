@@ -3,12 +3,13 @@ import { HandCard } from './HandCard';
 import { MotionPressable as Pressable } from './MotionPressable';
 import { switchColors } from '../design/switchColors';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Switch, Text, tr } from '../i18n/native';
 import { HIG_GROUP_RADIUS, HIG_INSET_MARGIN } from '../design/higLayout';
 import { useTheme } from '../design/theme';
 import { settingsText } from '../core/settingsStrings';
 import { supportsFloatingCapsule } from '../core/agent';
+import { readsOneWindow } from '../core/settingsPreflight';
 import { getOutpostAgentNative } from '../core/outpostBridge';
 import { FOCUS_KEYS } from '../core/settingsFocus';
 import { DangerSwitchCard, SettingsCard, SettingsRow } from './SettingsRows';
@@ -119,7 +120,8 @@ export function AppAccessPanel({ section = 'apps' }: { section?: 'phone' | 'apps
         first
         icon="capsule"
         title={settingsText('lowrisk.capsule.title')}
-        subtitle="贴边查看任务，双击收集当前屏幕"
+        subtitle={readsOneWindow(Platform.Version) ? '贴边查看任务，双击收集当前屏幕'
+          : '贴边查看任务、按住说话。双击收集屏幕和「帮我拟回复」要 Android 14 以上，这台手机用不了'}
         trailing="switch"
         checked={capsule}
         busy={capsuleSaving}

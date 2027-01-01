@@ -18,6 +18,7 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.Data
 import android.provider.MediaStore.Images.Media
+import com.dshpocket.agent.core.LocalMoment
 import com.dshpocket.agent.core.PhoneDataPolicy
 import com.dshpocket.agent.core.Workspace
 import org.json.JSONArray
@@ -53,12 +54,14 @@ internal class AndroidPhoneData(private val context: Context, private val before
             Instances.CALENDAR_DISPLAY_NAME), "${Instances.BEGIN} < ? AND ${Instances.END} > ?", arrayOf(window.end.toString(), window.start.toString()),
             "${Instances.BEGIN} ASC, ${Instances.EVENT_ID} ASC").use { cursor ->
             while (rows.length() < window.limit && cursor.nextAllowed()) {
-                rows.put(JSONObject().put("title", cursor.getString(0).orEmpty()).put("startMs", cursor.getLong(1)).put("endMs", cursor.getLong(2))
+                rows.put(JSONObject().put("title", cursor.getString(0).orEmpty())
+                    .put("start", LocalMoment.text(cursor.getLong(1))).put("end", LocalMoment.text(cursor.getLong(2))).put("startMs", cursor.getLong(1)).put("endMs", cursor.getLong(2))
                     .put("location", cursor.getString(3).orEmpty()).put("calendar", cursor.getString(4).orEmpty()))
                 onItem()
             }
         }
-        return JSONObject().put("events", rows)
+        // "No events" is only worth something with the days it is about.
+        return JSONObject().put("from", LocalMoment.text(window.start)).put("to", LocalMoment.text(window.end)).put("events", rows)
     }
 
     fun create(event: PhoneDataPolicy.Event): JSONObject {
@@ -79,6 +82,7 @@ internal class AndroidPhoneData(private val context: Context, private val before
         val uri = resolver.insert(Events.CONTENT_URI, values) ?: throw IOException("日历未保存")
         val id = ContentUris.parseId(uri)
         val result = JSONObject().put("eventId", id).put("calendar", cal.second)
+            .put("start", LocalMoment.text(event.start)).put("end", LocalMoment.text(event.end))
         val minutes = event.remind ?: return result
         // The entry is there already. Say so if only its reminder is missing, or the model would create it again.
         val saved = runCatching {

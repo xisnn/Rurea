@@ -14,7 +14,8 @@ object ToolPacks {
             "An HTML file in the workspace is not a mini app. A script, a program for a computer, or a page or document the user wants as a file is not one either.",
         // Without this line the model opened the calendar app and turned its date wheel by hand, one approval per turn.
         "data" to "data reads the phone's own calendar, contacts and photos and adds calendar entries directly (日历、日程、联系人、相册). " +
-            "To look up, add or check an appointment, find a contact or fetch a photo, use this pack; do not open and tap the calendar, contacts or gallery app for it.")
+            "To look up, add or check an appointment, find a contact or fetch a photo, use this pack; do not open and tap the calendar, contacts or gallery app for it.",
+        "schedule" to "schedule holds phone_remind, a reminder that rings at a minute the user names (明早九点叫我, 两小时后提醒我), and schedule_task, work you do by yourself later or regularly.")
     const val SYSTEM_ASSISTANT = "system_assistant"
     fun owner(name: String): String? = when {
         name == "video_inspect" -> "media"

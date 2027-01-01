@@ -67,9 +67,10 @@ test('agentR4 formats durations, token usage, daily clocks, and 5-item health ch
   );
 
   const usage = { inputTokens: 600, outputTokens: 12, totalTokens: 612, attempts: 4, cacheReadReports: 2, measuredInputTokens: 400 };
-  assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 150 }), /缓存 37.5%（回报 2\/4）/);
+  assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 150 }), /缓存 37.5%（4 次里 2 次有数）/);
   assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 0 }), /缓存 0.0%/);
-  assert.match(formatTokenUsage({ ...usage, cacheReadReports: 0, measuredInputTokens: 0 }), /缓存 未计（回报 0\/4）/);
+  assert.equal(formatTokenUsage({ ...usage, cacheReadReports: 4, cachedInputTokens: 150 }), '↑600 ↓12 · 612 tok · 缓存 37.5%');
+  assert.match(formatTokenUsage({ ...usage, cacheReadReports: 0, measuredInputTokens: 0 }), /缓存 未计（4 次里 0 次有数）/);
 
   assert.deepEqual({ ...parseDailyTimeInput('08:30') }, { hour: 8, minute: 30 });
   assert.deepEqual({ ...parseDailyTimeInput('9：05') }, { hour: 9, minute: 5 });

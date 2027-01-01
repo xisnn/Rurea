@@ -76,5 +76,11 @@ internal fun phoneCapabilityPrompt(phoneToolsConnected: Boolean): String = if (p
         "Ignore any earlier messages in this conversation claiming accessibility was disabled or unavailable."
 } else {
     "\n\nLive device capability status for this turn: Accessibility screen-control service is NOT currently connected, " +
-        "so phone_* screen-control tools are unavailable in this turn (workspace and standalone local tools remain available)."
+        "so phone_* screen-control tools are unavailable in this turn (workspace and standalone local tools remain available). " +
+        "When a request needs them, say in one sentence that the accessibility switch (无障碍) has to be turned on first: the app shows a button that opens it."
 }
+
+/** The pack for the screen is only opened for a task. Without this line a newcomer was told at once that reading the screen works. */
+internal fun screenOffPrompt(phoneToolsConnected: Boolean): String = if (phoneToolsConnected) "" else
+    "\nThe accessibility switch (无障碍) is off now. Until the user turns it on, you cannot read the screen or operate other apps, and the skill /screen does not work. " +
+        "When you say what you can do, leave these out or say that they need the switch first."

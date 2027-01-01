@@ -479,7 +479,7 @@ export function VoiceCallScreen({focused}: {focused: boolean}) {
           <Text style={[styles.statusPillText, {color: violet}]}>{call.status}</Text>
         </View>}
         {!!line && <Text raw numberOfLines={3} ellipsizeMode="tail" style={[styles.subtitle, {color: ink}]}>{line}</Text>}
-        {call.status?.includes('离线语音包') && call.state === 'Listening' && <Pressable accessibilityRole="button" feedback="button"
+        {call.status?.includes('安装离线语音包') && call.state === 'Listening' && <Pressable accessibilityRole="button" feedback="button"
           onPress={() => nav.push('SpeechSettings')} style={styles.packLink}><Text style={{color: violet}}>安装离线语音包  ›</Text></Pressable>}
       </View>}
       <View style={styles.buttons}>{control('静音', 'mute', call.muted)}{control('挂断', 'end')}{control('扬声器', 'speaker', call.speaker)}</View>

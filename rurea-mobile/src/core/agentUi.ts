@@ -412,8 +412,8 @@ export function summarizeApprovalAction(
 
   const previewArgs = approval.toolName === 'phone_calendar_create' ? [
     { label: '标题', value: String(args.title ?? '') },
-    { label: '开始', value: new Date(Number(args.startMs)).toLocaleString() },
-    { label: '结束', value: new Date(Number(args.endMs)).toLocaleString() },
+    { label: '开始', value: typeof args.start === 'string' ? args.start : new Date(Number(args.startMs)).toLocaleString() },
+    { label: '结束', value: typeof args.end === 'string' ? args.end : new Date(Number(args.endMs)).toLocaleString() },
     { label: '地点', value: String(args.location || '未指定'), ours: !args.location },
     ...(typeof args.remindMinutes === 'number' ? [{ label: '提醒', value: reminderWords(args.remindMinutes), ours: true }] : []),
   ] : approval.target ? approval.target.rows.map(row => ({ ...row, value: formatArgValue(row.value, 90) })) : Object.entries(args)

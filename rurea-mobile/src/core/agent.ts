@@ -517,6 +517,8 @@ export interface AgentDeliverable {
   summary: string;
   pageCount?: number;
   pageSize?: 'A4' | 'Letter';
+  /** 卡片还在，文件已经不在这台手机上（从备份恢复、或后来删掉了） */
+  missing?: boolean;
 }
 
 export interface AgentPptSlideOutline {

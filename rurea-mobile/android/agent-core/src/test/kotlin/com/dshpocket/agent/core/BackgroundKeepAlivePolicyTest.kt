@@ -33,18 +33,25 @@ class BackgroundKeepAlivePolicyTest {
         val store = FileRunStore(root)
         store.begin(RunSpec("r23", "文档整理", sessionId = "original"))
         store.step("r23", 3)
-        store.recordEvent("r23", RunEventRecord(1,"tool_finished", "workspace_write", "OK", "private text"))
+        for (at in 1..3) store.recordEvent("r23", RunEventRecord(at, "tool_finished", "workspace_write", "OK", "private text"))
         store.toolStarted("r23", "c", "phone_type", "hash", true)
         val cold = FileRunStore(root)
         val interrupted = RunRecovery.recover(cold)!!
         assertEquals("original", interrupted.sessionId)
         val note = BackgroundKeepAlivePolicy.interruption(interrupted)!!
-        assertTrue(note.contains("第 3 步") && note.contains("写入工作区") && note.contains("待核对"))
+        assertEquals("任务被打断了：Rurea 被划掉或被系统关掉，停在第 3 步。已经做过写文件 3 次。\n最后一步做没做成还不清楚，请先看一眼，再决定要不要继续。", note)
         assertFalse(note.contains("private text"))
         cold.markInterruptionReported("r23")
         val after = FileRunStore(root).snapshot("r23")!!
         assertNull(BackgroundKeepAlivePolicy.interruption(after))
         assertTrue(after.requiresReconciliation)
+    }
+    @Test fun namesAWayToGoOnThatExists() {
+        val cut = RunSnapshot("r", RunPhase.INTERRUPTED, reason = "process-interrupted: gone", sessionId = "s", goal = "写六张卡片", step = 2,
+            events = listOf(RunEventRecord(1, "tool_finished", "web_search", "OK", ""), RunEventRecord(2, "tool_finished", "workspace_write", "OK", "")))
+        val note = BackgroundKeepAlivePolicy.interruption(cut)!!
+        assertTrue(note, "查阅网页 1 次、写文件 1 次" in note && note.endsWith("说「继续」，就接着做。"))
+        assertTrue("重新发一次" in BackgroundKeepAlivePolicy.interruption(cut.copy(goal = null))!!)
     }
     @Test fun historicalOrCleanlyStoppedRunsStaySilent() {
         val run = RunSnapshot("old", RunPhase.INTERRUPTED, reason = "process-interrupted: run was not resumed")
