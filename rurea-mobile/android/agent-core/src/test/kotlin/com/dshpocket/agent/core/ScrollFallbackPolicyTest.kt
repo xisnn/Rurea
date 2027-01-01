@@ -59,9 +59,15 @@ class ScrollFallbackPolicyTest {
 
     @Test fun aShortStepIsMeasuredOnTheWordsThatStay() {
         assertEquals(570, ScrollFallbackPolicy.moved(page(2), page(5)))
-        assertEquals("backwards as well", 570, ScrollFallbackPolicy.moved(page(5), page(2)))
+        assertEquals("backwards as well", -570, ScrollFallbackPolicy.moved(page(5), page(2)))
         assertEquals("one of them is cut off at the edge", 570, ScrollFallbackPolicy.moved(page(2), page(5).map { if (it.label == "line 5") it.copy(top = 200, height = 20) else it }))
-        assertNull("nothing moved", ScrollFallbackPolicy.moved(page(2), page(2)))
+        // As read on a phone: every line lost one point of its height, and for that no way was found at all.
+        val edge = listOf(ScrollFallbackPolicy.Mark("line 11", 1904, 136), ScrollFallbackPolicy.Mark("line 12", 2107, 136), ScrollFallbackPolicy.Mark("line 13", 2310, 136), ScrollFallbackPolicy.Mark("line 14", 2513, 136), ScrollFallbackPolicy.Mark("line 15", 2716, 127))
+        val later = listOf(ScrollFallbackPolicy.Mark("line 11", 1295, 137), ScrollFallbackPolicy.Mark("line 12", 1498, 137), ScrollFallbackPolicy.Mark("line 13", 1701, 137), ScrollFallbackPolicy.Mark("line 14", 1904, 137), ScrollFallbackPolicy.Mark("line 15", 2107, 137))
+        assertEquals(609, ScrollFallbackPolicy.moved(edge, later))
+        assertEquals("nothing moved", 0, ScrollFallbackPolicy.moved(page(2), page(2)))
+        assertEquals("the last crawl of a glide", 0, ScrollFallbackPolicy.moved(page(2), page(2, first = 2)))
+        assertNull("another page", ScrollFallbackPolicy.moved(page(2), listOf(ScrollFallbackPolicy.Mark("address", 0, 150))))
         assertNull("no line is on both", ScrollFallbackPolicy.moved(page(2), page(40)))
         assertNull("the same words everywhere", ScrollFallbackPolicy.moved(List(9) { ScrollFallbackPolicy.Mark("Add", it * 200, 60) }, List(9) { ScrollFallbackPolicy.Mark("Add", it * 200 + 90, 60) }))
         assertNull("one word alone may be a clock", ScrollFallbackPolicy.moved(page(2, lines = 1), page(2, first = 90, lines = 1)))
@@ -83,5 +89,16 @@ class ScrollFallbackPolicyTest {
         assertEquals(1400, whole(1400, 2580))
         assertFalse(ScrollFallbackPolicy.goesOn(0, 0, 2580))
         assertFalse(ScrollFallbackPolicy.goesOn(10, 10, 0))
+    }
+
+    @Test fun aPageIsFollowedUntilItRests() {
+        fun follow(vararg looks: List<ScrollFallbackPolicy.Mark>) = ScrollFallbackPolicy.Follow(page(2)).let { page -> looks.map { page.look(it).name.first() }.joinToString("") to page.way }
+        assertEquals("a glide", "GGGR" to 570, follow(page(3, first = 60), page(5), page(5), page(5)))
+        val torn = page(2).take(2) + page(30, lines = 11).takeLast(8)
+        assertNull(ScrollFallbackPolicy.moved(page(2), torn))
+        assertEquals("half old and half new for a moment", "GGGGR" to 570, follow(torn, torn, page(5), page(5), page(5)))
+        assertEquals("an old picture comes once more", "GGGGR" to 570, follow(page(5), page(2), page(5), page(5), page(5)))
+        assertEquals("the end of the list", "GGGGR" to 0, follow(page(2), page(2), page(2), page(2), page(2)))
+        assertEquals("a whole new page", "GGGGL" to 0, follow(page(40), page(40), page(40), page(40), page(40)))
     }
 }

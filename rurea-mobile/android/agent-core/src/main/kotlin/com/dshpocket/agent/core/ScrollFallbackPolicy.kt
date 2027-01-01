@@ -22,17 +22,43 @@ object ScrollFallbackPolicy {
     data class Mark(val label: String, val top: Int, val height: Int)
 
     /**
-     * How far the page moved between two looks, whichever way. The same words have to stand on both pictures, whole, and nearly all of
+     * How far the page moved between two looks, below nought when it went back. The same words have to stand on both pictures, whole (a browser rounds
+     * the height of a line, so it changes by a point), and nearly all of
      * them have to agree: on a page full of prices the same number turns up again in another row, and a distance taken from those once
-     * sent a list past seventy rows unseen. Bars that stay where they are say nothing. Null when it cannot be told.
+     * sent a list past seventy rows unseen. Bars that stay where they are say nothing. Nought when nearly everything is where it was, null when it cannot be told: two bars that stay while all between them is new are no sign of rest.
      */
     fun moved(before: List<Mark>, after: List<Mark>): Int? {
         fun once(marks: List<Mark>) = marks.groupBy { it.label }.filterValues { it.size == 1 }.mapValues { it.value.single() }
         val now = once(after)
-        val steps = once(before).mapNotNull { (label, old) -> now[label]?.takeIf { it.height == old.height }?.let { kotlin.math.abs(old.top - it.top) } }.filter { it > 2 }
-        val step = steps.maxByOrNull { one -> steps.count { kotlin.math.abs(it - one) <= 2 } } ?: return null
+        val old = once(before)
+        val ways = old.mapNotNull { (label, was) -> now[label]?.takeIf { kotlin.math.abs(it.height - was.height) <= 2 }?.let { was.top - it.top } }
+        val steps = ways.filter { kotlin.math.abs(it) > 2 }
+        if (steps.isEmpty()) return if (ways.size >= 2 && ways.size >= old.size * MOST_AGREE) 0 else null
+        val step = steps.maxBy { one -> steps.count { kotlin.math.abs(it - one) <= 2 } }
         val agree = steps.count { kotlin.math.abs(it - step) <= 2 }
         return step.takeIf { agree >= 2 && agree >= steps.size * MOST_AGREE }
+    }
+
+    /**
+     * Follows a page from look to look until it is at rest. While it builds new rows a look may say nothing, so the next one
+     * is awaited. Only when it stays unclear the way is lost.
+     */
+    class Follow(start: List<Mark>) {
+        enum class State { GOING, REST, LOST }
+        var last = start; private set
+        var way = 0; private set
+        private var still = 0
+        private var unclear = 0
+        /** Whether the last look could be compared. */
+        val clear get() = unclear == 0
+
+        fun look(now: List<Mark>): State {
+            val more = moved(last, now)
+            if (more == null) { still = 0; return if (++unclear >= 5) State.LOST else State.GOING }
+            unclear = 0
+            if (more != 0) { way += more; last = now; still = 0 } else still++
+            return if (still >= if (way != 0) 2 else 5) State.REST else State.GOING
+        }
     }
 
     /** A browser moves a fifth of the page at a time. Whether one more [step] still leaves a part of the first picture on the screen, so that nothing is passed over. */
@@ -40,6 +66,7 @@ object ScrollFallbackPolicy {
     private const val MOST_AGREE = .7f
     const val MOST_OF_A_PAGE = .92f
     const val MOST_STEPS = 6
+    const val MOST_LOOKS = 14
 
     fun shouldFallback(result: String, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean = result == "SCROLL_FAILED" && !sensitive && !password && !payment
     fun shouldFallbackAfterSemanticScroll(beforeFingerprint: String?, afterFingerprint: String?, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean =

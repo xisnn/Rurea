@@ -57,7 +57,7 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 8,
+  'ScrollFallbackPolicyTest.kt': 9,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 14,
   'BuddyMemoryTest.kt': 5,

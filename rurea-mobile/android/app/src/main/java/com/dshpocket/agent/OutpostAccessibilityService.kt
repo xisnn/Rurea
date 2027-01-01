@@ -987,25 +987,33 @@ class OutpostAccessibilityService : AccessibilityService() {
             !cancelRequested && it.error == null && !it.locked && !it.sensitive && it.windowId == after.windowId && it.packageName == after.packageName
         }
         if (after.windowId != before.windowId || after.packageName != before.packageName || after.sensitive || after.locked) return
-        var last = after
-        var step = ScrollFallbackPolicy.moved(marks(before), marks(after)) ?: return
-        // A list that is still gliding has not shown its step yet.
-        for (wait in 1..3) {
-            if (!ScrollFallbackPolicy.goesOn(step, step, height)) return
-            Thread.sleep(120L)
-            val now = look() ?: return
-            val more = ScrollFallbackPolicy.moved(marks(last), marks(now))
-            last = now
-            step += more ?: break
+        val ways = StringBuilder()
+        fun rest(from: List<ScrollFallbackPolicy.Mark>): ScrollFallbackPolicy.Follow? {
+            val page = ScrollFallbackPolicy.Follow(from)
+            ways.append(" |")
+            repeat(ScrollFallbackPolicy.MOST_LOOKS) {
+                Thread.sleep(90L)
+                val state = page.look(marks(look() ?: return null))
+                ways.append(' ').append(if (page.clear) page.way else "?")
+                when (state) {
+                    ScrollFallbackPolicy.Follow.State.REST -> return page
+                    ScrollFallbackPolicy.Follow.State.LOST -> return null
+                    else -> Unit
+                }
+            }
+            return null
         }
+        val start = android.os.SystemClock.elapsedRealtime()
+        var page = rest(marks(before))
+        val step = kotlin.math.abs(page?.way ?: 0)
         var total = step
-        repeat(ScrollFallbackPolicy.MOST_STEPS) {
-            if (cancelRequested || !ScrollFallbackPolicy.goesOn(total, step, height) || !list.performAction(action)) return
-            Thread.sleep(320L)
-            val now = look() ?: return
-            total += ScrollFallbackPolicy.moved(marks(last), marks(now)) ?: return
-            last = now
+        var steps = 1
+        while (page != null && steps <= ScrollFallbackPolicy.MOST_STEPS && !cancelRequested && ScrollFallbackPolicy.goesOn(total, step, height) && list.performAction(action)) {
+            page = rest(page.last) ?: break
+            if (page.way == 0) break
+            total += kotlin.math.abs(page.way); steps++
         }
+        Log.i("DshPhoneA11y", "scroll: $steps steps, $total of $height in ${android.os.SystemClock.elapsedRealtime() - start} ms$ways")
     }
 
     fun key(key: String, displayId: Int = Display.DEFAULT_DISPLAY, escape: Boolean = false): String {
