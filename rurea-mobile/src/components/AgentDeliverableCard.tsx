@@ -3,7 +3,7 @@ import { Image, Platform, StyleSheet, View, type GestureResponderEvent } from 'r
 import { Pressable as NativePressable, Text, tr } from '../i18n/native';
 
 import { agentClient, type AgentDeliverable } from '../core/agent';
-import { splitDeliverables } from '../core/deliverables';
+import { plainSummary, splitDeliverables } from '../core/deliverables';
 import { localConfiguration } from '../core/localConfiguration';
 import { noteTapPoint } from '../core/tapPoint';
 import { useDialog } from './RureaDialog';
@@ -147,7 +147,8 @@ export function AgentDeliverableCard({deliverable, onPreview, onDelete, library}
   const tv = useTheme();
   const styles = cardStyles(tv);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const { kind, name, relativePath, sizeBytes, summary, pageCount, pageSize } = deliverable;
+  const { kind, name, relativePath, sizeBytes, pageCount, pageSize } = deliverable;
+  const summary = plainSummary(deliverable.summary);
   const { pending, feedback, runAction } = useDocumentActions(relativePath);
   if (kind === 'file') {
     const FileCard = !onPreview && isHtmlOutput(deliverable) ? HtmlDeliverableCard : AgentFileDeliverableCard;

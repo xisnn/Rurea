@@ -172,7 +172,8 @@ test('R26.3: built-in document previews go through the shared floating viewer ho
 
 test('a long list of files is folded so that the answer stays on the screen', () => {
   const file = (name, kind = 'file') => ({ ...deliverable, name, kind, relativePath: name });
-  const { splitDeliverables } = loadSource('core/deliverables.ts');
+  const { plainSummary, splitDeliverables } = loadSource('core/deliverables.ts');
+  assert.equal(plainSummary('Word 文档 · 4 个标题 · 排版自检 · 1 页 · 每页至少 28995 个非空白像素'), 'Word 文档 · 4 个标题 · 排版自检 · 1 页', 'files made earlier still carry it');
   const names = list => Array.from(list, item => item.name).join();
   const three = [file('a.csv'), file('b.csv'), file('c.csv')];
   assert.equal(names(splitDeliverables(three).shown), 'a.csv,b.csv,c.csv', 'folding one away would save nothing');

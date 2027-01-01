@@ -132,4 +132,27 @@ test('a new provider shows nothing of the one in use', async () => {
   assert.match(h.text(), /未保存/);
   assert.doesNotMatch(h.text(), /已加密保存在本机/);
   assert.ok(!values().some(value => /mine/.test(value ?? '')), `nothing of the old one: ${values()}`);
+
+  // A service of one's own begins with an empty address, not with DeepSeek's.
+  const address = () => h.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '模型服务地址')?.props.value;
+  for (const first of ['DeepSeek', 'OpenAI']) {
+    h.button(`选择服务商 ${first}`).props.onPress(); h.render();
+    h.button('选择服务商 自定义').props.onPress(); h.render();
+    assert.equal(address(), '', `after ${first}`);
+    assert.doesNotMatch(h.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '模型服务地址').props.placeholder, /deepseek|openai/, 'and the grey words in it do not name one either');
+    assert.ok(!values().some(value => /deepseek|gpt/.test(value ?? '')), `no model of ${first} either: ${values()}`);
+  }
+  h.button('连接并自动拉取可用模型').props.onPress(); await turn(); h.render();
+  assert.match(h.text(), /请先填写服务地址/);
+  h.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '模型服务地址').props.onChangeText('https://own.example/v1'); h.render();
+  h.button('选择服务商 自定义').props.onPress(); h.render();
+  assert.equal(address(), 'https://own.example/v1', 'what was typed stays');
+});
+
+test('an entry that is there already keeps its address when it is changed by hand', async () => {
+  const bundle = { revision: 1, settings: null, searchCfg: null, stepCfg: null, profiles: { activeProfileId: 'mine', thinkingEffort: 'auto', profiles: [
+    { id: 'mine', name: 'mine', protocol: 'OPENAI_COMPAT', model: 'deepseek-flash', baseUrl: 'https://api.deepseek.com/v1', hasKey: true, enabledModels: ['deepseek-flash'], availableModels: ['deepseek-flash'] }] } };
+  const { h } = await openGuide({ text: '', reads: 0 }, [], bundle, false);
+  h.button('选择服务商 自定义').props.onPress(); h.render();
+  assert.equal(h.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '模型服务地址').props.value, 'https://api.deepseek.com/v1');
 });

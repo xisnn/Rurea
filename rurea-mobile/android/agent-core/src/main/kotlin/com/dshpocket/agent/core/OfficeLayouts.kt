@@ -10,7 +10,8 @@ data class OfficeBox(val x: Float, val y: Float, val w: Float, val h: Float, val
 data class OfficeLayout(val width: Float, val height: Float, val background: String, val boxes: List<OfficeBox>)
 data class OfficeCheck(val pixels: List<Int>, val images: List<ModelImagePart>) {
     val pages get() = pixels.size
-    fun detail() = "排版自检 · $pages 页 · 每页至少 ${pixels.minOrNull() ?: 0} 个非空白像素"
+    /** Only a page without anything on it is worth a word. */
+    fun detail() = "排版自检 · $pages 页" + pixels.indices.filter { pixels[it] == 0 }.takeIf { it.isNotEmpty() }?.joinToString("、", " · 第 ", " 页是空白的") { "${it + 1}" }.orEmpty()
 }
 fun interface OfficeRenderer { fun check(workspace: Workspace, path: Path, kind: String, page: Int): OfficeCheck }
 

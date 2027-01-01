@@ -61,10 +61,17 @@ internal fun AgentRuntime.workspaceTools(
     ),
 )
 
+/** What was said in [session] in the last quarter of an hour. What lies further back does not explain a half sentence. */
+private fun AgentRuntime.recentTalk(session: String): com.dshpocket.agent.core.HalfSaid.Talk? {
+    val turns = thread.safeTurns(buddyId, System.currentTimeMillis() - 15 * 60_000, 8, session)
+    val last = turns.indexOfLast { it.role == "user" }
+    return if (last < 0) null else com.dshpocket.agent.core.HalfSaid.Talk(turns[last].text, turns.subList(maxOf(0, last - 4), last).map { it.text })
+}
+
 /** What the phone itself offers without its screen. */
-internal fun AgentRuntime.deviceTools(memoryProject: String?): List<AgentTool> {
+internal fun AgentRuntime.deviceTools(memoryProject: String?, session: String? = null): List<AgentTool> {
     val toolList = mutableListOf<AgentTool>()
-    val localUtilityTools = LocalUtilityTools(app, memory, reminders, memoryProject)
+    val localUtilityTools = LocalUtilityTools(app, memory, reminders, memoryProject) { session?.let(::recentTalk) }
     toolList += localUtilityTools.all()
     toolList += phoneDataTools(AndroidPhoneData(app), workspace)
     toolList += SystemControlTools(app).tools()

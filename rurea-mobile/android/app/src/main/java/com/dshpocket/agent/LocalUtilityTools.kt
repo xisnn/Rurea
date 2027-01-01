@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.dshpocket.agent.core.AgentTool
+import com.dshpocket.agent.core.HalfSaid
 import com.dshpocket.agent.core.LocalActionUrlPolicy
 import com.dshpocket.agent.core.NearNotes
 import com.dshpocket.agent.core.ToolCall
@@ -38,6 +39,7 @@ class LocalUtilityTools(
     private val memory: AgentMemoryStore,
     private val reminders: AgentReminderStore,
     private val project: String? = null,
+    private val talk: () -> HalfSaid.Talk? = { null },
 ) {
     private val tools: List<AgentTool> = listOf(
         PhoneDeviceInfoTool(),
@@ -47,7 +49,7 @@ class LocalUtilityTools(
         PhoneShareTool(),
         PhoneRemindTool(),
         MemorySearchTool(),
-        MemorySaveTool(memory, project),
+        MemorySaveTool(memory, project, talk),
     )
 
     fun all(): List<AgentTool> = tools
@@ -377,7 +379,7 @@ class LocalUtilityTools(
     }
 }
 
-internal class MemorySaveTool(private val memory: AgentMemoryStore, private val project: String? = null) : AgentTool {
+internal class MemorySaveTool(private val memory: AgentMemoryStore, private val project: String? = null, private val talk: () -> HalfSaid.Talk? = { null }) : AgentTool {
     override val risk = ToolRisk.WRITE
     override val spec = ToolSpec(
         name = "memory_save",
@@ -404,6 +406,7 @@ internal class MemorySaveTool(private val memory: AgentMemoryStore, private val 
         if (key.isEmpty() || value.isEmpty()) {
             return ToolOutput(ToolStatus.ERROR, "key and value are required")
         }
+        if (talk()?.let { HalfSaid.guessed(it, "$key $value") } == true) return ToolOutput(ToolStatus.ERROR, HalfSaid.REFUSED)
         val kind = (call.arguments["kind"] as? String)?.trim()?.lowercase().orEmpty().ifEmpty { "fact" }
         val pinned = (call.arguments["pinned"] as? Boolean) ?: false
 

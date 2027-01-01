@@ -4189,7 +4189,6 @@
 ["读取已取消或超时", "Reading was cancelled or timed out", "読み取りを取り消したか、タイムアウトしました"],
 ["MCP 响应过长", "The MCP response is too long", "MCP の応答が長すぎます"],
 ["SSE 连接提前结束", "The SSE connection ended early", "SSE の接続が途中で終わりました"],
-["排版自检 · {0} 页 · 每页至少 {1} 个非空白像素", "Layout check · {0} {0:page|pages} · at least {1} filled pixels per page", "レイアウト確認 · {0} ページ · 各ページ {1} 画素以上"],
 ["文档类型与内容不符", "The document's type doesn't match its content", "文書の種類と内容が合いません"],
 ["页数或工作表数量无效", "The number of pages or sheets isn't valid", "ページ数かシート数が正しくありません"],
 ["缺少页面关系", "A page link is missing", "ページの関連情報がありません"],
@@ -4399,7 +4398,6 @@
 ["当前对话", "current chat", "現在のチャット"],
 ["建议禁用", "better kept off", "オフを推奨"],
 ["来自你的示范", "from your demo", "お手本から作成"],
-["每页至少 {0} 个非空白像素", "at least {0} filled pixels per page", "各ページ {0} 画素以上"],
 ["{0} 个标题", "{0} {0:heading|headings}", "見出し {0}"],
 ["{0} 张表格", "{0} {0:table|tables}", "表 {0}"],
 ["{0} 张图片", "{0} {0:image|images}", "画像 {0}"],
@@ -4673,5 +4671,8 @@
 ["{0}不算，以后照常", "Not on {0}; later ones stay", "{0}だけなし。その後はいつも通り"],
 ["已经跳过的，点一下恢复", "Left out; tap to bring back", "なしにした日。押すと戻ります"],
 ["{0} 才说，那时这件事已经开始了。可以提前说", "You are told at {0}, after this has begun. Choose a day ahead", "知らせるのは {0} で、そのときにはもう始まっています。前の日を選べます"],
-["这个应用比较敏感，而且你正在主屏上用它，允许后它会移到后台屏，主屏上就看不到了", "This app is sensitive, and you're using it right now. If you allow it, it moves to the background screen and leaves yours.", "このアプリは慎重な扱いが必要で、今メイン画面で使用中です。許可するとバックグラウンド画面へ移り、メイン画面からは見えなくなります"]
+["这个应用比较敏感，而且你正在主屏上用它，允许后它会移到后台屏，主屏上就看不到了", "This app is sensitive, and you're using it right now. If you allow it, it moves to the background screen and leaves yours.", "このアプリは慎重な扱いが必要で、今メイン画面で使用中です。許可するとバックグラウンド画面へ移り、メイン画面からは見えなくなります"],
+["第 {0} 页是空白的", "page {0} is blank", "{0} ページ目は空白です"],
+["请先填写服务地址", "Enter the server address first", "先にサーバーのアドレスを入力してください"],
+["例如 https://你的地址/v1", "For example https://your-address/v1", "例：https://あなたのアドレス/v1"]
 ]

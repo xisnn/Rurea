@@ -241,4 +241,13 @@ class FinalAnswerCheckTest {
         val without = run(emptyList(), listOf(seen), goal = "那个体检呢")
         assertEquals("where days cannot be kept nothing is checked", seen to 0, without.answer to without.rejected)
     }
+
+    @Test fun aNoteHeldBackOnPurposeOnlyNeedsTheQuestion() {
+        fun held(vararg answers: String) = run(listOf(ToolOutput(ToolStatus.ERROR, HalfSaid.REFUSED)), answers.toList(), tool = "memory_save", risk = ToolRisk.WRITE, goal = "我晚上睡前以后都不喝了")
+        val asks = held("是指什么不喝了？咖啡还是茶？")
+        assertEquals("是指什么不喝了？咖啡还是茶？", asks.answer)
+        assertEquals("asked about nothing twice", 2, asks.requests.size)
+        assertEquals("记好了！还有别的吗？\n\n核对：写入本机记忆", held("记好了！还有别的吗？").answer)
+        assertEquals("好的，以后都不喝。\n\n核对：写入本机记忆", held("好的，以后都不喝。").answer)
+    }
 }

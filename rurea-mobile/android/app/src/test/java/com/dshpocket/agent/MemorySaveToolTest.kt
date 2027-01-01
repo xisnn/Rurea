@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import android.content.Context
 import android.content.ContextWrapper
+import com.dshpocket.agent.core.HalfSaid
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
 import com.dshpocket.agent.core.ToolStatus
@@ -34,6 +35,16 @@ class MemorySaveToolTest {
         assertEquals(ToolStatus.OK, save("早上不喝冰美式", "胃受不了", "replaces" to first).status)
         assertEquals(mapOf("早上不喝冰美式" to "胃受不了"), notes())
         assertTrue("it stays pinned", memory.list().getJSONObject(0).getBoolean("pinned"))
+    }
+
+    @Test fun `half a sentence is asked about and not filled in from an older note`() {
+        fun said(latest: String, key: String, value: String, vararg before: String) = MemorySaveTool(memory, talk = { HalfSaid.Talk(latest, before.toList()) }).execute(ToolCall("1", "memory_save", mapOf("key" to key, "value" to value, "separate" to true)))
+        save("早上不喝冰美式", "胃受不了")
+        val guess = said("我晚上睡前以后都不喝了", "晚上睡前不喝冰美式", "晚上睡前也不喝冰美式了")
+        assertTrue(guess.content, guess.status == ToolStatus.ERROR && guess.content.startsWith("HALF_SAID"))
+        assertEquals(setOf("早上不喝冰美式"), notes().keys)
+        assertEquals(ToolStatus.OK, said("奶茶，喝了睡不着。记一下", "晚上睡前不喝奶茶", "喝了睡不着", "我晚上睡前以后都不喝了", "是指什么？").status)
+        assertEquals(setOf("早上不喝冰美式", "晚上睡前不喝奶茶"), notes().keys)
     }
 
     @Test fun `two right notes stay two, and the same title is an update`() {

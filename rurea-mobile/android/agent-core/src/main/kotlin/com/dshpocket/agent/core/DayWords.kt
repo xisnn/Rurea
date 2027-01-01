@@ -267,4 +267,12 @@ internal object DayWords {
             (match.groupValues[2] + match.groupValues[4]).lowercase(Locale.ROOT).let { if (it.startsWith("周") || it.endsWith("星期") || it.startsWith("week")) 7 else if (it.endsWith("月")) 30 else 1 })
         return days to if (sameDay.containsMatchIn(text)) true else null
     }
+
+    private val justYou = Regex("""(?:只|仅)(?:能|想|准|许|打算)?(?:告诉你(?!们)|(?:跟|和|对)你(?:一个人?)?(?:说|讲|提|聊)|(?:让|给)你(?:一个人?)?(?:知道|看|听)|有你(?:一个人?)?(?:知道|能看|能听))(?!一?[次遍下声])|就你(?:一个人?)?知道|(?<!不用|不必|无需|不需要|别)保密|(?:我们|咱们?)(?:俩|两个?|两人)(?:之间|知道|的?秘密)|(?:别|不要|不许|不准|(?<!能)不能)(?:再)?告诉(?!我)|""" +
+        """(?:别|不要|不许|不准|(?<!能)不能)(?:再)?(?:(?:跟|和|对)(?!我).{1,8}?(?:说|讲|提)|让(?!我).{1,8}?(?:知道|看到|看见))|\bonly (?:tell(?:ing)? |for )?you\b|\bjust (?:tell(?:ing)? you|between (?:us|you and me))\b|\b(?:don't|do not) tell (?!me\b)\w|\bkeep (?:it|this) (?:a )?(?:secret|private|between us)\b|""" +
+        """二人だけ|内緒|(?:あなた|君)だけ|誰にも(?:言わ|教え|話さ)""", RegexOption.IGNORE_CASE)
+    private val anyone = Regex("""(?:不用|不必|无需|不需要|别)保密|(?<!不|别)(?:可以|能)(?:告诉|跟)(?!我|你)|(?:大家|谁|别人)都?(?:可以|能)知道|\b(?:not|isn't) (?:a )?secret\b""", RegexOption.IGNORE_CASE)
+
+    /** “这个只跟你说”: whether the day is for the ears of one companion only. Null when nothing was said about it. */
+    fun only(message: String, marks: List<String> = emptyList()): Boolean? = plain(about(message, marks)).let { if (anyone.containsMatchIn(it)) false else if (justYou.containsMatchIn(it)) true else null }
 }

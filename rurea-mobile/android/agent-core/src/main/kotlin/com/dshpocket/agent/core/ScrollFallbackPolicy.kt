@@ -18,6 +18,29 @@ object ScrollFallbackPolicy {
             .maxWithOrNull(compareBy({ areas[it].depth }, { size(areas[it]) }))
     }
 
+    /** Something on the page with words, and where it stands. */
+    data class Mark(val label: String, val top: Int, val height: Int)
+
+    /**
+     * How far the page moved between two looks, whichever way. The same words have to stand on both pictures, whole, and nearly all of
+     * them have to agree: on a page full of prices the same number turns up again in another row, and a distance taken from those once
+     * sent a list past seventy rows unseen. Bars that stay where they are say nothing. Null when it cannot be told.
+     */
+    fun moved(before: List<Mark>, after: List<Mark>): Int? {
+        fun once(marks: List<Mark>) = marks.groupBy { it.label }.filterValues { it.size == 1 }.mapValues { it.value.single() }
+        val now = once(after)
+        val steps = once(before).mapNotNull { (label, old) -> now[label]?.takeIf { it.height == old.height }?.let { kotlin.math.abs(old.top - it.top) } }.filter { it > 2 }
+        val step = steps.maxByOrNull { one -> steps.count { kotlin.math.abs(it - one) <= 2 } } ?: return null
+        val agree = steps.count { kotlin.math.abs(it - step) <= 2 }
+        return step.takeIf { agree >= 2 && agree >= steps.size * MOST_AGREE }
+    }
+
+    /** A browser moves a fifth of the page at a time. Whether one more [step] still leaves a part of the first picture on the screen, so that nothing is passed over. */
+    fun goesOn(total: Int, step: Int, height: Int): Boolean = step > 0 && total + step <= height * MOST_OF_A_PAGE
+    private const val MOST_AGREE = .7f
+    const val MOST_OF_A_PAGE = .92f
+    const val MOST_STEPS = 6
+
     fun shouldFallback(result: String, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean = result == "SCROLL_FAILED" && !sensitive && !password && !payment
     fun shouldFallbackAfterSemanticScroll(beforeFingerprint: String?, afterFingerprint: String?, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean =
         (afterFingerprint == null || beforeFingerprint == afterFingerprint) && !sensitive && !password && !payment

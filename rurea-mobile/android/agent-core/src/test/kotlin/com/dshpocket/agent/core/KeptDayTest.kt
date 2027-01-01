@@ -355,7 +355,7 @@ class KeptDayTest {
 
     private inner class Desk(vararg val kept: KeptDay, val said: List<String>, val waiting: List<KeptDay> = emptyList()) {
         val offers = mutableListOf<DayOffer>()
-        private val tool = RememberDayTool({ today }, "rurea", DayMoney.Currency.CNY, { said.map { it to today } }, { kept.toList() }, { "密码" !in it }, { "new" }, offers::add, { waiting })
+        val tool = RememberDayTool({ today }, "rurea", DayMoney.Currency.CNY, { said.map { it to today } }, { kept.toList() }, { "密码" !in it }, { "new" }, offers::add, { waiting })
         fun call(vararg input: Pair<String, String>) = tool.execute(ToolCall("1", RememberDayTool.NAME, mapOf(*input)))
     }
 
@@ -437,6 +437,31 @@ class KeptDayTest {
         assertTrue(desk.call("op" to "remove", "name" to "视频").content.startsWith("NOT_REMOVED_YET"))
         assertTrue(desk.offers.last().remove)
         assertEquals(ToolStatus.ERROR, desk.call("op" to "remove", "name" to "健身房").status)
+    }
+
+    @Test fun `what is said to one companion only stays with that companion`() {
+        for ((words, only) in listOf("这个只跟你说" to true, "先别告诉流云" to true, "别跟她们说" to true, "帮我保密" to true, "这是我们俩的秘密" to true, "don't tell anyone" to true, "内緒にしてね" to true,
+            "不用保密" to false, "大家都可以知道" to false, "就跟你说一声" to null, "到时候别让我忘了" to null, "去看《秘密花园》" to null, "别告诉我价格" to null, "只有周二去" to null, "只有你能帮我记" to null, "我只跟你说一次" to null, "能不能告诉她们" to null, "只让你提醒一次" to null, "只让你知道" to true, "不能告诉她们" to true, "提前一天跟我说" to null))
+            assertEquals(words, only, DayWords.only("我每周二晚上八点半去游泳，$words", listOf("每周二", "游泳")))
+        fun desk(vararg kept: KeptDay, said: String) = Desk(*kept, said = listOf(said))
+        val swim = desk(said = "我每周二晚上八点半去游泳，帮我记着，这个只跟你说")
+        val told = swim.call("op" to "add", "name" to "游泳", "when" to "每周二", "repeat" to "weekly", "time" to "晚上八点半")
+        assertTrue(told.content, swim.offers.single().day.only && "known to you only" in told.content)
+        // Of two days in one message only the one that was meant.
+        val two = desk(said = "4号取快递，别告诉流云；7号交稿")
+        two.call("op" to "add", "name" to "取快递", "when" to "4号", "repeat" to "once"); two.call("op" to "add", "name" to "交稿", "when" to "7号", "repeat" to "once")
+        assertEquals(listOf(true, false), two.offers.map { it.day.only })
+        // A day another companion speaks of changes hands, and it can be opened up again.
+        val moved = desk(day("惊喜", DayRepeat.ONCE, "2027-01-25", teller = "hotaru"), said = "惊喜那件事以后只有你知道")
+        moved.call("op" to "add", "name" to "惊喜", "repeat" to "once")
+        assertTrue(moved.offers.single().day.let { it.only && it.teller == "rurea" })
+        val open = desk(day("惊喜", DayRepeat.ONCE, "2027-01-25", teller = "rurea", only = true), said = "惊喜不用保密了")
+        open.call("op" to "add", "name" to "惊喜", "repeat" to "once")
+        assertFalse(open.offers.single().day.only)
+        // Words the rules do not know: the companion may say so, and the card shows it.
+        val quiet = Desk(said = listOf("25号有个惊喜，你懂的"))
+        quiet.tool.execute(ToolCall("1", RememberDayTool.NAME, mapOf("op" to "add", "name" to "惊喜", "when" to "25号", "repeat" to "once", "only" to true)))
+        assertTrue(quiet.offers.single().day.only)
     }
 
     @Test fun `the list adds up and hides what is only for another companion`() {

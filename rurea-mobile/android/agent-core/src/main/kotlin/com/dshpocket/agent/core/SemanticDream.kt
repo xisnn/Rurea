@@ -453,12 +453,15 @@ object SemanticDream {
     private val telling = Regex("""提醒|通知|告诉|叫我|喊我|说一声|(?<![a-z])(?:remind|notif|tell)|知らせ|リマインド""", RegexOption.IGNORE_CASE)
     private val forGood = Regex("""以后|今后|每次|每回|每件|所有|全部|一律|一直|总是|平时|通常|习惯|(?<![a-z])(?:always|every ?time|from now on|in general|usually)(?![a-z])|いつも|毎回|今後""", RegexOption.IGNORE_CASE)
 
+    private val calendarDate = Regex("""\d{4}-\d{2}-\d{2}""")
+    private val thisOne = Regex("""[这那](?:一)?(?:次|回|件|个)|(?<![a-z])(?:this|that) (?:time|one)(?![a-z])|今回""", RegexOption.IGNORE_CASE)
+
     /**
      * “4号取快递，当天说就行” once became “the user wants every reminder on the day itself”. How to remind of one thing is no habit:
-     * it may be noted with that thing, or when the user says that it holds for good.
+     * it may be noted with that thing, or when the user says that it holds for good. Nor does it change the rule that is noted already.
      */
-    private fun madeGeneral(action: Action, passage: Passage): Boolean = telling.containsMatchIn(action.key + " " + action.value) &&
-        DayWords.names(passage.text) && !DayWords.names(action.key + " " + action.value) && !forGood.containsMatchIn(passage.text) && bare(action.key) !in bare(passage.text)
+    private fun madeGeneral(action: Action, passage: Passage, oldLine: String?): Boolean = telling.containsMatchIn(action.key + " " + action.value) &&
+        (DayWords.names(passage.text) || thisOne.containsMatchIn(passage.text)) && !(action.key + " " + action.value + " " + oldLine.orEmpty()).let { DayWords.names(it) || calendarDate.containsMatchIn(it) } && !forGood.containsMatchIn(passage.text) && bare(action.key) !in bare(passage.text)
 
     /**
      * Deterministically applies a validated [Plan] onto [existingCards] while preserving
@@ -518,7 +521,7 @@ object SemanticDream {
                 val oldValue = oldLine.trimStart().removePrefix("- ${action.key}").drop(1).trim()
                 action = action.copy(value = oldValue.removeSuffix(PAST) + PAST, pin = null)
             } else if (action.op != Op.REMOVE) {
-                if (oldLine == null && madeGeneral(action, source.passage)) {
+                if (madeGeneral(action, source.passage, oldLine)) {
                     unproven++
                     continue
                 }

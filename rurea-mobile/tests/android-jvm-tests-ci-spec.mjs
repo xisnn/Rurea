@@ -57,7 +57,7 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 5,
+  'ScrollFallbackPolicyTest.kt': 8,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 14,
   'BuddyMemoryTest.kt': 5,
@@ -116,7 +116,7 @@ const EXPECTED = {
   // R8 多模态图片与文件上传 + 工具级视觉通道 / PDF 翻页 / Vision 降级 / 步数合成与空回复自愈 / 并发批次保真 / phone_tap_xy 安全坐标兜底（26）。
   'PhaseR8AttachmentsTest.kt': 26,
   'AttachmentStorageTest.kt': 11,
-  'OfficeDocumentToolsTest.kt': 13,
+  'OfficeDocumentToolsTest.kt': 14,
   'PowerPointDocumentToolsTest.kt': 11,
   'OfficeEditAndPdfToolsTest.kt': 10,
   'AppCatalogAndPlaybookTest.kt': 14,
@@ -144,7 +144,7 @@ const EXPECTED = {
   'VirtualDisplayTakeoverTest.kt': 21,
   'MainScreenSpillPolicyTest.kt': 21,
   'DisplayDialogGuardTest.kt': 8,
-  'BatchStepRunnerTest.kt': 6,
+  'BatchStepRunnerTest.kt': 7,
   'BatchConfigurationTest.kt': 10,
   'BackupArchiveTest.kt': 4,
   'MiniAppTest.kt': 16,
@@ -187,7 +187,7 @@ const EXPECTED = {
   'DuplexVoiceTest.kt': 9,
   'ToolPacksAndHistoryTest.kt': 13,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 15,
+  'FinalAnswerCheckTest.kt': 16,
   'BrowsingTrailTest.kt': 8,
   'AnswerClaimsTest.kt': 6,
   'OutgoingPrivacyTest.kt': 5,
@@ -258,7 +258,7 @@ const EXPECTED = {
   'BuddyGreetingTest.kt': 8,
   // 每日手账：几点写、补写哪天、事情和数字由程序认、没做过的不许说成做过、难过的日子不笑、不重样。
   'JournalPageTest.kt': 18,
-  'KeptDayTest.kt': 29,
+  'KeptDayTest.kt': 30,
   'MonthPlanTest.kt': 2,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
@@ -272,6 +272,8 @@ const EXPECTED = {
   'UiTextTest.kt': 7,
   // 任务没做完时聊天里留下的那句话：不带代码和服务商的英文原文。
   'RunFailureTextTest.kt': 2,
+  // 话没说全（“以后都不喝了”）不拿旧记忆去猜，先问。
+  'HalfSaidTest.kt': 2,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

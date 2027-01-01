@@ -52,4 +52,36 @@ class ScrollFallbackPolicyTest {
         assertEquals(null, ScrollFallbackPolicy.target(emptyList()))
         assertEquals(null, ScrollFallbackPolicy.target(listOf(area(3, 0, 500))))
     }
+
+    /** Lines of a page of 2580 points, 190 each, under a bar that stays; [from] is the first line shown. */
+    private fun page(from: Int, first: Int = 0, lines: Int = 13) = listOf(ScrollFallbackPolicy.Mark("address", 0, 150), ScrollFallbackPolicy.Mark("menu", 2900, 120)) +
+        (0 until lines).map { ScrollFallbackPolicy.Mark("line ${from + it}", 200 + first + it * 190, 60) }
+
+    @Test fun aShortStepIsMeasuredOnTheWordsThatStay() {
+        assertEquals(570, ScrollFallbackPolicy.moved(page(2), page(5)))
+        assertEquals("backwards as well", 570, ScrollFallbackPolicy.moved(page(5), page(2)))
+        assertEquals("one of them is cut off at the edge", 570, ScrollFallbackPolicy.moved(page(2), page(5).map { if (it.label == "line 5") it.copy(top = 200, height = 20) else it }))
+        assertNull("nothing moved", ScrollFallbackPolicy.moved(page(2), page(2)))
+        assertNull("no line is on both", ScrollFallbackPolicy.moved(page(2), page(40)))
+        assertNull("the same words everywhere", ScrollFallbackPolicy.moved(List(9) { ScrollFallbackPolicy.Mark("Add", it * 200, 60) }, List(9) { ScrollFallbackPolicy.Mark("Add", it * 200 + 90, 60) }))
+        assertNull("one word alone may be a clock", ScrollFallbackPolicy.moved(page(2, lines = 1), page(2, first = 90, lines = 1)))
+    }
+
+    /** Goods with prices: after a whole page nothing is left of the first picture, but many numbers are there again in other rows. */
+    @Test fun theSamePriceInAnotherRowIsNoMeasure() {
+        fun goods(from: Int, rows: Int = 24) = (from until from + rows).flatMap { i -> (0..9).map { j -> ScrollFallbackPolicy.Mark(if (j == 0) "goods $i" else "${i * j}", 200 + (i - from) * 90, 90) } }
+        for (next in 23..60) assertNull("$next", ScrollFallbackPolicy.moved(goods(0), goods(next)))
+        for (next in 1..22) for (start in listOf(0, 7, 40)) ScrollFallbackPolicy.moved(goods(start), goods(start + next)).let { assertTrue("$start+$next: $it", it == null || it == next * 90) }
+        fun named(from: Int) = (from until from + 24).map { ScrollFallbackPolicy.Mark("goods $it", 200 + (it - from) * 90, 90) }
+        assertEquals(450, ScrollFallbackPolicy.moved(named(0), named(5)))
+    }
+
+    @Test fun shortStepsGoOnUntilMostOfThePageHasPassed() {
+        fun whole(step: Int, height: Int): Int { var total = step; while (ScrollFallbackPolicy.goesOn(total, step, height)) total += step; return total }
+        assertEquals("a browser: four fifths, and the last lines are still there", 2280, whole(570, 2580))
+        assertEquals("a list that moves a page at once is left alone", 2300, whole(2300, 2580))
+        assertEquals(1400, whole(1400, 2580))
+        assertFalse(ScrollFallbackPolicy.goesOn(0, 0, 2580))
+        assertFalse(ScrollFallbackPolicy.goesOn(10, 10, 0))
+    }
 }

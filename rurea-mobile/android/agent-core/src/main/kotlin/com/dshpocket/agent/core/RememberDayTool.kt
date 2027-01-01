@@ -62,13 +62,14 @@ class RememberDayTool(
             "time" to mapOf("type" to "string", "description" to "The words of the user for the time of day, copied: 晚上七点. Leave out if none was said."),
             "repeat" to mapOf("type" to "string", "enum" to REPEATS.keys.toList()),
             "amount" to mapOf("type" to "string", "description" to "The words of the user for the money, copied: 25块, 1490日元."),
+            "only" to mapOf("type" to "boolean", "description" to "True when nobody but you shall know of this day (这个只跟你说)."),
         ), "required" to listOf("op")))
 
     override fun execute(call: ToolCall): ToolOutput {
         fun word(key: String) = (call.arguments[key] as? String)?.trim().orEmpty()
         return try {
             when (word("op")) {
-                "add" -> add(word("name"), word("when"), word("repeat"), word("amount"), word("time"))
+                "add" -> add(word("name"), word("when"), word("repeat"), word("amount"), word("time"), call.arguments["only"] == true)
                 "skip" -> skip(word("name"), word("when"))
                 "remove" -> remove(word("name"))
                 "list" -> ToolOutput(ToolStatus.OK, list())
@@ -84,7 +85,7 @@ class RememberDayTool(
         days.find { key(it.name) == key(name) } ?: days.filter { key(name).length > 1 && (key(it.name) in key(name) || key(name) in key(it.name)) }.singleOrNull()
     }
 
-    private fun add(wish: String, words: String, repeat: String, amount: String, time: String): ToolOutput {
+    private fun add(wish: String, words: String, repeat: String, amount: String, time: String, private: Boolean): ToolOutput {
         if (wish.isEmpty()) return ToolOutput(ToolStatus.ERROR, "name is missing")
         val on = today()
         val messages = said().map { (text, day) -> DayWords.Said(text, day) }
@@ -113,10 +114,12 @@ class RememberDayTool(
         // Being told at ten is of no use for what begins at seven.
         val early = at != null && at <= tellAt()
         val before = (ahead ?: if (sameDay == true) 0 else old?.ahead ?: kind.ahead(often)).coerceAtLeast(if (early) 1 else 0).coerceAtMost(often.most)
+        // The card shows it, so a wish heard by mistake can be taken back there.
+        val only = DayWords.only(latest, listOf(words, wish)) ?: (private || old?.only == true)
         val day = KeptDay(
             old?.id ?: newId(), name, often, first, spot?.dayOfMonth ?: old!!.dayOfMonth, if (spot != null) spot.lunar else old!!.lunar.takeIf { often == DayRepeat.YEAR },
             spot?.since ?: began ?: old?.since, money ?: old?.money, before, !early && (sameDay ?: ((old?.onTheDay ?: kind.onTheDay) || before == 0)),
-            old?.teller ?: teller, old?.only ?: false, on, at = at, skip = if (spot == null && old?.repeat == often) old.skip else emptySet(),
+            if (only) teller else old?.teller ?: teller, only, on, at = at, skip = if (spot == null && old?.repeat == often) old.skip else emptySet(),
         )
         val unheard = setOfNotNull("day".takeIf { spot != null && !DayWords.heard(spot, often, messages) }, "money".takeIf { money != null && !DayWords.heard(money, messages) },
             hour?.let { if (!DayWords.heardHour(it.minutes, messages)) "time" else if (it.open) "half" else null })
@@ -166,6 +169,7 @@ class RememberDayTool(
         day.name, REPEATS.entries.first { it.value == day.repeat }.key + (day.lunar?.let { " $it" } ?: ""),
         day.next(on)?.let { "next $it (${ChronoUnit.DAYS.between(on, it).let { n -> if (n == 0L) "today" else "in $n days" }})" }, day.at?.let { "at ${KeptDay.clock(it)}" }, day.money?.toString(),
         day.skip.filter { it >= on }.sorted().takeIf { it.isNotEmpty() }?.joinToString(" and ", "without "),
+        "known to you only".takeIf { day.only },
     ).joinToString(", ")
 
     companion object {

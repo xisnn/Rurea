@@ -251,7 +251,7 @@ internal fun AgentRuntime.executeRun(
             val card = MiniAppShortcuts.enrichSummaryWithIconUri(miniApps, JSONObject(summary.toString()))
             miniAppCards[card.getString("id")] = card
         }
-        toolList += deviceTools(memoryProject)
+        toolList += deviceTools(memoryProject, targetSessionId.takeIf { recordThread && !unattended })
         if (recordThread && !unattended && targetSessionId != null) toolList += rememberDayTool(id, goal, targetSessionId)
         if (recordThread && !unattended) toolList += ScheduleTaskTool { op, args ->
             manageScheduledTasks(op, args, ownerThreadId = targetSessionId)

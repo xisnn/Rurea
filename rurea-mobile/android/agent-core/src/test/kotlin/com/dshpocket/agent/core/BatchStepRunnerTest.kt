@@ -30,6 +30,17 @@ class BatchStepRunnerTest {
             assertTrue(runCatching { BatchStepRunner.parse(value) }.isFailure)
         assertEquals(8, BatchStepRunner.parse(List(8) { tap }).size)
     }
+    @Test fun aWrongStepIsNamedAndAPlainOneIsTaken() {
+        val down = mapOf("tool" to "phone_scroll", "direction" to "down")
+        assertEquals("seen on a phone", List(3) { mapOf<String, Any?>("direction" to "down") }, BatchStepRunner.parse(List(3) { down }).map { it.args })
+        assertEquals("bottom", BatchStepRunner.parse(listOf(down + ("expect" to "bottom"))).single().wait.expect)
+        for ((steps, why) in listOf(null to "steps must be a list", listOf(down, down - "direction") to "step 2: direction must be up, down, left or right", listOf(down + ("speed" to 3)) to "step 1: phone_scroll does not take speed",
+            listOf(down + ("arguments" to emptyMap<String, Any>())) to "step 1: put direction into arguments", listOf(mapOf("tool" to "phone_open")) to "step 1: tool must be one of phone_tap",
+            listOf(down + ("timeoutSeconds" to 99)) to "step 1: a wait field has a wrong value", listOf(mapOf("tool" to "phone_tap")) to "step 1: phone_tap needs the id of an element")) {
+            val said = runCatching { BatchStepRunner.parse(steps) }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("$said / $why", said.startsWith(why))
+        }
+    }
     @Test fun exactAbortAndSkipForEveryGate() {
         for (code in listOf("PAYMENT_HARD_DENIED", "APP_BLOCKED", "PASSWORD_FIELD_BLOCKED", "SELF_UI_WRITE_DENIED", "APPROVAL_REQUIRED")) {
             val calls = mutableListOf<Int>()

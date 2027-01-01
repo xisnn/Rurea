@@ -12,3 +12,8 @@ export function splitDeliverables(all: readonly AgentDeliverable[]): { shown: re
   const shown = new Set([...all.filter(item => !finished(item)), ...all.filter(finished)].slice(-SHOWN_FILES));
   return { shown: all.filter(item => shown.has(item)), folded: all.filter(item => !shown.has(item)) };
 }
+
+/** 以前做的文件，说明里还存着「每页至少 N 个非空白像素」，没人看得懂，不显示。 */
+export function plainSummary(summary: string): string {
+  return summary.replace(/ · 每页至少 \d+ 个非空白像素/g, '');
+}

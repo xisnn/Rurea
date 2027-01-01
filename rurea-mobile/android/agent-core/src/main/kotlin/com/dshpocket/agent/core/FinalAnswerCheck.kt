@@ -24,7 +24,7 @@ class FinalAnswerCheck(
     private val note: (List<String>, Boolean) -> String,
 ) {
     enum class Claim { ABSENT, NOT_OPENED, NOT_IN_CART, NOT_ORDERED, NO_CARD }
-    private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED }
+    private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED, TO_ASK }
 
     private val open = linkedMapOf<String, State>()
     /** Mini apps that were saved although their check still finds errors. */
@@ -60,12 +60,14 @@ class FinalAnswerCheck(
         open[call.name] = when {
             UncertainSends.mayHaveWorked(result.status, result.content) -> State.MAY_HAVE_WORKED
             result.status == ToolStatus.DENIED -> State.REFUSED
+            result.content == HalfSaid.REFUSED -> State.TO_ASK
             else -> State.FAILED
         }
     }
 
     /** What the model has to look at again before its answer is taken. Asked at most once for each reason. */
     fun notice(answer: String): String? {
+        settle(answer)
         // Judged by the receipts and not by the wording: the model also said "I can do it if you like" or "I have no browser
         // tools in this turn" while the tools were there. Asking once costs one short call when the reply was right after all.
         if (askAgain && !askedToAct && !acted && wantsAction) {
@@ -137,7 +139,13 @@ class FinalAnswerCheck(
         } + "Correct only this and write the whole answer again. $UNSEEN If your answer is right as it is, send it again unchanged.]"
     }
 
+    /** Nothing was to be saved before the user is asked, so asking is all there is to do. “Noted” would still be wrong. */
+    private fun settle(answer: String) {
+        if (QUESTION.containsMatchIn(answer) && !KEPT.containsMatchIn(answer)) open.values.removeAll { it == State.TO_ASK }
+    }
+
     fun close(answer: String): String {
+        settle(answer)
         if (invented(answer)) return answer.trimEnd() + "\n\n" + note(emptyList(), false)
         val failed = titles { it != State.MAY_HAVE_WORKED }
         val pressed = sends?.labels().orEmpty().map { it.take(MAX_LABEL) }
@@ -196,6 +204,7 @@ class FinalAnswerCheck(
 
         private val KEEP = Regex("(?:帮|幫|给|給|替)我(?:也|都|再)?(?:记|記)|(?:记|記)(?:着|著|一下|下来|下來|得提醒)|提醒我|(?i:\\b(?:remember|remind|note|keep track)\\b)|覚えて|リマインド|記録して")
         private val KEPT = Regex("(?:记|記)(?:下|住|好|上)(?:来|來)?了|(?i:\\b(?:noted|saved it|kept it)\\b|\\bI(?:'ve| have)? (?:noted|saved|kept|added)\\b)|記録しました|覚えました")
+        private val QUESTION = Regex("[?？]")
         private val CARD = Regex("卡片|(?i:\\bcards?\\b)|カード")
         /** The buttons on the card of a day, in the three languages of the app. */
         private val CARD_BUTTON = Regex("[「『“\"'\\[【]\\s*(?:记下|删掉|記録する)\\s*[」』”\"'\\]】]|(?:点|按)[^。！？\\n]{0,12}(?:记下|删掉)|(?i:\\b(?:tap|press)\\b[^.!?\\n]{0,16}[“\"']?Save\\b[^.!?\\n]{0,24}\\bcard\\b)")

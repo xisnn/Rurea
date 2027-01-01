@@ -59,9 +59,9 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
         if (call.arguments.containsKey("route")) return verified(call)
         if (ledger.stopReason() != null) return ToolOutput(ToolStatus.DENIED, ledger.summary())
         val limit = call.arguments["noProgressLimit"] ?: 2
-        if (limit !is Number || limit.toDouble() != limit.toInt().toDouble() || limit.toInt() !in 1..8) return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH")
-        val steps = try { BatchStepRunner.parse(call.arguments["steps"]) } catch (_: IllegalArgumentException) {
-            return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH")
+        if (limit !is Number || limit.toDouble() != limit.toInt().toDouble() || limit.toInt() !in 1..8) return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH: noProgressLimit must be a whole number from 1 to 8. Nothing was done.")
+        val steps = try { BatchStepRunner.parse(call.arguments["steps"]) } catch (e: IllegalArgumentException) {
+            return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH: ${e.message}. Nothing was done. A step looks like {\"tool\":\"phone_scroll\",\"arguments\":{\"direction\":\"down\"}}.")
         }
         val verifiedScrolls = BatchStepRunner.verifiesScrolls(steps)
         val published = PhoneBridge.publishedSnapshot()

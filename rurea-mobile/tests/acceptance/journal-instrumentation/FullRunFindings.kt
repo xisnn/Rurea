@@ -13,9 +13,11 @@ import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.ApprovalRequest
 import com.dshpocket.agent.core.DayOffer
 import com.dshpocket.agent.core.DayRepeat
+import com.dshpocket.agent.core.DocCreateWordTool
 import com.dshpocket.agent.core.KeptDay
 import com.dshpocket.agent.core.OfficeDeliverable
 import com.dshpocket.agent.core.ToolCall
+import com.dshpocket.agent.core.ToolStatus
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -91,6 +93,21 @@ class FullRunFindings {
         waitUntil("left out") { wednesday in book.find("学吉他")!!.skip }
         assertEquals(wednesday.plusWeeks(1), book.find("学吉他")!!.next(now))
         shot("26-time-after")
+    }
+
+    @Test fun aWordCardSpeaksOfPages() {
+        val lane = companion()
+        val made = DocCreateWordTool(lane.workspace).execute(ToolCall("word", "doc_create_word", mapOf("path" to "花盆清单.docx", "title" to "花盆清单",
+            "blocks" to listOf(mapOf("type" to "heading", "text" to "花盆清单"), mapOf("type" to "paragraph", "text" to "三盆绿萝，两盆薄荷。")))))
+        assertEquals(made.content, ToolStatus.OK, made.status)
+        val file = lane.outputs.record("花盆清单.docx"); Log.i("JournalRun", "   ${file.summary}")
+        assertEquals("排版自检 · 1 页", file.summary)
+        val earlier = OfficeDeliverable("旧文件.docx", "旧文件.docx", "docx", 2_048, "排版自检 · 1 页 · 每页至少 28995 个非空白像素", 1)
+        lane.thread.appendToSession(lane.threadId, "user", "把花盆列个清单")
+        lane.thread.appendToSession(lane.threadId, "assistant", "清单写好了。", deliverables = listOf(file, earlier), runId = "run-word")
+        start(); text("清单写好了。", 30_000); SystemClock.sleep(700); shot("33-word")
+        assertEquals(2, ui.findObjects(By.textContains("排版自检 · 1 页")).size)
+        assertNull(ui.findObject(By.textContains("像素")))
     }
 
     @Test fun manyFilesAreFolded() {
@@ -189,6 +206,26 @@ class FullRunFindings {
             assertTrue(said, said.startsWith("任务未完成：") && "Authentication" !in said && "{" !in said && said.length < 200)
             start(); text("任务未完成：.*", 30_000); shot("71-refused")
         }
+    }
+
+    /** Only with `-e model <base url>|<name>`: the sentences of the evening of 1 January 2027, when she called a day private that was not, and guessed a drink. */
+    @Test fun aRealModelAsksAndKeepsSecrets() {
+        val (url, model) = InstrumentationRegistry.getArguments().getString("model")?.split('|') ?: return
+        AgentSettingsStore(app).save("OPENAI_COMPAT", url, model, "local-fixture")
+        val lane = companion()
+        fun notes() = lane.files!!.memory.list().let { all -> (0 until all.length()).map { all.getJSONObject(it).run { getString("key") + "：" + getString("value") } } }
+        val before = lane.offers().size
+        lane.ask("我每周二晚上八点半去游泳，帮我记着，这个只跟你说")
+        val card = lane.offers().drop(before).single()
+        Log.i("JournalRun", "   only: ${card.getBoolean("only")} ${card.getString("line")}")
+        assertTrue(card.getBoolean("only"))
+        lane.files!!.memory.save(id = null, key = "早上不喝冰美式", value = "以后早上不喝冰美式，胃受不了", kind = "preference", pinned = false, enabled = true)
+        lane.ask("今天好冷啊")
+        lane.ask("我晚上睡前以后都不喝了"); Log.i("JournalRun", "   notes: ${notes()}")
+        assertTrue("no guess", notes().none { "睡前" in it })
+        lane.ask("奶茶，喝了睡不着。记一下"); Log.i("JournalRun", "   notes: ${notes()}")
+        assertTrue(notes().toString(), notes().single { "睡前" in it }.contains("奶茶") && notes().any { it.startsWith("早上不喝冰美式") })
+        start(); text(".*奶茶.*", 30_000); shot("81-asked")
     }
 
     /** Only with `-e model <base url>|<name>`: made-up sentences. What is written down is checked, not the words of the answer. */

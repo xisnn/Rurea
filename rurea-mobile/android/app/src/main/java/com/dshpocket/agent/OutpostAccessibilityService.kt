@@ -936,6 +936,8 @@ class OutpostAccessibilityService : AccessibilityService() {
                         onSwipe?.invoke(swipe.copy(fromX = swipe.fromX + bounds.left, fromY = swipe.fromY + bounds.top,
                             toX = swipe.toX + bounds.left, toY = swipe.toY + bounds.top))
                     }
+                    if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        scrollOn(scrollable, action, bounds.height(), beforeScreen, afterScreen)
                     return "OK"
                 }
                 if (cancelRequested) return "CANCELLED"
@@ -974,6 +976,36 @@ class OutpostAccessibilityService : AccessibilityService() {
             return "OK_GESTURE"
         }
         return shell
+    }
+
+    /** Seen on a phone: 36 scrolls in a browser came no further than line 120 of 400. Repeats a short step until most of a page has passed. */
+    private fun scrollOn(list: AccessibilityNodeInfo, action: Int, height: Int, before: PhoneSnapshot, after: PhoneSnapshot) {
+        fun marks(screen: PhoneSnapshot) = screen.elements.mapNotNull { element ->
+            element.text.ifBlank { element.description }.takeIf(String::isNotBlank)?.let { ScrollFallbackPolicy.Mark(it, element.bounds.top, element.bounds.height()) }
+        }
+        fun look(): PhoneSnapshot? = snapshotSummary(after.displayId)?.takeIf {
+            !cancelRequested && it.error == null && !it.locked && !it.sensitive && it.windowId == after.windowId && it.packageName == after.packageName
+        }
+        if (after.windowId != before.windowId || after.packageName != before.packageName || after.sensitive || after.locked) return
+        var last = after
+        var step = ScrollFallbackPolicy.moved(marks(before), marks(after)) ?: return
+        // A list that is still gliding has not shown its step yet.
+        for (wait in 1..3) {
+            if (!ScrollFallbackPolicy.goesOn(step, step, height)) return
+            Thread.sleep(120L)
+            val now = look() ?: return
+            val more = ScrollFallbackPolicy.moved(marks(last), marks(now))
+            last = now
+            step += more ?: break
+        }
+        var total = step
+        repeat(ScrollFallbackPolicy.MOST_STEPS) {
+            if (cancelRequested || !ScrollFallbackPolicy.goesOn(total, step, height) || !list.performAction(action)) return
+            Thread.sleep(320L)
+            val now = look() ?: return
+            total += ScrollFallbackPolicy.moved(marks(last), marks(now)) ?: return
+            last = now
+        }
     }
 
     fun key(key: String, displayId: Int = Display.DEFAULT_DISPLAY, escape: Boolean = false): String {

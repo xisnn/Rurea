@@ -274,10 +274,17 @@ export function AgentSettingsModelPage({
       setProbeResult(null);
       setError(null);
       setCustomSelected(preset.id === 'custom');
-      if (preset.id === 'custom') return;
       const oldPresetModelMatch = MODEL_PROVIDER_PRESETS.some(
-        (item) => item.models.includes(model.trim()) || item.defaultModel === model.trim(),
+        (item) => item.models.includes(model.trim()) || (item.defaultModel !== '' && item.defaultModel === model.trim()),
       );
+      if (preset.id === 'custom') {
+        // 新建时从空白填起；改已有的那条，地址留着让人接着改。
+        if (editingProfileId === null && MODEL_PROVIDER_PRESETS.some((item) => item.baseUrl === baseUrl.trim())) {
+          setBaseUrl('');
+          if (oldPresetModelMatch) setModel('');
+        }
+        return;
+      }
       setProtocol(preset.protocol);
       setBaseUrl(preset.baseUrl);
       if (!model.trim() || oldPresetModelMatch) {
@@ -287,23 +294,24 @@ export function AgentSettingsModelPage({
         setProfileName(preset.name);
       }
     },
-    [model, profileName],
+    [baseUrl, editingProfileId, model, profileName],
   );
 
   const chooseProtocol = useCallback(
     (next: AgentProtocol) => {
-      if (baseUrl.trim() === '' || baseUrl === PROTOCOL_DEFAULT_BASE[protocol]) {
+      if (baseUrl.trim() === '' ? !customSelected : baseUrl === PROTOCOL_DEFAULT_BASE[protocol]) {
         setBaseUrl(PROTOCOL_DEFAULT_BASE[next]);
       }
       setProtocol(next);
       setSaved(false);
       setProbeResult(null);
     },
-    [baseUrl, protocol],
+    [baseUrl, customSelected, protocol],
   );
 
   const startNewProfile = useCallback(() => {
     setEditingProfileId(null);
+    setCustomSelected(false);
     setProfileName('新服务商');
     setProtocol('OPENAI_COMPAT');
     setBaseUrl(PROTOCOL_DEFAULT_BASE.OPENAI_COMPAT);
@@ -609,7 +617,7 @@ export function AgentSettingsModelPage({
       name ||
       '自定义服务商';
     if (!cloudBaseUrlAllowed(url)) {
-      setError('服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1');
+      setError(url ? '服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1' : '请先填写服务地址');
       return;
     }
     if (!name) {
@@ -704,7 +712,7 @@ export function AgentSettingsModelPage({
   const connectAndFetchModels = useCallback(async () => {
     const url = effectiveBaseUrl.trim();
     if (!cloudBaseUrlAllowed(url)) {
-      setError('服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1');
+      setError(url ? '服务地址必须使用 HTTPS；仅本地测试可用 localhost / 127.0.0.1' : '请先填写服务地址');
       return;
     }
     if (!effectiveHasKey && !cleanApiKey(apiKey)) {
@@ -883,7 +891,7 @@ export function AgentSettingsModelPage({
     const url = effectiveBaseUrl.trim();
     const name = effectiveModel.trim();
     if (!cloudBaseUrlAllowed(url)) {
-      setError('Base URL 必须使用 HTTPS；只有 localhost / 127.0.0.1 可用 HTTP 做本地测试');
+      setError(url ? 'Base URL 必须使用 HTTPS；只有 localhost / 127.0.0.1 可用 HTTP 做本地测试' : '请先填写服务地址');
       return;
     }
     if (!name) {
@@ -1124,7 +1132,7 @@ export function AgentSettingsModelPage({
                 setSaved(false);
                 setProbeResult(null);
               }}
-              placeholder={PROTOCOL_DEFAULT_BASE[effectiveProtocol]}
+              placeholder={activePresetId === 'custom' ? '例如 https://你的地址/v1' : PROTOCOL_DEFAULT_BASE[effectiveProtocol]}
               placeholderTextColor={tv.colors.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
