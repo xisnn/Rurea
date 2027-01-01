@@ -1,6 +1,7 @@
 package com.dshpocket.agent.core
 
 import org.junit.Assert.*
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BatchStepRunnerTest {
@@ -71,5 +72,11 @@ class BatchStepRunnerTest {
                 if (reads == 2) ActionSafetyPolicy.Tier.REQUIRE_APPROVAL else ActionSafetyPolicy.Tier.AUTONOMOUS, "MODE", "") })
         val result = executor.execute("r", ToolCall("c",tool.spec.name,emptyMap()), batchGuard = { null })
         assertEquals("APPROVAL_REQUIRED",result.content); assertEquals(1,vetted); assertEquals(0,executed)
+    }
+
+    @Test fun `a typing step may press Enter, said as true or false`() {
+        fun parse(submit: Any) = BatchStepRunner.parse(listOf(mapOf("tool" to "phone_type", "arguments" to mapOf("element" to "n1", "text" to "雨伞", "submit" to submit))))
+        assertEquals(true, parse(true).single().args["submit"])
+        assertTrue(runCatching { parse("yes") }.exceptionOrNull() is IllegalArgumentException)
     }
 }

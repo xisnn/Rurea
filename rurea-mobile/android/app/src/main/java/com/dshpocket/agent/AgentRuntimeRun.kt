@@ -15,6 +15,7 @@ import com.dshpocket.agent.core.AppPlaybookSaveTool
 import com.dshpocket.agent.core.ApprovalDecision
 import com.dshpocket.agent.core.ApprovalGate
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
+import com.dshpocket.agent.core.BackgroundScreenWish
 import com.dshpocket.agent.core.BrowserMode
 import com.dshpocket.agent.core.BrowserTools
 import com.dshpocket.agent.core.CheckpointLedger
@@ -428,13 +429,15 @@ internal fun AgentRuntime.executeRun(
             if (request.code == ActionSafetyPolicy.APP_IN_USE) flags.movingAppAsked = request.call
             if (unattended) ApprovalDecision.REJECT else awaitApproval(request, toolList.firstOrNull { it.spec.name == request.call.name })
         }
+        flags.wantsBackgroundScreen = !unattended && !forwarded && BackgroundScreenWish.of(goal) &&
+            toolList.any { it.spec.name == "phone_open_url" } && packs.rejection("phone_open_url")?.startsWith("PACK_OFF") != true
         val playbookRunTracker = PlaybookRunTracker()
         val observer = runObserver(id, model, toolList, remoteServices, playbookRunTracker, stopSummary, outwardCalls, sends, trail)
         batchObserver = observer
         executor = ActionExecutor(
                 ToolRegistry(toolList, packs),
                 gate,
-                preApproval = refusalBeforeApproval(id, unattended, backgroundExpected),
+                preApproval = refusalBeforeApproval(id, unattended, backgroundExpected, flags),
                 preExecute = refusalBeforeExecution(id, unattended, ledger, flags),
                 safetyPolicy = { tool, call ->
                     val browserAction = com.dshpocket.agent.core.browserAction(call.name)

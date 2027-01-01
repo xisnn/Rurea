@@ -246,10 +246,7 @@ class LocalUtilityTools(
 
         override fun execute(call: ToolCall): ToolOutput {
             val validation = LocalActionUrlPolicy.validateUrl(call.arguments["url"] as? String)
-            if (!validation.allowed || validation.normalizedUrl == null) {
-                val status = if (validation.isPaymentScheme) ToolStatus.DENIED else ToolStatus.ERROR
-                return ToolOutput(status, validation.error ?: "invalid url")
-            }
+            LocalActionUrlPolicy.refusal(call.arguments["url"] as? String)?.let { return it }
             return LinkOpener.open(app, validation.normalizedUrl!!)
         }
     }

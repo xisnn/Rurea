@@ -45,6 +45,7 @@ import com.dshpocket.agent.core.CapsuleTap
 import com.dshpocket.agent.core.FloatingCapsuleAppearance
 import com.dshpocket.agent.core.FloatingCapsulePolicy
 import com.dshpocket.agent.core.FloatingCapsuleState
+import com.dshpocket.agent.core.FloatingReplyPrompt
 import java.util.concurrent.Executors
 import com.dshpocket.agent.core.CaptureTray
 import com.dshpocket.agent.core.CollectedScreen
@@ -90,13 +91,13 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
                         )
                     }
                 }
-                main.post { finishAdoption(source, usedScreens, filled) }
+                main.post { finishAdoption(source, usedScreens, filled, blanks = FloatingReplyPrompt.BLANK in candidate.text) }
             }
         },
         onCopy = { text ->
             val clipboard = service.getSystemService(ClipboardManager::class.java) ?: return@FloatingReplyOverlay
             clipboard.setPrimaryClip(ClipData.newPlainText("rurea-reply", text))
-            explain("已复制到剪贴板，粘贴即可发送", 2800, ui.accent)
+            explain(if (FloatingReplyPrompt.BLANK in text) "已复制，空格填好再发" else "已复制到剪贴板，粘贴即可发送", 2800, ui.accent)
         },
         onDismissed = {
             if (!closed) update()
@@ -258,13 +259,14 @@ internal class FloatingCapsuleController(private val service: OutpostAccessibili
         source: CapsuleSourceGuard,
         usedScreens: List<CollectedScreen>,
         filled: Boolean,
+        blanks: Boolean,
     ) {
         if (closed) return
         if (filled) usedScreens.forEach(tray::remove)
         if (replyOverlay.activeSource !== source) return
         if (filled) {
             replyOverlay.dismiss(notify = false)
-            explain("已填入输入框（已同步复制）", 2800, ui.accent)
+            explain(if (blanks) "已填入输入框，空格填好再发" else "已填入输入框（已同步复制）", 2800, ui.accent)
             update()
         } else if (source.invalidated) {
             replyOverlay.dismiss()

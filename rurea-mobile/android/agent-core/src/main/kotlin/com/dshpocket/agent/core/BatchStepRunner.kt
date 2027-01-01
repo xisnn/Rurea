@@ -24,7 +24,7 @@ object BatchStepRunner {
         require(name is String && name in tools) { "tool must be one of ${tools.joinToString()}" }
         val allowed = when (name) {
             "phone_tap" -> setOf("element", "requireApproval")
-            "phone_type" -> setOf("text", "element", "requireApproval")
+            "phone_type" -> setOf("text", "element", "submit", "requireApproval")
             "phone_key" -> setOf("key")
             "phone_scroll" -> setOf("direction")
             else -> emptySet()
@@ -37,6 +37,7 @@ object BatchStepRunner {
         val args = raw.entries.associate { it.key as String to it.value }
         require(args.keys.all { it in allowed }) { "$name does not take ${(args.keys - allowed).joinToString()}" }
         if ("requireApproval" in args) require(args["requireApproval"] is Boolean) { "requireApproval must be true or false" }
+        if ("submit" in args) require(args["submit"] is Boolean) { "submit must be true or false" }
         if (name == "phone_tap" || "element" in args) require((args["element"] as? String)?.isNotBlank() == true) { "$name needs the id of an element" }
         when (name) {
             "phone_key" -> require(args["key"] in setOf("back", "home", "recents")) { "key must be back, home or recents" }

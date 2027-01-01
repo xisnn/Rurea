@@ -96,11 +96,16 @@ internal fun AgentRuntime.buildSafetyContext(tool: AgentTool, call: ToolCall): A
 
 /** The send button a phone tap would press, or null when it is another control. */
 internal fun AgentRuntime.sendTarget(tool: AgentTool, call: ToolCall): UncertainSends.Target? {
-    if (call.name != "phone_tap" && call.name != "phone_tap_xy") return null
+    if (!maySend(call)) return null
     return sendTarget(buildSafetyContext(tool, call))
 }
 
+internal fun maySend(call: ToolCall): Boolean =
+    call.name == "phone_tap" || call.name == "phone_tap_xy" || call.name == "phone_type" && call.arguments["submit"] == true
+
 internal fun sendTarget(target: ActionSafetyPolicy.ActionContext): UncertainSends.Target? {
+    if (target.toolName == "phone_type") return UncertainSends.Target(target.screenPackage.orEmpty(), "回车")
+        .takeIf { ActionSafetyPolicy.pressesEnter(target) && !ActionSafetyPolicy.enterOnlySearches(target.copy(arguments = target.arguments - "requireApproval")) }
     val label = listOf(target.targetText, target.targetDescription, target.targetHintText, target.targetResourceId)
         .firstOrNull { it != null && ActionSafetyPolicy.isPublicationLabel(it) } ?: return null
     return UncertainSends.Target(target.screenPackage.orEmpty(), label.substringAfterLast('/'))

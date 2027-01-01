@@ -215,9 +215,9 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
                 if (!displays.containsKey(displayId)) throw RemoteException("unknown display $displayId")
             }
             // Home and Recents would act on the main screen, whatever display they are sent to.
-            if (!BackgroundDisplayHomePolicy.sendsAsKey(key.lowercase())) throw RemoteException("key $key refused")
+            val code = BackgroundDisplayHomePolicy.keyCode(key.lowercase()) ?: throw RemoteException("key $key refused")
             val process = ProcessBuilder(
-                "/system/bin/input", "-d", displayId.toString(), "keyevent", "4",
+                "/system/bin/input", "-d", displayId.toString(), "keyevent", code.toString(),
             ).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val exit = process.waitFor()

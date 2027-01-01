@@ -112,4 +112,14 @@ class ApprovalWordingTest {
     }
 
     private fun isChinese(text: String) = Regex("[\\u4e00-\\u9fff]").containsMatchIn(text)
+
+    @Test
+    fun `the card says when Enter follows the typing`() {
+        fun rows(submit: Boolean) = ApprovalWording.rows("phone_type", mapOf("element" to "n3", "text" to "早点到", "submit" to submit), ApprovalTarget("发消息"))
+        assertEquals(listOf("发消息", "早点到", ApprovalWording.PRESSES_ENTER), rows(true).map { it.value })
+        assertTrue("our own words are translated", rows(true).last().ours)
+        assertEquals(listOf("发消息", "早点到"), rows(false).map { it.value })
+        assertTrue(ApprovalWording.lines("phone_type", mapOf("text" to "早点到", "submit" to true)).any { ApprovalWording.PRESSES_ENTER in it })
+        assertTrue(ApprovalWording.lines("phone_type", mapOf("text" to "早点到", "submit" to false)).none { "打完之后" in it })
+    }
 }

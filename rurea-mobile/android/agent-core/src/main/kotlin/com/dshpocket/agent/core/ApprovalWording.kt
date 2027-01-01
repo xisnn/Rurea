@@ -46,6 +46,7 @@ object ApprovalWording {
         "width" to "参考宽度",
         "height" to "参考高度",
         "text" to "输入内容",
+        "submit" to "打完之后",
         "direction" to "滚动方向",
         "key" to "按键",
         "path" to "文件路径",
@@ -143,6 +144,8 @@ object ApprovalWording {
         return plain(a) == plain(b)
     }
 
+    const val AFTERWARDS = "打完之后"
+    const val PRESSES_ENTER = "按回车，文字马上交出去；在聊天里就是发送"
     /** Said instead of the words when there are none. */
     const val NO_WORDS = "没有读到文字，请看一眼屏幕再决定"
     /** These only say where it is, which [ApprovalTarget] says in words. */
@@ -173,7 +176,8 @@ object ApprovalWording {
         if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
         for ((argument, value) in arguments) {
             val text = value?.toString()?.trim().orEmpty()
-            if (argument !in pointing && text.isNotEmpty()) add(Row(if (argument == "reason") "模型的说法" else label(toolName, argument) ?: argument, text))
+            if (argument == "submit") { if (value == true) add(Row(AFTERWARDS, PRESSES_ENTER, ours = true)) }
+            else if (argument !in pointing && text.isNotEmpty()) add(Row(if (argument == "reason") "模型的说法" else label(toolName, argument) ?: argument, text))
         }
         if (target.app.isNotEmpty()) add(Row("所在应用", target.app))
     }
@@ -199,7 +203,7 @@ object ApprovalWording {
     fun lines(toolName: String, arguments: Map<String, Any?>, limit: Int = 3, maxLength: Int = 90, apps: Map<String, String> = emptyMap()): List<String> {
         val labels = labels(toolName, arguments, apps)
         val shown = arguments.entries.sortedBy { it.key !in labels }.mapNotNull { (name, value) ->
-            val text = (apps[name] ?: value?.toString()).orEmpty().trim()
+            val text = if (name == "submit") PRESSES_ENTER.takeIf { value == true }.orEmpty() else (apps[name] ?: value?.toString()).orEmpty().trim()
             if (text.isEmpty()) null else {
                 "${labels[name] ?: name}：" + if (text.length > maxLength) text.take(maxLength) + "…" else text
             }

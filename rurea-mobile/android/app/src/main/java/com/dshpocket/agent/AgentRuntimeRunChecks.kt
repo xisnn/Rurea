@@ -8,8 +8,10 @@ import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.ApprovalNodeBinding
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
+import com.dshpocket.agent.core.BackgroundScreenWish
 import com.dshpocket.agent.core.CheckpointLedger
 import com.dshpocket.agent.core.FileRunStore
+import com.dshpocket.agent.core.LocalActionUrlPolicy
 import com.dshpocket.agent.core.SandboxExecResult
 import com.dshpocket.agent.core.SandboxPackPolicy
 import com.dshpocket.agent.core.ToolCall
@@ -23,6 +25,8 @@ import kotlin.concurrent.withLock
 
 /** What the checks and the tools of one run have to tell each other. */
 internal class RunFlags(var checkBeforeResume: Boolean) {
+    /** The user asked for the background screen. Said once; after that the model may have a reason. */
+    var wantsBackgroundScreen = false
     var executingBatchChild = false
     /** The call the user was told about: it takes an app off their screen. */
     var movingAppAsked: ToolCall? = null
@@ -33,7 +37,13 @@ internal fun AgentRuntime.refusalBeforeApproval(
     id: String,
     unattended: Boolean,
     backgroundExpected: Boolean,
+    flags: RunFlags,
 ): (AgentTool, ToolCall) -> ToolOutput? = preApproval@{ tool, call ->
+    if (call.name == "browser_open" && flags.wantsBackgroundScreen && OutpostAccessibilityService.instance != null &&
+        (PhoneBridge.hasBackgroundDisplay() || BackgroundModeStore(app).enabled())) {
+        flags.wantsBackgroundScreen = false
+        return@preApproval ToolOutput(ToolStatus.ERROR, BackgroundScreenWish.HINT)
+    }
     if (BackgroundKeepAlivePolicy.needsPhoneSeat(call.name, tool.risk) && !scheduler.owns(id)) {
         return@preApproval ToolOutput(ToolStatus.DENIED, "PHONE_SEAT_REQUIRED")
     }
@@ -77,6 +87,9 @@ internal fun AgentRuntime.refusalBeforeApproval(
     if (paymentVerdict?.tier == ActionSafetyPolicy.Tier.HARD_DENY) {
         return@preApproval ToolOutput(ToolStatus.DENIED, "${paymentVerdict.code}: ${paymentVerdict.reason}")
     }
+    // A link that cannot be opened is no question for the user: they said yes and were refused afterwards.
+    if (tool is AppShortcutOpenTool) tool.refusal(call)?.let { return@preApproval it }
+    if (call.name == "phone_open_url") LocalActionUrlPolicy.refusal(call.arguments["url"] as? String)?.let { return@preApproval it }
     if (call.name in ON_DEMAND_DISPLAY_TOOLS && PhoneBridge.runBackgroundLost()) {
         return@preApproval ToolOutput(ToolStatus.ERROR, "BACKGROUND_DISPLAY_LOST")
     }

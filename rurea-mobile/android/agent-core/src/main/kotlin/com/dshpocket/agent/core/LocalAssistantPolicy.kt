@@ -20,6 +20,12 @@ object LocalActionUrlPolicy {
         val error: String? = null,
     )
 
+    /** Null when [raw] may be opened. Asked before the approval card, so nobody approves what is refused afterwards. */
+    fun refusal(raw: String?): ToolOutput? = validateUrl(raw).let { checked ->
+        if (checked.allowed && checked.normalizedUrl != null) null
+        else ToolOutput(if (checked.isPaymentScheme) ToolStatus.DENIED else ToolStatus.ERROR, checked.error ?: "invalid url")
+    }
+
     fun isPaymentScheme(rawUrl: String?): Boolean {
         val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val colon = trimmed.indexOf(':')

@@ -10,5 +10,7 @@
                 <data android:scheme="geo" />
             </intent-filter>
         </activity>
+        <activity android:name="com.dshpocket.agent.EnterPage" android:exported="true" android:process=":page"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

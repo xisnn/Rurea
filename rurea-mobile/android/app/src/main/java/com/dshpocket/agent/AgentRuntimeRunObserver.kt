@@ -168,14 +168,14 @@ internal fun AgentRuntime.runObserver(
             toolLoopRunning = true
             if (call.name != "phone_do_steps") stopSummary.started(call.name)
             if (call.name in setOf("phone_type", "workspace_export_public", "workspace_export_media", "phone_clipboard_write")) outwardCalls += call.id
-            if (call.name == "phone_tap" || call.name == "phone_tap_xy") {
+            if (maySend(call)) {
                 val tool = toolList.firstOrNull { it.spec.name == call.name }
                 val target = tool?.let { buildSafetyContext(it, call) }
                 target?.let(::sendTarget)?.let {
                     outwardCalls += call.id
                     sendTargets[call.id] = it
                 }
-                tapWords[call.id] = if (call.name == "phone_tap_xy") pointWords(call)
+                if (call.name != "phone_type") tapWords[call.id] = if (call.name == "phone_tap_xy") pointWords(call)
                     else listOfNotNull(target?.targetText, target?.targetDescription, target?.targetResourceId?.substringAfterLast('/'))
             }
             toolStartTimes[call.id] = System.currentTimeMillis()

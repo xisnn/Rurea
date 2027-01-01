@@ -2,6 +2,7 @@ package com.dshpocket.agent.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -182,5 +183,13 @@ class LocalAssistantPolicyTest {
             }
             assertTrue("expected IllegalArgumentException for '$bad'", thrown)
         }
+    }
+
+    @Test
+    fun `a link that cannot be opened is refused before anyone is asked`() {
+        assertNull(LocalActionUrlPolicy.refusal("https://example.com/menu"))
+        assertEquals(ToolStatus.ERROR, LocalActionUrlPolicy.refusal("javascript:alert(1)")?.status)
+        assertEquals(ToolStatus.ERROR, LocalActionUrlPolicy.refusal(null)?.status)
+        assertEquals(ToolStatus.DENIED, LocalActionUrlPolicy.refusal("alipays://platformapi/startapp")?.status)
     }
 }

@@ -1,6 +1,8 @@
 package com.dshpocket.agent.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,5 +39,13 @@ class BackgroundDisplayHomePolicyTest {
         assertFalse(BackgroundDisplayHomePolicy.isHomeForegroundPackage("com.tencent.mm", selfPkg))
         assertFalse(BackgroundDisplayHomePolicy.isHomeForegroundPackage(null, selfPkg))
         assertFalse(BackgroundDisplayHomePolicy.isHomeForegroundPackage("", selfPkg))
+    }
+
+    @Test
+    fun enterReachesTheBackgroundScreenButIsNoKeyTheModelCanPress() {
+        assertEquals(66, BackgroundDisplayHomePolicy.keyCode("enter"))
+        assertEquals(4, BackgroundDisplayHomePolicy.keyCode("back"))
+        for (key in listOf("home", "recents", "power", "")) assertNull(key, BackgroundDisplayHomePolicy.keyCode(key))
+        assertFalse(BackgroundDisplayHomePolicy.supportsKey("enter"))
     }
 }

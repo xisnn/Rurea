@@ -4731,5 +4731,14 @@
 ["去打开无障碍", "Open Accessibility", "ユーザー補助を開く"],
 ["模型连通了，下一步", "The model works. Next", "モデルにつながりました。次へ"],
 ["这里是给「帮我拟回复」用的。它要 Android 14 以上，这台手机用不了。", "This is for “Draft a reply”. It needs Android 14 or later, so it doesn't work on this phone.", "ここは「返信を考える」のための設定です。Android 14 以上が必要で、この端末では使えません。"],
-["不联网也能语音输入和通话。", "Voice input and calls work without a network.", "ネットなしでも音声入力や通話ができます。"]
+["不联网也能语音输入和通话。", "Voice input and calls work without a network.", "ネットなしでも音声入力や通話ができます。"],
+["对方在问「{0}」，她不知道你的答案。空格要你自己填，填好再发。", "They are asking “{0}”, and Rurea doesn't know your answer. Fill in the gaps yourself before sending.", "相手は「{0}」を聞いています。答えはあなたにしか分かりません。空欄を埋めてから送ってください。"],
+["对方在问「{0}」，她不知道你的答案，三条说法不同，挑对的那条。", "They are asking “{0}”, and Rurea doesn't know your answer. The drafts differ: pick the true one.", "相手は「{0}」を聞いています。答えはあなたにしか分かりません。三つの案は答えが違うので、正しいものを選んでください。"],
+["空格要你自己填，填好再发。", "Fill in the gaps yourself before sending.", "空欄を埋めてから送ってください。"],
+["对方像是在问你的事，发之前看看答得对不对。", "They seem to be asking about you. Check that the answer is true before sending.", "あなたのことを聞かれているようです。答えが合っているか確かめてから送ってください。"],
+["已复制，空格填好再发", "Copied. Fill in the gaps before sending", "コピーしました。空欄を埋めてから送ってください"],
+["已填入输入框，空格填好再发", "Put into the box. Fill in the gaps before sending", "入力欄に入れました。空欄を埋めてから送ってください"],
+["打完之后", "After typing", "入力のあと"],
+["按回车，文字马上交出去；在聊天里就是发送", "Presses Enter: the text goes out at once. In a chat that sends it", "Enter を押します。文字はすぐ渡り、チャットでは送信になります"],
+["打完字会接着按回车，文字马上交出去；在聊天里就是发送", "Enter is pressed right after typing: the text goes out at once. In a chat that sends it", "入力後すぐ Enter を押します。文字はすぐ渡り、チャットでは送信になります"]
 ]

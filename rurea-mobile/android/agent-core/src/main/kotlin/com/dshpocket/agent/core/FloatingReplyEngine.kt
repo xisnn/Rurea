@@ -169,6 +169,8 @@ data class FloatingReplyResult(
     val factSummary: String? = null,
     val observedStyle: String? = null,
     val observedQuotes: List<String> = emptyList(),
+    /** What the other side wants to know and only the user can answer. */
+    val openQuestion: String? = null,
 )
 
 /**
@@ -183,16 +185,22 @@ object FloatingReplyPrompt {
     private val NUMBERED_LINE = Regex("""^\s*(?:\d+|[①②③])[.、)\s]+(.+)$""")
     private val INLINE_TONE = Regex("""^(?:[\[【(（]([^\]】)）]{1,8})[\]】)）]\s*[:：\-—]?\s*|([^\s:：]{1,6})\s*[:：]\s*)(.+)$""")
 
+    /** What the model leaves for the user to fill in. */
+    const val BLANK = "＿＿"
+
     private const val SYSTEM_PROMPT =
         "你是用户的随身聊天拟回复助手。根据对方发来的聊天截图/摘要和给定的单个对象信息，直接拟出 3 条不同语气的中文回复供用户 3 选 1。\n" +
             "要求：\n" +
             "1. 严格输出单个 JSON 对象，不要输出任何额外解释或 Markdown：\n" +
-            "{\"candidates\":[{\"tone\":\"温和\",\"text\":\"...\"},{\"tone\":\"干脆\",\"text\":\"...\"},{\"tone\":\"轻松\",\"text\":\"...\"}],\"factSummary\":\"...\",\"observedStyle\":\"\",\"observedQuotes\":[]}\n" +
+            "{\"candidates\":[{\"tone\":\"温和\",\"text\":\"...\"},{\"tone\":\"干脆\",\"text\":\"...\"},{\"tone\":\"轻松\",\"text\":\"...\"}],\"openQuestion\":\"\",\"factSummary\":\"...\",\"observedStyle\":\"\",\"observedQuotes\":[]}\n" +
             "2. candidates 必须恰好 3 条，语气明显区分（tone 为 2-4 字短标签，如 温和/干脆/轻松/礼貌/关心/婉拒），text 直接是可发送的口语化中文消息，不带引号和前缀。\n" +
             "3. 严格贴合给定对象关系、口吻偏好与前情要点；严禁混入未提及的其他联系人信息。\n" +
             "4. factSummary 用 1 句简短非敏感中文概括本轮新话题（≤40字），若无值得记住的新前情或涉及密码/验证码/银行卡/付款金额/手机号等敏感信息，必须留空字符串 \"\"。\n" +
             "5. 优先遵循【我的通用回话画像】，再叠加当前联系人的专属风格，最后对齐本次截屏右侧我方真实气泡的句长、标点和口头禅；严禁套用其他联系人的风格，严格去除「好的呢」「非常乐意为您效劳」等 AI 腔。\n" +
-            "6. observedStyle 用 1 句（≤80字）概括右侧我方历史气泡的用词、断句、语气特征；observedQuotes 最多 2 条右侧我方真实短表达。只观察右侧我方气泡，不模仿对方；无可靠观察或含敏感信息时分别留空，绝不编造。"
+            "6. observedStyle 用 1 句（≤80字）概括右侧我方历史气泡的用词、断句、语气特征；observedQuotes 最多 2 条右侧我方真实短表达。只观察右侧我方气泡，不模仿对方；无可靠观察或含敏感信息时分别留空，绝不编造。\n" +
+            "7. 只有我自己知道的事，绝不替我回答。先看对方是不是在问这种事（能不能吃、过不过敏、会不会、有没有、还了没、去不去、选哪个、几点、多高……），再看聊天、画像和对象信息里有没有我的答案：\n" +
+            "- 没有答案：openQuestion 写对方在问什么（≤12字，如「能不能吃辣」「明天几点到」）。能答是或否、或者二选一的，第一条答一种，第二条答另一种；要说时间、数字、名字的，用「$BLANK」空着让我填。第三条不作答，只说晚点回。这时 tone 直接写这条的答案（如「能吃」「不能吃」「晚点回」，要填空的写「你来填」）。三条都不要编原因、经历和细节。\n" +
+            "- 有答案，或者对方没在问这种事：openQuestion 留空，照常写；聊天里已经有的答案照它写，不要改口。"
 
     fun buildRequest(
         person: PersonContextRecord?,
@@ -322,8 +330,34 @@ object FloatingReplyPrompt {
             factSummary = safeFact,
             observedStyle = observation?.styleHint,
             observedQuotes = observation?.samplePhrases.orEmpty(),
+            openQuestion = root["openQuestion"]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
+                ?.replace(Regex("\\s+"), " ")?.trim()?.trim('「', '」', '"', '“', '”')?.take(20)?.ifBlank { null },
         )
     }
+
+    /**
+     * The line above the drafts. The model is asked to say when only the user knows the answer; where it does not, the
+     * words on the screen still show that the other side is asking. Chat apps that hide their text leave only the first.
+     */
+    fun caution(result: FloatingReplyResult, screenSummaries: List<String>): Caution? = when {
+        result.openQuestion != null -> Caution.Unknown(result.openQuestion, result.candidates.any { BLANK in it.text })
+        result.candidates.any { BLANK in it.text } -> Caution.Blank
+        screenSummaries.any(::asksTheUser) -> Caution.Check
+        else -> null
+    }
+
+    sealed interface Caution {
+        /** Nobody but the user knows: the drafts give different answers. */
+        data class Unknown(val question: String, val blanks: Boolean) : Caution
+        data object Blank : Caution
+        data object Check : Caution
+    }
+
+    private val QUESTION = Regex("你.{0,24}(?:吗|嘛|么|没|没有|呢|几点|哪[个天里]|多[高重大少]|[？?])\\s*[？?~～。!！]*$|(?:能不能|会不会|有没有|要不要|去不去|来不来|是不是).{0,16}[？?]?$")
+
+    /** Only the end of the chat counts: a question from further up has usually had its answer. */
+    private fun asksTheUser(summary: String): Boolean =
+        summary.lines().map(String::trim).filter { it.length in 4..80 }.takeLast(4).any(QUESTION::containsMatchIn)
 
     private fun parseFallbackLines(raw: String): FloatingReplyResult? {
         val parsed = mutableListOf<ReplyCandidate>()

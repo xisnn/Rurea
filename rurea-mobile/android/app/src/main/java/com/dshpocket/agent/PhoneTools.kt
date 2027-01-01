@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import android.content.Context
 import android.util.Base64
+import android.view.accessibility.AccessibilityNodeInfo
 import com.dshpocket.BuildConfig
 import com.dshpocket.agent.core.ActionSafetyPolicy
 import com.dshpocket.agent.core.AppAccessPolicy
@@ -30,6 +31,7 @@ import com.dshpocket.agent.core.TouchFeedbackKind
 import com.dshpocket.agent.core.HandoffReply
 import com.dshpocket.agent.core.ToolStatus
 import com.dshpocket.agent.background.BackgroundDisplayController
+import com.dshpocket.agent.core.UncertainSends
 
 private fun recordElementTouch(bounds: android.graphics.Rect, displayId: Int) {
     val service = OutpostAccessibilityService.instance ?: return
@@ -419,6 +421,20 @@ internal class AppShortcutOpenTool(
         ),
     )
 
+    /** What would be refused anyway is refused before the user is asked about it. */
+    fun refusal(call: ToolCall): ToolOutput? {
+        val packageName = stringArgument(call, "package") ?: return ToolOutput(ToolStatus.ERROR, "INVALID_PACKAGE")
+        return when {
+            PhoneBridge.isSensitivePackage(packageName) -> null
+            PhoneBridge.installedTarget(context, packageName) == null -> ToolOutput(ToolStatus.ERROR, "APP_NOT_INSTALLED")
+            validate(call, packageName) == null -> rejected()
+            else -> null
+        }
+    }
+
+    private fun rejected() = ToolOutput(ToolStatus.ERROR, "SHORTCUT_REJECTED: not a link this app is known to open. " +
+        "For any web address call phone_open_url; inside the app use phone_open and tap. The user was not asked and refused nothing.")
+
     fun validate(call: ToolCall, packageName: String): AppShortcutPolicy.Validated? {
         if (listOf("shortcutId", "query", "url").any { it in call.arguments && call.arguments[it] !is String }) return null
         val shortcutId = call.arguments["shortcutId"] as? String
@@ -440,7 +456,7 @@ internal class AppShortcutOpenTool(
             return sensitiveOpen(handoff, "SHORTCUT_SENSITIVE_PACKAGE", "打开的是系统或安全设置")
         }
         if (PhoneBridge.installedTarget(context, packageName) == null) return ToolOutput(ToolStatus.ERROR, "APP_NOT_INSTALLED")
-        val shortcut = validate(call, packageName) ?: return ToolOutput(ToolStatus.DENIED, "SHORTCUT_REJECTED: use a verified read-only app link")
+        val shortcut = validate(call, packageName) ?: return rejected()
         if (PhoneBridge.isDeviceLocked(context)) return ToolOutput(ToolStatus.ERROR, "SCREEN_LOCKED: unlock the phone first")
         val before = PhoneBridge.stableSnapshot()
         if (before.locked) return ToolOutput(ToolStatus.ERROR, "SCREEN_LOCKED: unlock the phone first")
@@ -632,12 +648,15 @@ private class PhoneTypeTool(private val handoff: HandoffGate) : AgentTool {
     override val risk = ToolRisk.PHONE
     override val spec = ToolSpec(
         name = "phone_type",
-        description = "Set text in an editable element from phone_screen or the phone_screenshot SoM legend. Balanced mode can enter a short single-line query in a verified search box by ID. Other input, including the focused-field shortcut without an ID, requires approval. Payment text and screens are hard-denied.",
+        description = "Set text in an editable element from phone_screen or the phone_screenshot SoM legend. Balanced mode can enter a short single-line query in a verified search box by ID. Other input, including the focused-field shortcut without an ID, requires approval. Payment text and screens are hard-denied. " +
+            "submit=true presses Enter afterwards: use it to start a search or open what an address bar holds. In a chat Enter sends, so the user is asked first. " +
+            "To open a web address, phone_open_url needs no typing at all.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
                 "element" to mapOf("type" to "string"),
                 "text" to mapOf("type" to "string"),
+                "submit" to mapOf("type" to "boolean", "description" to "Press Enter in this field after the text is in it."),
                 "requireApproval" to mapOf("type" to "boolean", "description" to "Ask the user before retrying input that requires focus or another fallback."),
             ),
             "required" to listOf("text"),
@@ -654,10 +673,14 @@ private class PhoneTypeTool(private val handoff: HandoffGate) : AgentTool {
         guard(handoff, before)?.let { return it }
         val text = call.arguments["text"] as? String ?: return ToolOutput(ToolStatus.ERROR, "INVALID_TEXT")
         val element = stringArgument(call, "element")
+        val submit = call.arguments["submit"] == true
+        val service = OutpostAccessibilityService.instance ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
+        val displayId = PhoneBridge.currentDisplayId()
         var navigation: PlaybookObservation.Navigated? = null
-        val result = OutpostAccessibilityService.instance?.type(element, text, PhoneBridge.currentDisplayId(), autonomous) {
+        var field: AccessibilityNodeInfo? = null
+        val result = service.type(element, text, displayId, autonomous, submit, onField = { field = it }) {
             navigation = it.takeIf { it.packageName == before.packageName }
-        } ?: return ToolOutput(ToolStatus.ERROR, "ACCESSIBILITY_NOT_CONNECTED")
+        }
         if (result == "PAYMENT_HARD_DENIED") return ToolOutput(ToolStatus.DENIED, result)
         if (result == "PASSWORD_FIELD_BLOCKED") {
             val resumed = handoff.await("需要你接管手机：密码输入框")
@@ -670,7 +693,30 @@ private class PhoneTypeTool(private val handoff: HandoffGate) : AgentTool {
         if (result == "TYPE_APPROVAL") return ToolOutput(ToolStatus.ERROR, "$result: retry with requireApproval=true if needed")
         if (result != "OK") return navigationError(before.packageName, result)
         if (!sleepCancellable(250)) return ToolOutput(ToolStatus.ERROR, "CANCELLED")
-        return screenOutput("TYPED${element?.let { " $it" } ?: ""}", navigation = navigation)
+        val typed = "TYPED${element?.let { " $it" } ?: ""}"
+        return if (submit) enter(service, field, text, displayId, typed, navigation) else screenOutput(typed, navigation = navigation)
+    }
+
+    private fun enter(
+        service: OutpostAccessibilityService, field: AccessibilityNodeInfo?, text: String, displayId: Int,
+        typed: String, navigation: PlaybookObservation.Navigated?,
+    ): ToolOutput {
+        // Typing may have brought up another page: what was allowed there is not allowed here.
+        val ready = PhoneBridge.stableSnapshot()
+        guard(handoff, ready)?.let { return it }
+        val marks = PhoneScreenEvents.marks()
+        val pressed = if (field == null) "FIELD_GONE" else service.pressEnter(field, text, displayId)
+        if (pressed == "CANCELLED") return ToolOutput(ToolStatus.ERROR, "ENTER_NOT_PRESSED: CANCELLED")
+        if (pressed != "OK") return ToolOutput(ToolStatus.ERROR,
+            "ENTER_NOT_PRESSED: $pressed. The text is in the field and nothing was submitted. Tap the page's own search button or a suggestion, " +
+                "or use phone_open_url for a web address.")
+        if (!PhoneBridge.settle(ScreenSettle.TAP, marks)) return ToolOutput(ToolStatus.ERROR, "${UncertainSends.ENTER_UNCONFIRMED}: CANCELLED")
+        val after = PhoneBridge.stableSnapshot()
+        if (after.error == null && OutpostAccessibilityService.fingerprintOf(after) == OutpostAccessibilityService.fingerprintOf(ready)) {
+            return ToolOutput(ToolStatus.ERROR, "${UncertainSends.ENTER_UNCONFIRMED}: Enter was pressed, but the page looks as before. " +
+                "Look again with phone_screen first, and do not press it a second time unseen.")
+        }
+        return screenOutput("$typed, PRESSED ENTER", navigation = navigation)
     }
 }
 
@@ -717,7 +763,7 @@ private class PhoneKeyTool(private val handoff: HandoffGate) : AgentTool {
     override val spec = ToolSpec(
         name = "phone_key",
         description = "Perform a navigation key (back/home/recents) autonomously without arbitrary keycodes. " +
-            "On the background display, home returns to its own desktop and recents is unavailable.",
+            "On the background display, home returns to its own desktop and recents is unavailable. For Enter use phone_type with submit=true.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(

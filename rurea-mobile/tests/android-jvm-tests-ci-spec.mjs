@@ -110,7 +110,7 @@ const EXPECTED = {
   'RemoteMcpBoundaryTest.kt': 8,
   'AssistantPageTest.kt': 3,
   // R3 手机独立助理策略校验（URL/提醒/技能Slug/安全门扩展）（10）。
-  'LocalAssistantPolicyTest.kt': 10,
+  'LocalAssistantPolicyTest.kt': 11,
   // R4 多模型 ThinkingEffort / Stream Thinking + TokenUsage / 均衡安全门 / 每日技能调度（14）。
   'PhaseR4ModelAndPolicyTest.kt': 14,
   // R5 Pi/Hermes 工程加固：分层上下文压缩 / 工具错误恢复与熔断 / 断点检查点与安全续跑（18）。
@@ -125,7 +125,7 @@ const EXPECTED = {
   'OfficeEditAndPdfToolsTest.kt': 10,
   'AppCatalogAndPlaybookTest.kt': 14,
   'SomOverlayPlannerTest.kt': 6,
-  'BalancedPhoneAutonomyTest.kt': 8,
+  'BalancedPhoneAutonomyTest.kt': 10,
   'AppShortcutPolicyTest.kt': 13,
   'PlaybookRunTrackerTest.kt': 8,
   'CollectionBudgetGuardTest.kt': 23,
@@ -148,7 +148,7 @@ const EXPECTED = {
   'VirtualDisplayTakeoverTest.kt': 21,
   'MainScreenSpillPolicyTest.kt': 21,
   'DisplayDialogGuardTest.kt': 8,
-  'BatchStepRunnerTest.kt': 7,
+  'BatchStepRunnerTest.kt': 8,
   'BatchConfigurationTest.kt': 10,
   'BackupArchiveTest.kt': 4,
   'MiniAppTest.kt': 16,
@@ -199,7 +199,7 @@ const EXPECTED = {
   'RecallResultTest.kt': 11,
   'RollingSummaryTest.kt': 7,
   'TaskPinTest.kt': 10,
-  'UncertainSendsTest.kt': 3,
+  'UncertainSendsTest.kt': 4,
   'SpeechExtensionTest.kt': 14,
   'FileTransferRegressionTest.kt': 8,
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
@@ -211,7 +211,7 @@ const EXPECTED = {
   'SkillPackageImporterTest.kt': 5,
   'ReadSkillToolTest.kt': 3,
   // R27.9.6：随身拟回复 2.0（顶栏联系人去噪识别 / 3条结构化回复解析与兜底 / 分人上下文严格隔离 / 敏感过滤 / 安全直填与永不自动发送）。
-  'FloatingReplyAndPeopleContextTest.kt': 19,
+  'FloatingReplyAndPeopleContextTest.kt': 21,
   // R27.9.8 / R27.9.8.1：本机系统助手 MCP（5 工具契约与固定顺序 / Prompt Cache 前缀稳定 / 高危硬拒含完全访问与入参藏词 /
   // 厂商探测与精准候选包名 / 结果卡片清洗与防读旧卡片跟踪器 / 指令拼装 / 审批分级与无人值守护栏）。
   'SystemAssistantMcpTest.kt': 21,
@@ -242,10 +242,11 @@ const EXPECTED = {
   'WirelessPairingDialogTest.kt': 3,
   'WirelessAdbFailureTest.kt': 4,
   'ApprovalTargetTest.kt': 9,
-  'ApprovalWordingTest.kt': 7,
+  'ApprovalWordingTest.kt': 8,
   'LinkOpeningTest.kt': 5,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
-  'BackgroundDisplayHomePolicyTest.kt': 3,
+  'BackgroundDisplayHomePolicyTest.kt': 4,
+  'BackgroundScreenWishTest.kt': 3,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
   'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。

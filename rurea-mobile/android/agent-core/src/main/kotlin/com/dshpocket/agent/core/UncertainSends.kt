@@ -23,7 +23,7 @@ class UncertainSends {
     @Synchronized fun unclear(target: Target?) { target?.let(open::add) }
     @Synchronized fun settled(target: Target?) { target?.let(open::remove) }
 
-    /** Takes the receipt of a phone tap on a send button. */
+    /** Takes the receipt of a phone tap on a send button, or of Enter in a field that is no search box. */
     fun tapped(target: Target?, status: ToolStatus, content: String) = when (outcome(status, content)) {
         Outcome.SEEN -> settled(target)
         Outcome.UNCLEAR -> unclear(target)
@@ -54,10 +54,12 @@ class UncertainSends {
         const val REASON = "刚才点过这个按钮，没看到结果；再点一次可能会发两遍"
         /** The page got the action and then gave no answer. */
         const val BROWSER_UNCONFIRMED = "BROWSER_ACTION_UNCONFIRMED"
+        /** Enter was pressed and the page looks as before. */
+        const val ENTER_UNCONFIRMED = "ENTER_UNCONFIRMED"
         private val DONE_WITHOUT_RESULT = setOf("CANCELLED", "GESTURE_TIMEOUT", "GESTURE_CANCELLED", BROWSER_UNCONFIRMED)
 
         /** An error that came after the action went out. "It failed" would be a guess. */
         fun mayHaveWorked(status: ToolStatus, content: String): Boolean =
-            status == ToolStatus.ERROR && (content.startsWith("TAPPED") || content in DONE_WITHOUT_RESULT)
+            status == ToolStatus.ERROR && (content.startsWith("TAPPED") || content.startsWith(ENTER_UNCONFIRMED) || content in DONE_WITHOUT_RESULT)
     }
 }
