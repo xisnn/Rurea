@@ -81,7 +81,8 @@ object ActionSafetyPolicy {
     const val APP_IN_USE = "APP_IN_USE"
 
     /** In every mode: this is about the user's own screen, not about how much the agent may do. */
-    private fun appInUse() = Verdict(Tier.REQUIRE_APPROVAL, APP_IN_USE, "你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了")
+    private fun appInUse(sensitive: Boolean = false) = Verdict(Tier.REQUIRE_APPROVAL, APP_IN_USE,
+        if (sensitive) "这个应用比较敏感，而且你正在主屏上用它，允许后它会移到后台屏，主屏上就看不到了" else "你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了")
 
     fun unattendedDenied() = Verdict(Tier.HARD_DENY, UNATTENDED_APPROVAL_UNAVAILABLE,
         "scheduled runs cannot request approval or handoff. Report the refused step and continue with safe work")
@@ -614,10 +615,11 @@ if (ctx.toolName == "phone_open") {
             }
             "phone_open" -> {
                 val pkg = (ctx.arguments["package"] as? String)?.trim()
-                if (pkg.isNullOrBlank() || ctx.sensitivePackage) {
+                if (ctx.targetInUse && !pkg.isNullOrBlank()) {
+                    // Also for the system settings: losing the app from the screen is the bigger surprise.
+                    appInUse(ctx.sensitivePackage)
+                } else if (pkg.isNullOrBlank() || ctx.sensitivePackage) {
                     Verdict(Tier.REQUIRE_APPROVAL, "SENSITIVE_OR_INVALID_OPEN", "sensitive or invalid package requires approval")
-                } else if (ctx.targetInUse) {
-                    appInUse()
                 } else {
                     Verdict(Tier.AUTONOMOUS, "OPEN_APP_AUTONOMOUS", "opening non-sensitive app is autonomous")
                 }

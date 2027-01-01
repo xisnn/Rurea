@@ -327,6 +327,7 @@ class AgentOverlayController(
             cardTitle?.text = uiText("需要你确认 · $humanTool")
             val reason = approval.optString("reason")
             val arguments = approval.optJSONObject("arguments")
+            // The digest stays in the details of the card in the chat; here it would only be a row of letters.
             cardBody?.text = buildString {
                 if (reason.isNotBlank()) append(uiText(reason)).append('\n')
                 val diff = approval.optJSONObject("fileDiff")
@@ -357,16 +358,13 @@ class AgentOverlayController(
                         apps = apps?.keys()?.asSequence()?.associateWith(apps::getString).orEmpty())
                         .joinTo(this, "\n", transform = ::uiLabelled)
                 }
-                if (digest.isNotBlank()) {
-                    if (isNotEmpty()) append('\n')
-                    append(uiText("校验摘要")).append(' ').append(digest.take(12)).append("…")
-                }
+                if (isNotEmpty() && last() != '\n') append('\n')
                 if (expired) {
-                    append('\n').append(uiText("审批已超时失效，本次操作不会执行。"))
+                    append(uiText("审批已超时失效，本次操作不会执行。"))
                 } else if (remainingSec >= 0L) {
                     val mins = remainingSec / 60L
                     val secs = remainingSec % 60L
-                    append('\n').append(uiText("剩余 %d:%02d 后自动拒绝".format(mins, secs)))
+                    append(uiText("剩余 %d:%02d 后自动拒绝".format(mins, secs)))
                 }
                 if (backgroundLost) append('\n').append(uiText("后台屏已断开，允许后不会执行工具。"))
             }

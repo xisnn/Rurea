@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import com.dshpocket.agent.core.AgentTool
 import com.dshpocket.agent.core.LocalActionUrlPolicy
+import com.dshpocket.agent.core.NearNotes
 import com.dshpocket.agent.core.ToolCall
 import com.dshpocket.agent.core.ToolOutput
 import com.dshpocket.agent.core.ToolRisk
@@ -46,7 +47,7 @@ class LocalUtilityTools(
         PhoneShareTool(),
         PhoneRemindTool(),
         MemorySearchTool(),
-        MemorySaveTool(),
+        MemorySaveTool(memory, project),
     )
 
     fun all(): List<AgentTool> = tools
@@ -361,58 +362,6 @@ class LocalUtilityTools(
         }
     }
 
-    private inner class MemorySaveTool : AgentTool {
-        override val risk = ToolRisk.WRITE
-        override val spec = ToolSpec(
-            name = "memory_save",
-            description = "Save or update an explicit phone memory note (autonomous in Balanced/Full Access mode; approval-gated in Strict mode).",
-            parameters = mapOf(
-                "type" to "object",
-                "properties" to mapOf(
-                    "key" to mapOf("type" to "string", "description" to "Short memory title (1-80 chars)."),
-                    "value" to mapOf("type" to "string", "description" to "Memory detail (1-2000 chars)."),
-                    "kind" to mapOf("type" to "string", "description" to "preference | project | fact."),
-                    "pinned" to mapOf("type" to "boolean", "description" to "Pin near top of prompt memory budget."),
-                ),
-                "required" to listOf("key", "value"),
-            ),
-        )
-
-        override fun execute(call: ToolCall): ToolOutput {
-            val key = (call.arguments["key"] as? String)?.trim().orEmpty()
-            val value = (call.arguments["value"] as? String)?.trim().orEmpty()
-            if (key.isEmpty() || value.isEmpty()) {
-                return ToolOutput(ToolStatus.ERROR, "key and value are required")
-            }
-            val kind = (call.arguments["kind"] as? String)?.trim()?.lowercase().orEmpty().ifEmpty { "fact" }
-            val pinned = (call.arguments["pinned"] as? Boolean) ?: false
-
-            // Update existing entry if key matches so memory_save stays idempotent.
-            var existingId: String? = null
-            val existing = memory.visible(project)
-            for (i in 0 until existing.length()) {
-                val row = existing.optJSONObject(i) ?: continue
-                if (row.optString("key") == key) {
-                    existingId = row.optString("id").takeIf { it.isNotBlank() }
-                    break
-                }
-            }
-            val saved = memory.save(
-                id = existingId,
-                key = key,
-                value = value,
-                kind = kind,
-                pinned = pinned,
-                enabled = true,
-            )
-            val verb = if (existingId != null) "已更新" else "已保存"
-            return ToolOutput(
-                ToolStatus.OK,
-                "${verb}记忆 [${saved.optString("kind")}] ${saved.optString("key")}: ${saved.optString("value")}",
-            )
-        }
-    }
-
     companion object {
         private const val MAX_CLIP_READ_CHARS = 4000
         private const val MAX_CLIP_WRITE_CHARS = 8000
@@ -424,6 +373,66 @@ class LocalUtilityTools(
             "phone_share",
             "phone_remind",
             "memory_search",
+        )
+    }
+}
+
+internal class MemorySaveTool(private val memory: AgentMemoryStore, private val project: String? = null) : AgentTool {
+    override val risk = ToolRisk.WRITE
+    override val spec = ToolSpec(
+        name = "memory_save",
+        description = "Save or update an explicit phone memory note (autonomous in Balanced/Full Access mode; approval-gated in Strict mode). " +
+            "When the user corrects or completes something already noted, pass the title of that note in `replaces`, so that the old one does not stay beside the new one. " +
+            "Do not save half a thought: if it is not clear yet what is meant, ask first.",
+        parameters = mapOf(
+            "type" to "object",
+            "properties" to mapOf(
+                "key" to mapOf("type" to "string", "description" to "Short memory title (1-80 chars)."),
+                "value" to mapOf("type" to "string", "description" to "Memory detail (1-2000 chars)."),
+                "kind" to mapOf("type" to "string", "description" to "preference | project | fact."),
+                "pinned" to mapOf("type" to "boolean", "description" to "Pin near top of prompt memory budget."),
+                "replaces" to mapOf("type" to "string", "description" to "Title of the note this one takes the place of."),
+                "separate" to mapOf("type" to "boolean", "description" to "True after SIMILAR_NOTE when both notes are right."),
+            ),
+            "required" to listOf("key", "value"),
+        ),
+    )
+
+    override fun execute(call: ToolCall): ToolOutput {
+        val key = (call.arguments["key"] as? String)?.trim().orEmpty()
+        val value = (call.arguments["value"] as? String)?.trim().orEmpty()
+        if (key.isEmpty() || value.isEmpty()) {
+            return ToolOutput(ToolStatus.ERROR, "key and value are required")
+        }
+        val kind = (call.arguments["kind"] as? String)?.trim()?.lowercase().orEmpty().ifEmpty { "fact" }
+        val pinned = (call.arguments["pinned"] as? Boolean) ?: false
+
+        val rows = memory.visible(project).let { all -> (0 until all.length()).mapNotNull(all::optJSONObject) }
+        fun titled(title: String) = rows.firstOrNull { it.optString("key") == title }
+        val replaces = (call.arguments["replaces"] as? String)?.trim().orEmpty()
+        val old = if (replaces.isEmpty()) null else titled(replaces)
+            ?: return ToolOutput(ToolStatus.ERROR, "NO_SUCH_NOTE: no note is called “$replaces”. Nothing was saved.")
+        // Update existing entry if key matches so memory_save stays idempotent.
+        val existing = titled(key) ?: old
+        if (existing == null && call.arguments["separate"] != true) {
+            val near = NearNotes.find(key, value, rows.filter { it.optBoolean("enabled", true) }.map { NearNotes.Note(it.optString("key"), it.optString("value")) })
+            if (near.isNotEmpty()) return ToolOutput(ToolStatus.ERROR, "SIMILAR_NOTE: not saved yet. Already noted: " + near.joinToString("; ") { "“${it.key}”: ${it.value.take(120)}" } +
+                ". If the new note corrects or completes one of them, call memory_save again with replaces=its title. If both are right, call it again with separate=true.")
+        }
+        val existingId = existing?.optString("id")
+        val saved = memory.save(
+            id = existingId,
+            key = key,
+            value = value,
+            kind = kind,
+            pinned = pinned || old?.optBoolean("pinned") == true,
+            enabled = true,
+        )
+        if (old != null && old.optString("id") != existingId) memory.delete(old.optString("id"))
+        val verb = if (existingId != null) "已更新" else "已保存"
+        return ToolOutput(
+            ToolStatus.OK,
+            "${verb}记忆 [${saved.optString("kind")}] ${saved.optString("key")}: ${saved.optString("value")}",
         )
     }
 }

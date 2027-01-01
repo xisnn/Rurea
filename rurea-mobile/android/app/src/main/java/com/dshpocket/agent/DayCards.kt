@@ -15,7 +15,8 @@ import org.json.JSONObject
  * card is kept next to it and put into the chat when that is read, so it always shows how things stand now.
  */
 internal object DayCards {
-    enum class State { OPEN, KEPT, DECLINED }
+    /** [MOVED]: a later card of the chat has taken its place. */
+    enum class State { OPEN, KEPT, DECLINED, MOVED }
     class Offered(val offer: DayOffer, val state: State)
     class Told(val due: List<DayPlan.Due>, val seen: Boolean)
 
@@ -42,8 +43,13 @@ internal object DayCards {
         (0 until rows.length()).map { rows.getJSONObject(it) }.map { Offered(DayOffer.parse(it.getString("offer")), State.valueOf(it.getString("state"))) }
     }.orEmpty()
 
-    /** Another word about the same day in the same answer replaces the first one. */
+    /** Another word about the same day replaces the first one, also one in an earlier answer that still waits. */
     @Synchronized fun offer(app: Context, session: String, run: String, offer: DayOffer) {
+        for (earlier in runs(app, session) - run) {
+            val there = offers(app, session, earlier)
+            if (there.any { it.offer.day.id == offer.day.id && it.state == State.OPEN })
+                saveOffers(app, session, earlier, there.map { if (it.offer.day.id == offer.day.id && it.state == State.OPEN) Offered(it.offer, State.MOVED) else it })
+        }
         val all = offers(app, session, run).filter { it.offer.day.id != offer.day.id && it.offer.day.name != offer.day.name } + Offered(offer, State.OPEN)
         saveOffers(app, session, run, all.takeLast(MOST))
     }

@@ -240,10 +240,15 @@ export function AgentSettingsModelPage({
     }
   }
 
+  // 地址、模型和「已保存」只能说正在编辑的这一个；新建的什么都还没有。
+  const savedProfiles = initialBundle?.profiles?.profiles ?? [];
   const effectiveProfile =
-    initialBundle?.profiles?.profiles.find((p) => p.id === initialBundle.profiles?.activeProfileId) ??
-    initialBundle?.profiles?.profiles[0] ??
-    null;
+    editingProfileId === null
+      ? null
+      : savedProfiles.find((p) => p.id === editingProfileId) ??
+        savedProfiles.find((p) => p.id === initialBundle?.profiles?.activeProfileId) ??
+        savedProfiles[0] ??
+        null;
   const effectiveBaseUrl =
     baseUrl === PROTOCOL_DEFAULT_BASE.OPENAI_COMPAT && !model && effectiveProfile?.baseUrl
       ? effectiveProfile.baseUrl

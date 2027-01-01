@@ -13,8 +13,8 @@ class FinalAnswerCheck(
     /** The user's own words, without the memory and date the app adds: "save" in a memory is not a request. */
     request: String = "",
     private val trail: BrowsingTrail? = null,
-    /** Whether cards of earlier answers still wait for a tap. Null where days cannot be kept at all. */
-    private val cardsWait: (() -> Boolean)? = null,
+    /** The names on cards of earlier answers that still wait for a tap. Null where days cannot be kept at all. */
+    private val cardsWait: (() -> List<String>)? = null,
     /** Words the line for an answer that still says more than was seen, or less than was done. */
     private val claimNote: (Claim) -> String = { "" },
     /**
@@ -101,13 +101,16 @@ class FinalAnswerCheck(
 
     /**
      * Seen on a phone: after three answers with "the card is below", the fourth said so too, but no tool had run and there was no card.
-     * With cards still waiting from before, an answer about them is right; then it is only asked once and never marked.
+     * With cards still waiting from before, an answer about them is right; then it is only asked once and never marked. An answer that
+     * names one of them is not even asked about, unless the user wants another day kept: asked all the same, a model made a card nobody wanted.
      */
     private fun inventsCard(answer: String, last: Boolean): Boolean {
-        val wait = cardsWait ?: return false
+        val waiting = (cardsWait ?: return false)()
         if (cardMade || miniApp) return false
         val button = CARD_BUTTON.containsMatchIn(answer) && (wantsDay || CARD.containsMatchIn(answer)) || wantsDay && !acted && KEPT.containsMatchIn(answer)
-        return if (last) button && !wait() else (button || !acted && CARD_BELOW.containsMatchIn(answer)) && !(aboutEarlier && wait())
+        if (last) return button && waiting.isEmpty()
+        val meant = aboutEarlier && waiting.isNotEmpty() || !wantsDay && waiting.any { it in answer }
+        return (button || !acted && CARD_BELOW.containsMatchIn(answer)) && !meant
     }
 
     private fun hides(answer: String, button: BrowsingTrail.Button) = button in trail?.buttons.orEmpty() && AnswerClaims.denies(answer, button)

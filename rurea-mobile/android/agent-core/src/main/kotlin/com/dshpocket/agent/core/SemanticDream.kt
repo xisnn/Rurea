@@ -127,6 +127,7 @@ object SemanticDream {
             "even when expressed in casual natural language.\n\n" +
             "Rules:\n" +
             "1. Only store facts that will remain useful in future conversations. Skip one-off chit-chat, greetings, transient questions, and assistant speculation.\n" +
+            "   What the user wants for one thing only (取快递，当天说就行) stays in the entry of that thing. It becomes a habit or preference only when the user says that it holds from now on or for everything.\n" +
             "2. NEVER store passwords, verification codes, tokens, API keys, bank/card numbers, secrets, or anything referencing SOUL.md or altering assistant persona/tone.\n" +
             "3. Use four exact operation types in `actions`:\n" +
             "   - `upsert`: add a new durable fact or refine an existing fact with the same (topic, key).\n" +
@@ -449,6 +450,16 @@ object SemanticDream {
     fun cardFor(topic: String, titles: Collection<String>): String = if (topic in titles) topic else
         titles.filter { near(topic, it) }.minWithOrNull(compareBy({ abs(it.length - topic.length) }, { it })) ?: topic
 
+    private val telling = Regex("""提醒|通知|告诉|叫我|喊我|说一声|(?<![a-z])(?:remind|notif|tell)|知らせ|リマインド""", RegexOption.IGNORE_CASE)
+    private val forGood = Regex("""以后|今后|每次|每回|每件|所有|全部|一律|一直|总是|平时|通常|习惯|(?<![a-z])(?:always|every ?time|from now on|in general|usually)(?![a-z])|いつも|毎回|今後""", RegexOption.IGNORE_CASE)
+
+    /**
+     * “4号取快递，当天说就行” once became “the user wants every reminder on the day itself”. How to remind of one thing is no habit:
+     * it may be noted with that thing, or when the user says that it holds for good.
+     */
+    private fun madeGeneral(action: Action, passage: Passage): Boolean = telling.containsMatchIn(action.key + " " + action.value) &&
+        DayWords.names(passage.text) && !DayWords.names(action.key + " " + action.value) && !forGood.containsMatchIn(passage.text) && bare(action.key) !in bare(passage.text)
+
     /**
      * Deterministically applies a validated [Plan] onto [existingCards] while preserving
      * withheld/protected titles and rejecting any mutation that violates safety or length bounds.
@@ -507,6 +518,10 @@ object SemanticDream {
                 val oldValue = oldLine.trimStart().removePrefix("- ${action.key}").drop(1).trim()
                 action = action.copy(value = oldValue.removeSuffix(PAST) + PAST, pin = null)
             } else if (action.op != Op.REMOVE) {
+                if (oldLine == null && madeGeneral(action, source.passage)) {
+                    unproven++
+                    continue
+                }
                 fun fits(value: String) = validField(value, MAX_VALUE_LEN, safe)
                 val around = source.withDenials
                 // A part next to the quote denies something and the note does not: only the user's own words are safe.

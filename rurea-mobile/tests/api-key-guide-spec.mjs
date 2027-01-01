@@ -55,10 +55,10 @@ test('an empty account is not reported as a bad key or a network fault', () => {
   assert.match(plan.hint, /充值/);
 });
 
-async function openGuide(clipboard, opened) {
+async function openGuide(clipboard, opened, initialBundle = null, guided = true) {
   const listeners = [];
   const h = componentHarness('screens/AgentSettingsModelPage.tsx', 'AgentSettingsModelPage', {
-    guided: true, styles: {}, initialBundle: null, onModelVerified() {}, onSummaryChange() {},
+    guided, styles: {}, initialBundle, onModelVerified() {}, onSummaryChange() {},
   }, {
     'react-native': {
       Linking: { openURL: async url => { opened.push(url); } },
@@ -116,4 +116,20 @@ test('paste cleans the key and says so when there is none', async () => {
   h.button('粘贴 API Key').props.onPress();
   await turn(); await turn(); h.render();
   assert.equal(field().props.value, plain);
+});
+
+test('a new provider shows nothing of the one in use', async () => {
+  const profile = (id, more) => ({ id, name: id, protocol: 'OPENAI_COMPAT', model: 'mine-1', baseUrl: 'https://mine.example/v1', hasKey: true, enabledModels: ['mine-1'], availableModels: ['mine-1'], ...more });
+  const bundle = { revision: 1, settings: null, searchCfg: null, stepCfg: null, profiles: {
+    activeProfileId: 'mine', thinkingEffort: 'auto', profiles: [profile('mine'), profile('bare', { hasKey: false, model: 'bare-1', baseUrl: 'https://bare.example/v1', enabledModels: [], availableModels: [] })] } };
+  const { h } = await openGuide({ text: '', reads: 0 }, [], bundle, false);
+  const values = () => h.nodes().filter(node => node.type === 'TextInput').map(node => node.props.value);
+  assert.match(h.text(), /已加密保存在本机/);
+  assert.ok(values().includes('https://mine.example/v1'));
+
+  h.button('新建模型方案').props.onPress();
+  h.render();
+  assert.match(h.text(), /未保存/);
+  assert.doesNotMatch(h.text(), /已加密保存在本机/);
+  assert.ok(!values().some(value => /mine/.test(value ?? '')), `nothing of the old one: ${values()}`);
 });

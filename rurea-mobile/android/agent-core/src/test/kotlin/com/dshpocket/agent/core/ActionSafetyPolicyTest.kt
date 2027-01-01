@@ -251,6 +251,10 @@ class ActionSafetyPolicyTest {
             assertEquals("$mode ${ctx.toolName}", ActionSafetyPolicy.Tier.REQUIRE_APPROVAL to ActionSafetyPolicy.APP_IN_USE, verdict.tier to verdict.code)
             assertEquals("the card says it as it is", verdict.reason, ApprovalWording.reason(verdict.reason))
             assertTrue(ActionSafetyPolicy.evaluate(ctx.copy(targetInUse = false)).code != ActionSafetyPolicy.APP_IN_USE)
+            // The system settings are asked about anyway. The card still says that they leave the screen.
+            val settings = ActionSafetyPolicy.evaluate(open.copy(approvalMode = mode, sensitivePackage = true))
+            assertEquals(ActionSafetyPolicy.APP_IN_USE, settings.code)
+            assertTrue(settings.reason, "比较敏感" in settings.reason && "主屏上就看不到了" in ApprovalWording.reason(settings.reason))
             // Nobody can be asked: the app stays, and the model hears why.
             val scheduled = ActionSafetyPolicy.evaluate(ctx.copy(unattended = true))
             assertEquals(ActionSafetyPolicy.Tier.HARD_DENY to ActionSafetyPolicy.UNATTENDED_APPROVAL_UNAVAILABLE, scheduled.tier to scheduled.code)

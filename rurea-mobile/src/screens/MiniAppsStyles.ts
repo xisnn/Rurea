@@ -190,6 +190,7 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   runnerBannerText: {fontSize: 12, fontWeight: '600', lineHeight: 18},
+  runnerProblem: {position: 'absolute', top: 0, left: 0, right: 0, elevation: 6, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: {width: 0, height: 4}},
   runnerProblemRow: {flexDirection: 'row', gap: 8, marginBottom: 4},
   shortcutPermPill: {
     alignSelf: 'flex-start',

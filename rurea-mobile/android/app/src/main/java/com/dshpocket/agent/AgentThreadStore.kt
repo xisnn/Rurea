@@ -574,7 +574,7 @@ class AgentThreadStore internal constructor(
     fun createSession(title: String? = null, buddyId: String? = null, parentId: String? = null,
                       id: String = "s-" + UUID.randomUUID().toString().take(8), avatar: String = "leaf"): JSONObject {
         val state = loadState()
-        if (buddyId == null && state.sessions.count { it.buddyId == null } >= MAX_SESSIONS) {
+        if (buddyId == null && state.sessions.count { it.buddyId == null && !it.systemInbox } >= MAX_SESSIONS) {
             throw IllegalArgumentException("SESSION_LIMIT_REACHED")
         }
         require(state.sessions.none { it.id == id })
@@ -1412,7 +1412,8 @@ class AgentThreadStore internal constructor(
         private const val TAG = "AgentThreadStore"
         private const val CACHED_CHUNKS = 4
         private val BUDDY_ID = Regex("buddy-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-        private const val MAX_SESSIONS = 20
+        /** Ordinary chats. All of them are read and written together, so there has to be an end somewhere. */
+        internal const val MAX_SESSIONS = 100
         private const val MAX_MESSAGES = 40
         private const val MAX_CHARS = 24_000
         private const val MAX_SUMMARY_CHARS = 3_200

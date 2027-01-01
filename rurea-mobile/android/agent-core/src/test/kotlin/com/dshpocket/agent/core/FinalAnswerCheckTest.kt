@@ -19,7 +19,7 @@ class FinalAnswerCheckTest {
         maxSteps: Int = 12,
         goal: String = "帮我发消息",
         trail: BrowsingTrail? = null,
-        cardsWait: (() -> Boolean)? = null,
+        cardsWait: (() -> List<String>)? = null,
     ): Outcome {
         val requests = mutableListOf<ModelRequest>()
         var rejected = 0
@@ -204,7 +204,7 @@ class FinalAnswerCheckTest {
         val two = "21号体检，当天说就行；还有我妈生日是农历腊月十七，也帮我记着"
         val seen = "两件事的卡片都在下面：21号体检；妈妈生日。要生效还需要你点一下「记下」。"
         val card = ToolOutput(ToolStatus.OK, "NOT_SAVED_YET. Below your answer the user now sees a card: 体检")
-        fun days(results: List<ToolOutput>, goal: String, vararg answers: String, waiting: Boolean = false, askAgain: Boolean = true) =
+        fun days(results: List<ToolOutput>, goal: String, vararg answers: String, waiting: List<String> = emptyList(), askAgain: Boolean = true) =
             run(results, answers.toList(), tool = RememberDayTool.NAME, risk = ToolRisk.READ, goal = goal, askAgain = askAgain, cardsWait = { waiting })
 
         val stubborn = days(emptyList(), two, seen)
@@ -225,7 +225,7 @@ class FinalAnswerCheckTest {
 
     @Test fun `cards from before and other cards stay as they are`() {
         val seen = "体检的卡片还在上面，点一下「记下」就好。"
-        fun plain(goal: String, answer: String, waiting: Boolean) = run(emptyList(), listOf(answer), goal = goal, cardsWait = { waiting })
+        fun plain(goal: String, answer: String, waiting: Boolean) = run(emptyList(), listOf(answer), goal = goal, cardsWait = { if (waiting) listOf("妈妈生日") else emptyList() })
         assertEquals("a question about a waiting card", 0, plain("体检你记了吗", seen, true).rejected)
         val asked = plain("那个体检呢", seen, true)
         assertEquals("asked at most once and never marked", seen to 1, asked.answer to asked.rejected)
@@ -233,6 +233,11 @@ class FinalAnswerCheckTest {
             val outcome = plain(goal, answer, false)
             assertEquals(goal, answer to 0, outcome.answer to outcome.rejected)
         }
+        // Seen on a phone: the lesson still waited, the answer was right, and being asked about it led to a card nobody wanted.
+        val lesson = "每周的课没法只跳过一次。吉他课那张卡片还在上面，想记的话点「记下」就好。"
+        fun waits(goal: String) = run(emptyList(), listOf(lesson), goal = goal, cardsWait = { listOf("吉他课") })
+        assertEquals(lesson to 0, waits("不过下周三出差，那次去不了").let { it.answer to it.rejected })
+        assertEquals("another day was to be kept, so the old card is no answer", 2, waits("帮我记着下周三出差").rejected)
         val without = run(emptyList(), listOf(seen), goal = "那个体检呢")
         assertEquals("where days cannot be kept nothing is checked", seen to 0, without.answer to without.rejected)
     }

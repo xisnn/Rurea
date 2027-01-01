@@ -3,6 +3,7 @@ import { Image, Platform, StyleSheet, View, type GestureResponderEvent } from 'r
 import { Pressable as NativePressable, Text, tr } from '../i18n/native';
 
 import { agentClient, type AgentDeliverable } from '../core/agent';
+import { splitDeliverables } from '../core/deliverables';
 import { localConfiguration } from '../core/localConfiguration';
 import { noteTapPoint } from '../core/tapPoint';
 import { useDialog } from './RureaDialog';
@@ -44,16 +45,25 @@ export const AgentDeliverableList = React.memo(function AgentDeliverableList({
   onPreview?: PreviewHandler;
 }) {
   const tv = useTheme();
+  const [open, setOpen] = useState(false);
   if (!deliverables?.length) return null;
+  const { shown, folded } = splitDeliverables(deliverables);
+  const cards = (items: readonly AgentDeliverable[]) => items.map((deliverable) => (
+    <AgentDeliverableCard
+      key={deliverable.relativePath}
+      deliverable={deliverable}
+      onPreview={onPreview}
+    />
+  ));
   return (
     <View style={{ marginTop: tv.space.sm, gap: tv.space.sm }}>
-      {deliverables.map((deliverable) => (
-        <AgentDeliverableCard
-          key={deliverable.relativePath}
-          deliverable={deliverable}
-          onPreview={onPreview}
-        />
-      ))}
+      {cards(shown)}
+      {folded.length > 0 ? (
+        <CollapsibleDrawer plain title={`还有 ${folded.length} 个文件`} open={open} onToggle={() => setOpen(value => !value)}
+          style={{ borderRadius: tv.radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: tv.colors.border }}>
+          <View style={{ gap: tv.space.sm, paddingHorizontal: tv.space.sm, paddingBottom: tv.space.sm }}>{cards(folded)}</View>
+        </CollapsibleDrawer>
+      ) : null}
     </View>
   );
 });

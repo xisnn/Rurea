@@ -132,7 +132,8 @@ export interface AgentButlerFeedProps {
   showTimelineA11yNotice: boolean;
   runFailurePlan: AgentRecoveryPlan | null;
   actionErrorPlan: AgentRecoveryPlan | null;
-  draftTrimmed: string;
+  /** 出错的是发送时，那条没发出去的消息 */
+  actionErrorGoal: string | null;
   showJumpFab: boolean;
   hasNewBelow: boolean;
   jumpFabYield: { extraBottom: number; rightOffset: number };
@@ -232,7 +233,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
   showTimelineA11yNotice,
   runFailurePlan,
   actionErrorPlan,
-  draftTrimmed,
+  actionErrorGoal,
   showJumpFab,
   hasNewBelow,
   jumpFabYield,
@@ -831,7 +832,7 @@ export const AgentButlerFeed = React.memo(function AgentButlerFeed({
               plan={actionErrorPlan}
               busy={busy || backgroundBusy}
               onAction={(actionId) =>
-                void onRecoveryAction(actionId, draftTrimmed || snapshot?.goal || null, 'action')
+                void onRecoveryAction(actionId, actionErrorGoal, 'action')
               }
             />
           ) : null}

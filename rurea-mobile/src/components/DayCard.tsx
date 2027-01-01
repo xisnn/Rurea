@@ -92,7 +92,7 @@ export const DayCard = React.memo(function DayCard({session, card, onCalendar, o
   return (
     <>
       {card.offers.map(item => (
-        <HandCard key={item.id} style={[styles.card, item.state === 'declined' ? styles.declined : null]}>
+        <HandCard key={item.id} style={[styles.card, item.state === 'declined' || item.state === 'moved' ? styles.declined : null]}>
           <View style={styles.head}>
             <View style={styles.tag}>{icon(item.icon, 34)}</View>
             <View style={styles.itemBody}>
@@ -104,6 +104,7 @@ export const DayCard = React.memo(function DayCard({session, card, onCalendar, o
           {item.state === 'open' && !item.remove ? (
             <View>
               {row('下一次', item.next)}
+              {item.skipped ? row('跳过', item.skipped) : null}
               {row('什么时候说', item.telling)}
               {row('谁来说', item.teller)}
               {item.only ? row('只告诉', item.teller) : null}

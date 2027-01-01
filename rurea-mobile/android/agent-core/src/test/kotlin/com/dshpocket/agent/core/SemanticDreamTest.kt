@@ -398,6 +398,17 @@ class SemanticDreamTest {
         assertEquals("Habits and preferences", SemanticDream.cardFor("Daily habits & preferences", listOf("Habits and preferences")))
     }
 
+    @Test fun aWishForOneErrandIsNoHabit() {
+        fun noted(said: String, topic: String, key: String, value: String, quote: String, cards: List<SemanticDream.Card> = emptyList()) = SemanticDream.applyPlan(
+            cards, SemanticDream.Plan(listOf(SemanticDream.Action(SemanticDream.Op.UPSERT, topic, key, value, quote = quote))), saidOn("2027-01-01", said), "2027-01-01").cards.singleOrNull()?.body
+        val errand = "1月4号取快递，当天说就行；21号体检"
+        assertEquals("seen on a phone", null, noted(errand, "习惯与偏好", "提醒方式偏好", "用户希望提醒在事情当天发出即可，不用提前提醒。", "当天说就行"))
+        assertEquals("with the errand it is right", "- 取快递：当天提醒即可", noted(errand, "待办与日程", "取快递", "当天提醒即可", "当天说就行"))
+        assertEquals("- 提醒方式偏好：当天提醒即可", noted("1月4号取快递，以后这类事都当天说就行", "习惯与偏好", "提醒方式偏好", "当天提醒即可", "以后这类事都当天说就行"))
+        assertEquals("no single day in it", "- 提醒方式：别提前提醒", noted("提醒我的时候别提前，当天说就行", "习惯与偏好", "提醒方式", "别提前提醒", "提醒我的时候别提前，当天说就行"))
+        assertEquals("other habits are not touched", "- 咖啡：不加糖", noted("1月4号取快递，我喝咖啡不加糖", "习惯与偏好", "咖啡", "不加糖", "我喝咖啡不加糖"))
+    }
+
     @Test fun nearlyEqualTopicsGoToOneCardWithinOneRun() {
         val turns = said("以后点咖啡不加糖", "我不吃香菜", "我每天七点起床")
         fun add(topic: String, key: String, value: String, quote: String) = SemanticDream.Action(SemanticDream.Op.UPSERT, topic, key, value, quote = quote)

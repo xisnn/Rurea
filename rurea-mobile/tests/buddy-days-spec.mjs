@@ -13,7 +13,7 @@ const month = (over = {}) => ({
   image: 'file:///cache/month/a%20b.jpg', cells: [cell('2027-01-18', 'page'), cell('2027-01-22', 'days'), cell('2027-01-25', 'nothing')], tellers, ...over,
 });
 const opened = { day: '2027-01-22', page: false, words: '两笔扣款', ring: { x: 0.5, y: 0.6, w: 0.2, h: 0.15, image: 'file:///ring.png' }, note: { x: 0.2, y: 0.2, w: 0.7, h: 0.4, image: 'file:///note.png' }, touches: [{ id: 'd1', label: '视频会员', x: 0.3, y: 0.3, w: 0.5, h: 0.05 }] };
-const form = (over = {}) => ({ id: 'd1', name: '视频会员', repeat: 'MONTH', first: '2027-01-22', lunar: false, amount: '25 元', ahead: 3, onTheDay: false, teller: 'buddy-1', only: false, ...over });
+const form = (over = {}) => ({ id: 'd1', name: '视频会员', repeat: 'MONTH', first: '2027-01-22', lunar: false, amount: '25 元', ahead: 3, onTheDay: false, teller: 'buddy-1', only: false, at: '', skip: [], tell: '10:00', ...over });
 
 function mount(file, name, props, answers = {}, outcome = { ok: true, where: '相册' }) {
   const calls = [], saved = [];
@@ -65,7 +65,7 @@ test('a day with something opens, an empty one starts a new day on that date', a
   const before = calls.length;
   await act(() => find('MonthPicture').props.onCell(cell('2027-01-25', 'nothing')));
   assert.equal(calls.length, before, 'nothing is asked or saved yet');
-  assert.deepEqual(plain(find('DayEditor').props.form), { id: '', name: '', repeat: 'ONCE', first: '2027-01-25', lunar: false, amount: '', ahead: 1, onTheDay: true, teller: 'buddy-1', only: false });
+  assert.deepEqual(plain(find('DayEditor').props.form), { id: '', name: '', repeat: 'ONCE', first: '2027-01-25', lunar: false, amount: '', ahead: 1, onTheDay: true, teller: 'buddy-1', only: false, at: '', skip: [], tell: '10:00' });
   assert.equal(find('DayEditor').props.onRemove, undefined);
 });
 
@@ -154,7 +154,7 @@ test('the form keeps to what a repeat allows', async () => {
   const other = editor(form());
   other.screen.render();
   await other.press('不提前');
-  assert.equal(other.screen.nodes().find(node => node.type === 'Switch').props.value, true, 'told on the day at least');
+  assert.equal(other.screen.nodes().find(node => node.type === 'Switch' && node.props.accessibilityLabel.startsWith('当天说一次')).props.value, true, 'told on the day at least');
   await other.press('1 天');
   await other.toggle('当天说一次', false);
   await other.press('流云');
@@ -162,6 +162,33 @@ test('the form keeps to what a repeat allows', async () => {
   await other.type('名字', '  新名字 ');
   await other.press('记下');
   assert.deepEqual([other.sent[0].name, other.sent[0].ahead, other.sent[0].onTheDay, other.sent[0].teller, other.sent[0].only], ['新名字', 1, false, 'buddy-2', true]);
+});
+
+test('a time and single rounds that fall out are kept with the day', async () => {
+  const lesson = form({ name: '吉他课', repeat: 'WEEK', first: '2027-01-20', amount: '', ahead: 0, onTheDay: true, skip: ['2027-02-03'] });
+  const view = editor(lesson);
+  view.screen.render();
+  const fields = () => view.find('DateTimeFields').props.fields;
+  assert.equal(fields().length, 1, 'no time until one is wanted');
+  await view.toggle('写上几点', true);
+  assert.ok(view.shows('10:00 才说'), 'nine is before the hour of the reminder');
+  await view.act(() => fields()[1].onChange('19:00'));
+  assert.ok(!view.shows('10:00 才说'));
+  await view.toggle('跳过这一次', true);
+  await view.press('记下');
+  assert.deepEqual([view.sent[0].at, view.sent[0].skip], ['19:00', ['2027-02-03', '2027-01-20']]);
+
+  const back = editor(lesson);
+  back.screen.render();
+  await back.press(back.screen.nodes().find(node => /2月3日/.test(node.props?.accessibilityLabel ?? '')));
+  await back.press('记下');
+  assert.deepEqual(back.sent[0].skip, []);
+  const once = editor(lesson);
+  once.screen.render();
+  await once.press('只这一次');
+  assert.equal(once.screen.nodes().find(node => node.props?.accessibilityLabel?.startsWith('跳过这一次')), undefined);
+  await once.press('记下');
+  assert.deepEqual(once.sent[0].skip, [], 'what comes once has no rounds to leave out');
 });
 
 test('a form without a name cannot be saved, an unreadable amount is said', async () => {
@@ -177,7 +204,7 @@ test('a form without a name cannot be saved, an unreadable amount is said', asyn
 });
 
 const offer = (over = {}) => ({
-  id: 'd1', state: 'open', remove: false, name: '视频会员', icon: 'file:///video.png', line: '每月 22 号 · 25 元', before: '', next: '1 月 22 日 星期五', telling: '提前 3 天，说一次',
+  id: 'd1', state: 'open', remove: false, name: '视频会员', icon: 'file:///video.png', line: '每月 22 号 · 25 元', before: '', next: '1 月 22 日 星期五', skipped: '', telling: '提前 3 天，说一次',
   teller: '小禾', only: false, unheard: '', after: '点了「记下」才会存', form: form(), ...over,
 });
 const card = (data, props = {}, answers = { dayCard: {} }) => mount('components/DayCard.tsx', 'DayCard', { session: 'chat-1', card: data, ...props }, answers);
@@ -203,6 +230,13 @@ test('answered offers have no buttons to save again, deleting asks the other way
   view.screen.render();
   assert.deepEqual(labels(view), ['看日历', '删掉', '留着']);
   assert.ok(view.shows('没有记'));
+});
+
+test('a card that was replaced has no buttons, a round left out is on the card', () => {
+  const view = card({ kind: 'offer', run: 'run-1', tellers, offers: [offer({ state: 'moved', after: '改过了，看后面那张' }), offer({ id: 'd2', name: '吉他课', skipped: '1 月 6 日 星期三' })] });
+  view.screen.render();
+  assert.deepEqual(labels(view), ['记下', '改一改', '不用了']);
+  assert.ok(view.shows('改过了，看后面那张') && view.shows('跳过') && view.shows('1 月 6 日 星期三'));
 });
 
 test('a reminder is closed with one tap; asking for ideas only fills in the words', async () => {

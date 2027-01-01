@@ -11,6 +11,7 @@ import com.dshpocket.agent.core.DayPlan
 import com.dshpocket.agent.core.InkPen
 import com.dshpocket.agent.core.JournalMood
 import com.dshpocket.agent.core.JournalPage
+import com.dshpocket.agent.core.KeptDay
 import com.dshpocket.agent.core.MonthPlan
 import com.dshpocket.agent.core.UiText
 import java.io.File
@@ -379,7 +380,7 @@ internal class MonthPainter(private val app: Context, private val name: String, 
             line += 76f
             for (item in shown) {
                 ink.glyph(item.day.icon, left + 28f, line - 12f, 0.86f)
-                val money = item.day.money?.let { DayWording.money(it) }
+                val money = listOfNotNull(item.day.at?.let(KeptDay::clock), item.day.money?.let { DayWording.money(it) }).joinToString(" · ").ifEmpty { null }
                 val room = right - left - 76f - (money?.let { ink.width(it, 38f) + 24f } ?: 40f)
                 tell(ink, item.day.name, left + 76f, line, 40f, room, 28f, bold = 1f)
                 if (money != null) tell(ink, money, right, line, 38f, 260f, 26f, bold = 0.7f, align = Paint.Align.RIGHT)

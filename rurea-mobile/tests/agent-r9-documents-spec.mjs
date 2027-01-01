@@ -170,6 +170,27 @@ test('R26.3: built-in document previews go through the shared floating viewer ho
   assert.deepEqual(calls, [{ name: document.name, uri: document.relativePath }]);
 });
 
+test('a long list of files is folded so that the answer stays on the screen', () => {
+  const file = (name, kind = 'file') => ({ ...deliverable, name, kind, relativePath: name });
+  const { splitDeliverables } = loadSource('core/deliverables.ts');
+  const names = list => Array.from(list, item => item.name).join();
+  const three = [file('a.csv'), file('b.csv'), file('c.csv')];
+  assert.equal(names(splitDeliverables(three).shown), 'a.csv,b.csv,c.csv', 'folding one away would save nothing');
+  const many = [file('a.csv'), file('报告.docx', 'docx'), file('b.csv'), file('c.csv'), file('d.csv')];
+  assert.equal(names(splitDeliverables(many).shown), '报告.docx,d.csv', 'the document first, then the newest, in the order they were made');
+  assert.equal(names(splitDeliverables(many).folded), 'a.csv,b.csv,c.csv');
+  assert.equal(names(splitDeliverables([...many, file('page.html'), file('总结.pdf', 'pdf')]).shown), 'page.html,总结.pdf');
+
+  const h = componentHarness(cardSource, 'AgentDeliverableList', { deliverables: Array.from({ length: 14 }, (_, i) => file(`${i}.csv`)) });
+  const shown = () => h.text().match(/\d+\.csv/g).join();
+  assert.equal(h.button('还有 12 个文件').props.accessibilityState.expanded, false);
+  assert.equal(shown(), '12.csv,13.csv');
+  h.button('还有 12 个文件').props.onPress();
+  h.render();
+  assert.equal(h.button('还有 12 个文件').props.accessibilityState.expanded, true);
+  assert.match(shown(), /^12\.csv,13\.csv,0\.csv/);
+});
+
 test('Registered HTML cards pass the exact library path to the in-app browser', () => {
   const file = { ...deliverable, name: 'report-75jdsh.html', kind: 'file', relativePath: '@library/public/first/report-75jdsh.html' };
   const calls = [];

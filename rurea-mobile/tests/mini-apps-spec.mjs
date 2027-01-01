@@ -780,8 +780,8 @@ test('an app that fails while it is open says so once and leads to the chat', as
   runner().props.onProblem();
   h.render();
   assert.match(h.text(), /小工具出了点错/);
-  const source = read('src/screens/MiniAppRunner.tsx');
-  assert.ok(source.indexOf('<Runner\n') < source.indexOf("problem === 'shown'"), 'the notice must not push the page down under the finger');
+  const notice = h.find(node => [node.props?.style].flat(9).some(style => style?.position === 'absolute' && style.top === 0 && style.elevation));
+  assert.ok(notice, 'the notice lies over the page: it may not push a button away under the finger');
   h.button('去聊天里修').props.onPress();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(drafts.length, 1);

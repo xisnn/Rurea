@@ -169,6 +169,33 @@ class CollectionBudgetGuardTest {
     }
 
     @Test
+    fun whoeverCollectsNothingIsHeldUpOnceAndNeedsNoFile() {
+        val guard = CollectionBudgetGuard(80)
+        var current = listing
+        // “Scroll down twenty times”: a page that changes with every scroll.
+        fun down(index: Int) { val next = listing.copy(fingerprint = "s$index", pageFingerprint = "s$index"); action(guard, scroll, current, next); current = next }
+        repeat(16) { down(it) }
+        assertTrue(guard.reminder().contains("write no file"))
+        val pause = guard.before(scroll, 20, current)!!
+        assertEquals("COLLECTION_NO_NEW_NOTES", pause.code)
+        assertTrue(pause.instruction, pause.instruction.contains("write no file and repeat this call"))
+        // Repeating the call is the answer; it is not asked again.
+        for (index in 16..38) down(index)
+        assertEquals("", guard.reminder())
+        assertEquals("the share of one app still ends", "COLLECTION_APP_ACTION_LIMIT", run { down(39); guard.before(scroll, 50, current)?.code })
+    }
+
+    @Test
+    fun aFirstNoteMakesItACollectionAgain() {
+        val guard = CollectionBudgetGuard(80)
+        repeat(16) { action(guard, tap, listing, listing) }
+        assertEquals("COLLECTION_NO_NEW_NOTES", guard.before(tap, 17, listing)?.code)
+        append(guard, "16GB 5099")
+        repeat(16) { action(guard, tap, listing, listing) }
+        assertEquals("COLLECTION_NO_NEW_NOTES", guard.before(tap, 40, listing)?.code)
+    }
+
+    @Test
     fun aNoteWrittenInTimeTakesTheReminderBack() {
         val guard = CollectionBudgetGuard(80)
         repeat(12) { action(guard, tap, listing, listing) }

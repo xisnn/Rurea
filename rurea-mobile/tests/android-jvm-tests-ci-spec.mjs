@@ -124,7 +124,7 @@ const EXPECTED = {
   'BalancedPhoneAutonomyTest.kt': 8,
   'AppShortcutPolicyTest.kt': 13,
   'PlaybookRunTrackerTest.kt': 8,
-  'CollectionBudgetGuardTest.kt': 21,
+  'CollectionBudgetGuardTest.kt': 23,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
   'QuickPassTest.kt': 10,
@@ -216,7 +216,9 @@ const EXPECTED = {
   'SelfStyleDreamTest.kt': 6,
   // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4） + 分几条发的一句话当成一段核对（4）
   // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
-  'SemanticDreamTest.kt': 21,
+  // + 只对一件事说的「当天提醒就行」不写成习惯（1）；改正过的记忆替换旧的那条。
+  'SemanticDreamTest.kt': 22,
+  'NearNotesTest.kt': 2,
   'SpokenDatesTest.kt': 10,
   'VideoInspectPolicyTest.kt': 4,
   // R27.13 副屏资料搜索：增量读屏回执与树质量读字（17）/ 视觉双角色与证据账本核查（18）/
@@ -256,7 +258,7 @@ const EXPECTED = {
   'BuddyGreetingTest.kt': 8,
   // 每日手账：几点写、补写哪天、事情和数字由程序认、没做过的不许说成做过、难过的日子不笑、不重样。
   'JournalPageTest.kt': 18,
-  'KeptDayTest.kt': 25,
+  'KeptDayTest.kt': 29,
   'MonthPlanTest.kt': 2,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
@@ -268,6 +270,8 @@ const EXPECTED = {
   // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
   'CrashRecordsTest.kt': 16,
   'UiTextTest.kt': 7,
+  // 任务没做完时聊天里留下的那句话：不带代码和服务商的英文原文。
+  'RunFailureTextTest.kt': 2,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

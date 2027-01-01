@@ -309,6 +309,12 @@ test('accessibility, approvals, step limit, interruptions, snapshot reads, crash
   assert.equal(queueFull.category, 'runtime');
   assert.match(queueFull.title, /已满/);
 
+  const chatsFull = classifyAgentFailure({ raw: 'SESSION_LIMIT_REACHED', source: 'action' });
+  assert.equal(chatsFull.title, '聊天存满了');
+  assert.equal(actionIds(chatsFull).join(), 'open_chats,dismiss', 'nothing is sent again');
+  const limit = fs.readFileSync(new URL('../android/app/src/main/java/com/dshpocket/agent/AgentThreadStore.kt', import.meta.url), 'utf8').match(/MAX_SESSIONS = (\d+)/)[1];
+  assert.match(chatsFull.hint, new RegExp(`最多存 ${limit} 个`), 'the number said and the number kept are the same');
+
   const parsed = extractAgentError(Object.assign(new Error('BACKGROUND_NOT_READY'), { code: 'BACKGROUND_NOT_READY' }));
   assert.equal(parsed.code, 'BACKGROUND_NOT_READY');
   assert.equal(parsed.message, 'BACKGROUND_NOT_READY');

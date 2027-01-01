@@ -20,7 +20,7 @@ import {
   type BackgroundDisplayStatus,
 } from '../core/agent';
 import { isApprovalAllowDisabled } from '../core/agentApproval';
-import { extractAgentError, type AgentRecoveryActionId } from '../core/agentRecovery';
+import { classifyAgentFailure, extractAgentError, type AgentRecoveryActionId } from '../core/agentRecovery';
 import { applySkillToDraft, canUseSkillInBuddy } from '../core/agentSkills';
 import {
   selectAgentProfile,
@@ -132,7 +132,7 @@ export function useAgentButlerActions(params: {
   acceptStaged: (origin: string | null, items: AgentAttachment[]) => void;
   showSession: (next: AgentSessionsState) => void;
   updateBackground: (next: BackgroundDisplayStatus) => void;
-  reportError: (source: 'read' | 'action', failure: unknown) => void;
+  reportError: (source: 'read' | 'action', failure: unknown, goal?: string) => void;
   clearError: () => void;
   agreeConsent: () => void;
   refresh: () => Promise<void>;
@@ -372,7 +372,7 @@ export function useAgentButlerActions(params: {
       const text = rawGoal.trim();
       if ((!text && attachmentsToSend.length === 0) || busy || stagingBusy) return;
       if (storageStatus?.downgradeBlocked) {
-        reportError('action', new Error('STORAGE_DOWNGRADE_BLOCKED'));
+        reportError('action', new Error('STORAGE_DOWNGRADE_BLOCKED'), text);
         return;
       }
       if (!consentRef.current) {
@@ -424,7 +424,7 @@ export function useAgentButlerActions(params: {
           await refreshThread();
           await refreshSessions();
         } catch (failure) {
-          reportError('action', failure);
+          reportError('action', failure, text);
         } finally {
           patchUi({ busy: false });
         }
@@ -743,11 +743,19 @@ export function useAgentButlerActions(params: {
       await refresh();
       await Promise.all([refreshThread(), refreshPhone()]);
     } catch (failure) {
-      reportError('action', failure);
+      if (/SESSION_LIMIT_REACHED/.test(extractAgentError(failure).message)) {
+        // 侧栏留着：要删的聊天就在里面。
+        const { title, hint } = classifyAgentFailure({ source: 'action', raw: 'SESSION_LIMIT_REACHED' });
+        showDialog(title, hint);
+      } else {
+        // 出错的卡片在聊天里，侧栏开着就看不到。
+        patchUi({ sidebarOpen: false });
+        reportError('action', failure);
+      }
     } finally {
       patchUi({ sessionBusy: false });
     }
-  }, [clearError, patchUi, refresh, refreshPhone, refreshThread, reportError, sessionBusy, showSession]);
+  }, [clearError, patchUi, refresh, refreshPhone, refreshThread, reportError, sessionBusy, showDialog, showSession]);
 
   const selectSession = useCallback(
     async (sessionId: string, anchor?: string) => {
@@ -987,6 +995,10 @@ export function useAgentButlerActions(params: {
         case 'open_settings':
           nav.push('AgentSettings');
           break;
+        case 'open_chats':
+          clearSource();
+          patchUi({ sidebarOpen: true });
+          break;
         case 'open_background':
           nav.push('BackgroundDisplay');
           break;
@@ -1012,6 +1024,7 @@ export function useAgentButlerActions(params: {
       nav,
       openAccessibility,
       openShizuku,
+      patchUi,
       refresh,
       refreshBackground,
       refreshPhone,

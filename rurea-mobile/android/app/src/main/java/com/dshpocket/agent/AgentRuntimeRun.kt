@@ -29,6 +29,7 @@ import com.dshpocket.agent.core.OfficeDeliverable
 import com.dshpocket.agent.core.PlaybookRunTracker
 import com.dshpocket.agent.core.RetryConfig
 import com.dshpocket.agent.core.RunControl
+import com.dshpocket.agent.core.RunFailureText
 import com.dshpocket.agent.core.RunObserver
 import com.dshpocket.agent.core.RunPhase
 import com.dshpocket.agent.core.RunSpec
@@ -659,8 +660,7 @@ internal fun AgentRuntime.executeRun(
                         } else {
                             ""
                         }
-                        result?.let { uiText("任务未完成：${it.error ?: it.phase.name.lowercase()}") + trail }
-                            ?: uiText("任务失败：${lastError ?: "未知错误"}") + trail
+                        uiText("任务未完成：" + RunFailureText.of(result?.error ?: lastError)) + trail
                     }
                 val documents = lock.withLock {
                     if (result?.phase == RunPhase.COMPLETED && !interruptedByStop && !stopped) liveDeliverables

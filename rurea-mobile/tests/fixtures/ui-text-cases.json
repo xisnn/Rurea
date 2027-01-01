@@ -16,7 +16,7 @@
 ["松手发送 · 将附带收集篮 3 项","Release to send · with 3 collected","離すと送信 · 収集トレイの 3 件を添付"],
 ["任务已超时自动停止（30 分钟上限）","The task was stopped at the 30-minute limit","30 分の上限に達したため、タスクを自動で停止しました"],
 ["（已中断）","(Interrupted)","（中断しました）"],
-["任务失败：未知错误","Task failed: Unknown error","タスクに失敗しました：不明なエラー"],
+["任务未完成：模型服务出错了，请稍后重试","The task wasn't finished: the model service had an error. Try again later","タスクは完了していません：モデルサービスでエラーが起きました。あとでもう一度試してください"],
 ["有 2 条排队的消息没有执行，需要的话请重新发送：","2 queued messages were not run. Send them again if you still need them: ","待機中のメッセージ 2 件は実行されませんでした。必要なら送り直してください："],
 ["已停止，尚无已完成的工具操作。\n尚未取得屏幕观察。\n已确认对外发送或写入 0 次。\n停在第 1 步，等待模型回复。","Stopped. No tool actions were completed.\nNo screen read yet.\nConfirmed sending out or writing 0 times.\nStopped at step 1, waiting for the model.","停止しました。完了した操作はありません。\n画面はまだ読み取っていません。\n外部への送信または書き込みを 0 回確認しました。\n手順 1 で停止、モデルの返答待ち。"],
 ["已完成 3 项操作（查看屏幕 2 次、点击控件 1 次）。\n最近一次安全屏幕观察有 12 个控件。\n已确认对外发送或写入 1 次。\n停在第 4 步，点击控件未确认完成。","3 actions completed (Look at screen ×2, Tap ×1).\nThe last safe screen reading found 12 elements.\nConfirmed sending out or writing 1 time.\nStopped at step 4, Tap not confirmed.","3 件の操作を完了しました（画面を見る 2 回、コントロールをタップ 1 回）。\n最後の安全な画面読み取りで 12 個のコントロールを確認。\n外部への送信または書き込みを 1 回確認しました。\n手順 4 で停止、コントロールをタップは未確認。"],

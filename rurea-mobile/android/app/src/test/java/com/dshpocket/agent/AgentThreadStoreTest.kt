@@ -354,6 +354,22 @@ class AgentThreadStoreTest {
         }
     }
 
+    @Test fun `a full list of chats refuses one more and keeps what is there`() {
+        val dir = directory()
+        val store = open(dir)
+        store.appendQuickInbox(FloatingQuickCard(FloatingQuickCardKind.SUMMARY, "收集的一条"), "来源", "request-1")
+        store.createSession("伙伴", buddyId = PARTNER, id = PARTNER)
+        fun ordinary() = store.sessionsStateJson().getJSONArray("sessions").let { all -> (0 until all.length()).map(all::getJSONObject).count { it.isNull("buddyId") && !it.optBoolean("systemInbox") } }
+        val text = "一段聊天".repeat(700)
+        while (ordinary() < AgentThreadStore.MAX_SESSIONS) { val id = "c-${ordinary()}"; store.createSession(id, id = id); repeat(4) { store.appendToSession(id, "user", text, publicationAnchor = "$id-$it") } }
+        assertEquals("SESSION_LIMIT_REACHED", assertThrows(IllegalArgumentException::class.java) { store.createSession("多出来的") }.message)
+        store.createSession("伙伴的后台任务", buddyId = PARTNER, parentId = PARTNER, id = "task-1")
+        store.deleteSession("c-7")
+        store.createSession("腾出来的", id = "fresh")
+        assertEquals(AgentThreadStore.MAX_SESSIONS, ordinary())
+        assertEquals("nothing else is gone", 4, history(open(dir), "c-50", "c-50-0").size)
+    }
+
     @Test fun `concurrent writers and readers lose nothing`() {
         val dir = directory()
         val index = MemoryIndex()
