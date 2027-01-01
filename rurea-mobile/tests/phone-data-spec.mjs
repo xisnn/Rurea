@@ -28,3 +28,9 @@ test('phone data grants originate only in the settings button and reflect limite
   for (const text of ['READ_CALENDAR', 'WRITE_CALENDAR', 'READ_CONTACTS', 'READ_MEDIA_IMAGES', 'READ_EXTERNAL_STORAGE',
     'READ_MEDIA_VISUAL_USER_SELECTED', '部分照片', 'Linking.openSettings', 'useDialog', 'MotionPressable']) assert.ok(panel.includes(text));
 });
+
+test('the card of a browser request says what Enter does', () => {
+  const card = args => summarizeApprovalAction({toolName: 'browser_type', risk: 'write', arguments: {ref: 'r1', tabId: 't1', ...args}, argumentLabels: {text: '输入内容', submit: '打完之后'}}).previewArgs;
+  assert.deepEqual(card({text: '你好', submit: true}), [{label: '输入内容', value: '你好'}, {label: '打完之后', value: '按回车，文字马上交出去；在聊天里就是发送', ours: true}]);
+  assert.deepEqual(card({text: '你好', submit: false}), [{label: '输入内容', value: '你好'}]);
+});

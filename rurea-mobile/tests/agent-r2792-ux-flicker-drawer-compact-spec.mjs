@@ -642,6 +642,26 @@ test('compact mode defaults off, persists across hydration, hides thinking/steps
   assert.doesNotMatch(butler, /compactVisibility\.[^&]*&&\s*handoff/);
 });
 
+// Found by the user: for one frame the menu was gone, then it was back and slid out.
+test('the drawer stays on the screen from the tap beside it until it has slid out', () => {
+  for (const uiThread of [false, true]) {
+    const h = createAnimatedHookHarness({ uiThread });
+    const { useSidebarGesture } = h.load('components/useSidebarGesture.ts');
+    const options = { open: true, enabled: true, screenWidth: 411, onOpen() {}, onClose() {} };
+    const hook = h.mount(useSidebarGesture, options);
+    assert.equal(hook.render().interactive, true);
+    const closing = { ...options, open: false };
+    assert.equal(hook.render(closing).interactive, true, 'the very first render after the tap');
+    assert.equal(hook.render().interactive, true, 'while it slides');
+    const finish = () => { (uiThread ? h.ui : h.env).animations.at(-1).finish(); if (uiThread) h.ui.flush(); return hook.render(); };
+    assert.equal(finish().interactive, false, 'nothing is left over the chat');
+    hook.render(options);
+    finish();
+    assert.equal(hook.render({ ...closing, enabled: false }).interactive, false, 'another page covers the chat: gone at once');
+    assert.equal(hook.render(closing).interactive, false, 'and it does not come back with the chat');
+  }
+});
+
 test('a reverse drag starts at the partial drawer position and ignores stale completion', () => {
   const harness = createAnimatedHookHarness();
   const {useSidebarGesture} = harness.load('components/useSidebarGesture.ts');

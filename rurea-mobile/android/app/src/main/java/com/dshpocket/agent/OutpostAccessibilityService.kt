@@ -180,6 +180,8 @@ class OutpostAccessibilityService : AccessibilityService() {
         private const val WHOLE_TEXT = 4_000
         private const val WHOLE_MS = 2_000L
         internal const val MAX_TYPE_CHARS = 2000
+        internal const val KEYBOARD_IN_THE_WAY = "KEYBOARD_IN_THE_WAY: the keyboard covers this spot and a touch there would type. " +
+            "Nothing was touched. Close the keyboard with phone_key back, then look again with phone_screen."
         internal const val PAGE_NOT_READ = "PAGE_NOT_READ_TO_END: this page is too long to check what is under this point, so " +
             "nothing was tapped. Use phone_tap with an id from phone_screen, or scroll or open a simpler page."
         private val HINT_PERSONAL_DATA = Regex("[\\w.+%-]+@[\\w.-]+\\.[a-zA-Z]{2,}|\\d(?:[ .()-]*\\d){3,}")
@@ -743,6 +745,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (displayId < 0) return "BACKGROUND_DISPLAY_LOST"
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (keyguard?.isKeyguardLocked == true) return "SCREEN_LOCKED"
+        if (keyboardOn(displayId)?.isTouchedBy(x, y, toX, toY) == true) return KEYBOARD_IN_THE_WAY
         val path = Path().apply {
             moveTo(x, y)
             if (x != toX || y != toY) lineTo(toX, toY)
@@ -963,7 +966,9 @@ class OutpostAccessibilityService : AccessibilityService() {
             !ScrollFallbackPolicy.shouldFallback("SCROLL_FAILED", screen.sensitive, screen.elements.any { it.isPassword },
                 ActionSafetyPolicy.isPaymentPackage(foreground))) return "SCROLL_FAILED"
         val (width, height) = resolveDisplaySize(displayId) ?: return "SCROLL_FAILED"
-        val swipe = ScrollFallbackPolicy.swipe(direction, width, height, ScrollFallbackPolicy.Insets(8, 32, 8, 32)) ?: return "SCROLL_FAILED"
+        val edges = ScrollFallbackPolicy.Insets(8, 32, 8, 32)
+        val margins = keyboardOn(displayId)?.let { ScrollFallbackPolicy.besideKeyboard(height, it, edges) ?: return KEYBOARD_IN_THE_WAY } ?: edges
+        val swipe = ScrollFallbackPolicy.swipe(direction, width, height, margins) ?: return "SCROLL_FAILED"
         val dispatched = dispatchTouch(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, swipe.durationMs, displayId)
         if (dispatched == "OK_GESTURE") {
             onSwipe?.invoke(swipe)
@@ -1080,7 +1085,8 @@ class OutpostAccessibilityService : AccessibilityService() {
         val target = windows.firstOrNull { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
         if (!bounds.intersect(Rect().also(target::getBoundsInScreen))) return null
         val covers = windows.filter { it.layer > target.layer }.map {
-            VisibleArea.Cover(it.box(), it.type == AccessibilityWindowInfo.TYPE_SYSTEM, isOwnOverlay(it))
+            VisibleArea.Cover(it.box(), it.type == AccessibilityWindowInfo.TYPE_SYSTEM, isOwnOverlay(it),
+                keyboard = it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD)
         }
         return VisibleArea.of(VisibleArea.Box(bounds.left, bounds.top, bounds.right, bounds.bottom), covers)
             ?.let { Rect(it.left, it.top, it.right, it.bottom) }
@@ -1097,6 +1103,11 @@ class OutpostAccessibilityService : AccessibilityService() {
     internal fun ownOverlayBounds(display: Int): List<Rect> =
         windowsOnAllDisplays.get(display).orEmpty().filter(::isOwnOverlay).map { Rect().also(it::getBoundsInScreen) }
 
+    /** Where a keyboard stands on this screen. A touch there types instead of reaching the app. */
+    private fun keyboardOn(display: Int): VisibleArea.Box? = runCatching {
+        windowsOnAllDisplays.get(display).orEmpty().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.box()?.takeUnless { it.isEmpty }
+    }.getOrNull()
+
     /** A keyboard is open on the main screen, whichever app or system page it belongs to. */
     internal fun keyboardUp(): Boolean = runCatching {
         val height = resolveDisplaySize(Display.DEFAULT_DISPLAY)?.second ?: return false
@@ -1112,6 +1123,29 @@ class OutpostAccessibilityService : AccessibilityService() {
         apps.map { it.root?.packageName?.toString() ?: return null }.toSet()
     }.getOrNull()
 
+    @Volatile private var focusTakenAt = 0L
+
+    /** The user is typing on their own screen. Taking the focus would close their keyboard. */
+    internal fun mainKeyboardShown(): Boolean = runCatching {
+        windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty().any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    }.getOrDefault(false)
+
+    /**
+     * Before Android 14 only one screen has the focus, and on a vivo with Android 12 the window of a background screen
+     * without it cannot be read at all. Asked for only when reading has failed, and only for a running task.
+     */
+    private fun focusToRead(displayId: Int): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE || now - focusTakenAt < 1_500 ||
+            !PhoneBridge.runUsesBackground() || android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false
+        focusTakenAt = now
+        // A keyboard the user has just asked for needs this long to appear, and then it stays theirs.
+        Thread.sleep(700)
+        if (PhoneBridge.backgroundFocus(displayId) != "OK") return false
+        Thread.sleep(300)
+        return true
+    }
+
     internal fun rootFor(displayId: Int): AccessibilityNodeInfo? {
         if (displayId == Display.DEFAULT_DISPLAY) return rootInActiveWindow
         val all = try {
@@ -1120,12 +1154,17 @@ class OutpostAccessibilityService : AccessibilityService() {
             Log.w("DshPhoneA11y", "windowsOnAllDisplays failed", error)
             return null
         }
-        val windows = all.get(displayId).orEmpty()
-        val root = windows.asSequence()
+        var windows = all.get(displayId).orEmpty()
+        fun front() = windows.asSequence()
             .sortedByDescending { it.layer }
             .firstNotNullOfOrNull { window ->
                 if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION) window.root else null
             }
+        var root = front()
+        if (root == null && focusToRead(displayId)) {
+            windows = runCatching { windowsOnAllDisplays.get(displayId) }.getOrNull().orEmpty()
+            root = front()
+        }
         Log.i("DshPhoneA11y", "rootFor display=$displayId displays=${all.size()} windows=${windows.size} root=${root != null}")
         return root
     }

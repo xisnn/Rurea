@@ -89,7 +89,7 @@ export function BuddyDays({id, journal, page: firstPage = false}: {id: string | 
   );
 
   if (page !== null && id) {
-    return <BuddyJournal id={id} view="page" day={page || undefined} onBack={() => { setPage(null); void work(() => load(data?.month)); }} />;
+    return <BuddyJournal id={id} view="page" day={page || undefined} onBack={() => { setPage(null); setOpened(null); void work(() => load(data?.month)); }} />;
   }
 
   return (

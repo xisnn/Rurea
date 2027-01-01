@@ -61,9 +61,9 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 9,
+  'ScrollFallbackPolicyTest.kt': 10,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
-  'BrowserCoreTest.kt': 14,
+  'BrowserCoreTest.kt': 15,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 21,
@@ -160,7 +160,7 @@ const EXPECTED = {
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,
-  'VisibleAreaTest.kt': 5,
+  'VisibleAreaTest.kt': 7,
   'ScreenCaptureTest.kt': 5,
   'BatchHandoffTextTest.kt': 2,
   'AgentRuntimeQueueTest.kt': 1,
@@ -241,12 +241,12 @@ const EXPECTED = {
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
   'WirelessAdbFailureTest.kt': 4,
-  'ApprovalTargetTest.kt': 9,
+  'ApprovalTargetTest.kt': 10,
   'ApprovalWordingTest.kt': 8,
   'LinkOpeningTest.kt': 5,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
   'BackgroundDisplayHomePolicyTest.kt': 4,
-  'BackgroundScreenWishTest.kt': 3,
+  'BackgroundScreenWishTest.kt': 6,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
   'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。

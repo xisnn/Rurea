@@ -101,4 +101,20 @@ class ScrollFallbackPolicyTest {
         assertEquals("the end of the list", "GGGGR" to 0, follow(page(2), page(2), page(2), page(2), page(2)))
         assertEquals("a whole new page", "GGGGL" to 0, follow(page(40), page(40), page(40), page(40), page(40)))
     }
+
+    @Test fun `a swipe stays off the keyboard`() {
+        val edges = ScrollFallbackPolicy.Insets(8, 32, 8, 32)
+        val keyboard = VisibleArea.Box(0, 1800, 1440, 3200)
+        for (way in listOf("down", "up", "left", "right")) {
+            val free = ScrollFallbackPolicy.swipe(way, 1440, 3200, edges)!!
+            val beside = ScrollFallbackPolicy.swipe(way, 1440, 3200, ScrollFallbackPolicy.besideKeyboard(3200, keyboard, edges)!!)!!
+            assertFalse(way, keyboard.isTouchedBy(beside.fromX, beside.fromY, beside.toX, beside.toY))
+            if (way == "down" || way == "up") assertTrue("without the keyboard it passes there", keyboard.isTouchedBy(free.fromX, free.fromY, free.toX, free.toY))
+        }
+        val floating = VisibleArea.Box(100, 200, 900, 1100)
+        ScrollFallbackPolicy.swipe("down", 1440, 3200, ScrollFallbackPolicy.besideKeyboard(3200, floating, edges)!!)!!.let {
+            assertFalse("below one that floats near the top", floating.isTouchedBy(it.fromX, it.fromY, it.toX, it.toY))
+        }
+        assertNull("no room left", ScrollFallbackPolicy.besideKeyboard(1440, VisibleArea.Box(0, 100, 3200, 1440), edges))
+    }
 }

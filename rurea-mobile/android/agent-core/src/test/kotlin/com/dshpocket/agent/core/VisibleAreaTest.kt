@@ -24,7 +24,7 @@ class VisibleAreaTest {
 
     @Test fun anythingElseOnTopStillDoes() {
         assertNull("another app's floating window", VisibleArea.of(app, listOf(Cover(Box(194, 149, 885, 243), system = true))))
-        assertNull("the keyboard", VisibleArea.of(app, listOf(Cover(Box(0, 1500, 1080, 2400), system = false))))
+        assertNull("another app in the lower half", VisibleArea.of(app, listOf(Cover(Box(0, 1500, 1080, 2400), system = false))))
         assertNull("the notification shade", VisibleArea.of(app, listOf(Cover(app, system = true))))
         assertNull(VisibleArea.of(app, listOf(statusBar, Cover(Box(0, 200, 1080, 400), system = true))))
         assertNull(VisibleArea.of(Box(0, 0, 0, 0), emptyList()))
@@ -41,6 +41,26 @@ class VisibleAreaTest {
         assertNull("a bubble at the edge", VisibleArea.of(window, listOf(Cover(Box(1008, 900, 1080, 1000), system = true))))
         assertNull("not at an edge", VisibleArea.of(window, listOf(Cover(Box(500, 108, 560, 2366), system = true))))
         assertNull("another app's window", VisibleArea.of(window, listOf(Cover(Box(0, 108, 72, 2366), system = false))))
+    }
+
+    /** Measured on a K70: with the keyboard up every picture was refused. */
+    @Test fun theKeyboardIsLeftOutOfThePicture() {
+        val keyboard = Cover(Box(0, 1500, 1080, 2400), system = false, keyboard = true)
+        assertEquals(Box(0, 63, 1080, 1500), VisibleArea.of(app, listOf(statusBar, navigationBar, keyboard)))
+        assertEquals(Box(0, 63, 1080, 1500), VisibleArea.of(app, listOf(keyboard, navigationBar, statusBar)))
+        assertNull("one floating in the middle", VisibleArea.of(app, listOf(keyboard.copy(box = Box(100, 900, 900, 1400)))))
+        assertNull("one over the whole page", VisibleArea.of(app, listOf(keyboard.copy(box = app))))
+    }
+
+    @Test fun aFingerOnItsWayOverTheKeyboardTouchesIt() {
+        val keyboard = Box(0, 1500, 1080, 2400)
+        assertTrue("the swipe that typed a 6", keyboard.isTouchedBy(540f, 1700f, 540f, 700f))
+        assertTrue("a tap on a key", keyboard.isTouchedBy(540f, 1600f, 540f, 1600f))
+        assertTrue("across a corner", Box(100, 100, 200, 200).isTouchedBy(90f, 120f, 120f, 90f))
+        assertFalse(keyboard.isTouchedBy(540f, 1499f, 540f, 700f))
+        assertFalse("past a corner", Box(100, 100, 200, 200).isTouchedBy(80f, 110f, 110f, 80f))
+        assertFalse(Box(100, 900, 900, 1400).isTouchedBy(50f, 2000f, 50f, 100f))
+        assertFalse(Box(0, 0, 0, 0).isTouchedBy(0f, 0f, 0f, 0f))
     }
 
     @Test fun windowsBesideTheAppDoNotMatter() {

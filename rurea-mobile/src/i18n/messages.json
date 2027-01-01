@@ -290,6 +290,7 @@
 ["打开伙伴派活", "Give this companion a task", "パートナーにタスクを任せる"],
 ["主题记忆", "Topic memory", "テーマ別メモリ"],
 ["打开伙伴主题记忆", "Open the companion's topic memory", "パートナーのテーマ別メモリを開く"],
+["打开伙伴的日子", "Open the companion's days", "パートナーの記念日を開く"],
 ["档案", "Profile", "プロフィール"],
 ["打开伙伴档案", "Open the companion's profile", "パートナーのプロフィールを開く"],
 ["重命名当前对话", "Rename this chat", "この会話の名前を変更"],
@@ -3586,7 +3587,7 @@
 ["配置已写入，等待完成恢复", "The settings were written and are waiting for the restore to finish", "設定を書き込みました。復元の完了を待っています"],
 ["(剪贴板当前为空)", "(the clipboard is empty)", "（クリップボードは空です）"],
 ["已写入剪贴板（{0} 字）", "Copied to the clipboard ({0} characters)", "クリップボードに書き込みました（{0} 文字）"],
-["已请求系统打开链接：{0}", "Asked the system to open the link: {0}", "リンクを開くようシステムに依頼しました：{0}"],
+["已请求系统在手机主屏打开链接：{0}", "Asked the system to open the link on the main screen: {0}", "メイン画面でリンクを開くようシステムに依頼しました：{0}"],
 ["分享内容", "Share", "内容を共有"],
 ["已打开系统分享面板（{0} 字）", "Opened the share sheet ({0} characters)", "共有画面を開きました（{0} 文字）"],
 ["已安排本地提醒「{0}」，预计在 {1} 触发（id={2}）。", "Reminder “{0}” is set for {1} (id={2}).", "リマインダー「{0}」を {1} に設定しました（id={2}）。"],
@@ -4538,7 +4539,6 @@
 ["今天就先这样，也可以。", "It's fine to leave today as it is.", "今日はこのままでも大丈夫。"],
 ["不顺的事，先放一放。", "Let the hard things rest for now.", "うまくいかないことは、いったん置いておこう。"],
 ["明天再慢慢来。", "Tomorrow, one step at a time.", "明日、またゆっくり。"],
-["AI 写的手账，数字由程序数", "Written by AI, numbers counted by the app", "AI が書いた手帳・数字はアプリが集計"],
 ["今天这页已经写好了", "Today's page is already written", "今日のページはもう書いてあります"],
 ["今天还没聊过天，没有可写的", "No chats today yet, so there is nothing to write", "今日はまだ会話がなく、書くことがありません"],
 ["伙伴正忙，忙完再写", "The companion is busy and will write afterwards", "パートナーは作業中です。終わってから書きます"],
@@ -4602,8 +4602,6 @@
 ["第 {0} 年", "Year {0}", "{0} 年目"],
 ["提前 {0} 天说一次，当天再说一次", "{0} {0:day|days} ahead and on the day", "{0} 日前と当日"],
 ["提前 {0} 天，说一次", "Once, {0} {0:day|days} ahead", "{0} 日前に一度"],
-["日期由程序算", "Dates by the app", "日付はアプリが計算"],
-["AI 写的手账，数字和日期由程序算", "Journal by AI, numbers and dates by the app", "手帳は AI、数字と日付はアプリ"],
 ["{0} 张", "{0} {0:page|pages}", "{0} 枚"],
 ["接下来", "Next up", "この先"],
 ["想记住哪一天，跟我说一句就行", "Tell me any day you want to remember", "覚えておきたい日を教えてね"],
@@ -4740,5 +4738,8 @@
 ["已填入输入框，空格填好再发", "Put into the box. Fill in the gaps before sending", "入力欄に入れました。空欄を埋めてから送ってください"],
 ["打完之后", "After typing", "入力のあと"],
 ["按回车，文字马上交出去；在聊天里就是发送", "Presses Enter: the text goes out at once. In a chat that sends it", "Enter を押します。文字はすぐ渡り、チャットでは送信になります"],
-["打完字会接着按回车，文字马上交出去；在聊天里就是发送", "Enter is pressed right after typing: the text goes out at once. In a chat that sends it", "入力後すぐ Enter を押します。文字はすぐ渡り、チャットでは送信になります"]
+["这里不是搜索框，打完字按回车要先问你：{0}", "This is not a search box, so pressing Enter after typing needs your OK: {0}", "検索欄ではないので、入力後の Enter は先に確認します：{0}"],
+["一个没有名字的输入框", "An input field without a name", "名前のない入力欄"],
+["框里已经写着", "Already in it", "すでに入っている文字"],
+["这里不是搜索框，打完字按回车要先问你", "This is not a search box, so pressing Enter after typing needs your OK", "検索欄ではないので、入力後の Enter は先に確認します"]
 ]

@@ -418,13 +418,15 @@ export function summarizeApprovalAction(
     ...(typeof args.remindMinutes === 'number' ? [{ label: '提醒', value: reminderWords(args.remindMinutes), ours: true }] : []),
   ] : approval.target ? approval.target.rows.map(row => ({ ...row, value: formatArgValue(row.value, 90) })) : Object.entries(args)
     .filter(([key, value]) => value !== undefined && value !== null && String(value).length > 0
-      && !(approval.toolName.startsWith('browser_') && (key === 'ref' || key === 'tabId')))
+      && !(approval.toolName.startsWith('browser_') && (key === 'ref' || key === 'tabId'))
+      && !(key === 'submit' && value !== true))
     // What has a readable name comes first; the full list is one tap away.
     .sort(([a], [b]) => Number(!approval.argumentLabels?.[a]) - Number(!approval.argumentLabels?.[b]))
     .slice(0, 2)
     .map(([key, value]) => ({
       label: approval.argumentLabels?.[key] ?? key,
       value: formatArgValue(value, 64),
+      ...(key === 'submit' ? { value: '按回车，文字马上交出去；在聊天里就是发送', ours: true } : {}),
     }));
 
   return {

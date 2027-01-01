@@ -137,8 +137,9 @@ export function useSidebarGesture({
 
   const openRef = useRef(open);
   openRef.current = open;
-  const interactiveRef = useRef(open);
-  interactiveRef.current = open || dragging || animating;
+  // 收起动画在这次渲染之后才开始。这一帧也得算抽屉还在，否则它先整块消失、再回来滑出去，看着就是闪一下。
+  const prevOpenRef = useRef(open);
+  const interactive = open || dragging || animating || (enabled && prevOpenRef.current);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const screenWidthRef = useRef(screenWidth);
@@ -294,7 +295,6 @@ export function useSidebarGesture({
   );
 
   // 响应外部受控开关（点 ☰、点遮罩、选会话、硬件返回键）
-  const prevOpenRef = useRef(open);
   useEffect(() => {
     if (prevOpenRef.current === open) return;
     prevOpenRef.current = open;
@@ -702,13 +702,13 @@ export function useSidebarGesture({
       progress,
       uiProgress,
       drawerWidth,
-      interactive: open || dragging || animating,
+      interactive,
       openPanHandlers: openPan.panHandlers,
       closePanHandlers: closePan.panHandlers,
       openGesture,
       closeGesture,
       markChildYield,
     }),
-    [animating, closeGesture, closePan.panHandlers, dragging, drawerWidth, markChildYield, open, openGesture, openPan.panHandlers, progress, uiProgress],
+    [closeGesture, closePan.panHandlers, drawerWidth, interactive, markChildYield, openGesture, openPan.panHandlers, progress, uiProgress],
   );
 }

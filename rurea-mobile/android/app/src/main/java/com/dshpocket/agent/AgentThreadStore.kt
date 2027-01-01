@@ -325,6 +325,11 @@ class AgentThreadStore internal constructor(
     ): List<AgentMessage> = loadState().sessions.firstOrNull { it.id == sessionId }
         ?.let { priorMessagesForSession(it, attachmentStore, outputAvailable) }.orEmpty()
 
+    /** What the user wrote last in this chat, oldest first and in their own words. */
+    @Synchronized
+    internal fun lastWordsIn(sessionId: String): List<String> = loadState().sessions.firstOrNull { it.id == sessionId }
+        ?.messages?.filter { it.role == "user" && it.childId == null && it.steerStatus != "forwarded" }?.takeLast(3)?.map { it.text }.orEmpty()
+
     /** The task behind the newest row, so that the next turn can be told what it really did. */
     @Synchronized
     internal fun lastRunIn(sessionId: String): String? = loadState().sessions.firstOrNull { it.id == sessionId }

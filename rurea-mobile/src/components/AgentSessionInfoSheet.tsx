@@ -52,7 +52,7 @@ export function AgentSessionInfoSheet({
   onOpenModelSheet: () => void;
   onOpenSidebar: () => void;
   onClearThread: () => void;
-  onOpenBuddyPanel?: (tab: '派活' | '主题记忆' | '档案') => void;
+  onOpenBuddyPanel?: (tab: '派活' | '主题记忆' | '日子' | '档案') => void;
   buddyAvatarValue?: string;
   buddyDisplayName?: string;
 }) {
@@ -239,6 +239,16 @@ export function AgentSessionInfoSheet({
                     style={styles.actionRow}
                   >
                     <Text style={styles.actionTitle}>主题记忆</Text>
+                    <Text style={styles.actionArrow}>›</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => { onClose(); onOpenBuddyPanel('日子'); }}
+                    feedback="row"
+                    accessibilityRole="button"
+                    accessibilityLabel="打开伙伴的日子"
+                    style={styles.actionRow}
+                  >
+                    <Text style={styles.actionTitle}>日子</Text>
                     <Text style={styles.actionArrow}>›</Text>
                   </Pressable>
                   <Pressable

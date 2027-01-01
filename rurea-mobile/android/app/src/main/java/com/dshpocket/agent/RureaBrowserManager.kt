@@ -508,6 +508,7 @@ class RureaBrowserManager(
                         submit = it.optBoolean("submit"),
                         href = it.optString("href"),
                         type = it.optString("type"),
+                        search = it.optBoolean("search"),
                     )
                 }
             val firstDecision =
@@ -517,6 +518,7 @@ class RureaBrowserManager(
                     BrowserTab(t.id, "", page.getString("url")),
                     control,
                     outgoing = args[if (action == BrowserAction.TYPE) "text" else "url"] as? String,
+                    enter = pressesEnter(action, args),
                 )
             val decision =
                 if (firstDecision.allowed && action == BrowserAction.CLICK && sends.isUnclear(sendTarget(raw, page.getString("url"))))
@@ -542,6 +544,8 @@ class RureaBrowserManager(
                     digest,
                 )
         }
+
+        private fun pressesEnter(action: BrowserAction, args: Map<String, Any?>) = action == BrowserAction.TYPE && args["submit"] == true
 
         /** Null for a click that sends nothing. */
         private fun sendTarget(control: JSONObject?, address: String): com.dshpocket.agent.core.UncertainSends.Target? {
@@ -573,6 +577,7 @@ class RureaBrowserManager(
                     d.code ?: "BROWSER_LOCAL_CONTROL",
                     when (d.code) {
                         "PERSONAL_DATA_APPROVAL_REQUIRED" -> "要把像是个人信息的内容交给网页："
+                        ActionSafetyPolicy.ENTER_APPROVAL -> "这里不是搜索框，打完字按回车要先问你："
                         com.dshpocket.agent.core.UncertainSends.CODE -> "刚才点过这个按钮，没看到结果，再点可能会发两遍："
                         else -> ""
                     } + listOf(host, label, args["path"] as? String)
@@ -672,12 +677,18 @@ class RureaBrowserManager(
                     request
                         .put("op", "type")
                         .put("text", args["text"] as? String ?: fail("BROWSER_TEXT_REQUIRED"))
+                        .put("submit", pressesEnter(action, args))
                 BrowserAction.CLICK -> request.put("op", "click")
                 BrowserAction.SCROLL ->
                     request.put("op", "scroll").put("up", args["direction"] == "up")
                 else -> fail("BROWSER_UNKNOWN_ACTION")
             }
-            val send = if (action == BrowserAction.CLICK) sendTarget(raw, target.url) else null
+            val send = when {
+                action == BrowserAction.CLICK -> sendTarget(raw, target.url)
+                pressesEnter(action, args) && raw?.optBoolean("search") != true ->
+                    com.dshpocket.agent.core.UncertainSends.Target(URL(target.url).host, raw?.optString("label").orEmpty().ifBlank { "回车" })
+                else -> null
+            }
             val openBefore = sends.isUnclear(send)
             sends.unclear(send)
             return try {

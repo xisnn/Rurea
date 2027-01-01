@@ -50,6 +50,8 @@ class EnterAcceptance {
     private val asked = CopyOnWriteArrayList<JSONObject>()
     /** What the scripted model calls, one after the other. Then it answers. */
     private val script = CopyOnWriteArrayList<Pair<String, JSONObject>>()
+    /** What happens on the phone just before the model's call with this number. */
+    private val meanwhile = java.util.concurrent.ConcurrentHashMap<Int, () -> Unit>()
 
     private fun shell(command: String) =
         ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
@@ -57,6 +59,22 @@ class EnterAcceptance {
     private fun until(label: String, ms: Long = 20_000, ready: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + ms
         while (!ready()) { assertTrue("$label · ${controller.status()} · visited $visited", SystemClock.elapsedRealtime() < end); SystemClock.sleep(100) }
+    }
+
+    /** "{发消息}" stands for the number this field had when the model looked last. */
+    private fun JSONObject.named(request: JSONObject): JSONObject {
+        Regex("\\{(.+)\\}").matchEntire(optString("ref"))?.groupValues?.get(1)?.let { label ->
+            val rows = request.getJSONArray("messages")
+            val page = (0 until rows.length()).map { rows.getJSONObject(it).optString("content") }.last { "\"controls\"" in it }
+                .let { JSONObject(it.substring(it.indexOf('{'), it.lastIndexOf('}') + 1)).getJSONArray("controls") }
+            return JSONObject(toString()).put("ref", (0 until page.length()).map(page::getJSONObject).first { it.optString("label") == label }.getString("ref"))
+        }
+        val name = Regex("\\{(.+)\\}").matchEntire(optString("element"))?.groupValues?.get(1) ?: return this
+        val rows = request.getJSONArray("messages")
+        val screen = (0 until rows.length()).map { rows.getJSONObject(it) }.last { it.optString("role") == "tool" && "\"elements\"" in it.optString("content") }
+            .getString("content").let { JSONObject(it.substring(it.indexOf('{'), it.lastIndexOf('}') + 1)) }.getJSONArray("elements")
+        val id = (0 until screen.length()).map(screen::getJSONArray).first { row -> (0 until row.length()).any { row.opt(it) == name } }.getString(0)
+        return JSONObject(toString()).put("element", id)
     }
 
     private fun say(text: String) = Log.i("LinkScreen", text)
@@ -71,7 +89,8 @@ class EnterAcceptance {
         val (type, answer) = if (method == "POST") {
             val request = JSONObject(String(body)).also(asked::add)
             val done = request.getJSONArray("messages").let { rows -> (0 until rows.length()).count { i -> rows.getJSONObject(i).optString("role") == "tool" } }
-            val next = script.getOrNull(done)
+            meanwhile.remove(done)?.invoke()
+            val next = script.getOrNull(done)?.let { (tool, arguments) -> tool to arguments.named(request) }
             val delta = if (next == null) JSONObject().put("content", "做完了。") else JSONObject().put("tool_calls", JSONArray().put(JSONObject()
                 .put("index", 0).put("id", "call-$done").put("type", "function")
                 .put("function", JSONObject().put("name", next.first).put("arguments", next.second.toString()))))
@@ -196,7 +215,7 @@ class EnterAcceptance {
 
     private fun AgentRuntime.card(): JSONObject? {
         until("the card or the end", 40_000) { !snapshot().isNull("pendingApproval") || !hasActiveRun() }
-        return snapshot().optJSONObject("pendingApproval").also { say("card ${it?.optString("code")} ${it?.optJSONArray("rows")}") }
+        return snapshot().optJSONObject("pendingApproval").also { say("card ${it?.toString()?.take(500)}") }
     }
 
     private fun receipts() = asked.last().getJSONArray("messages").let { m -> (0 until m.length()).map(m::getJSONObject) }
@@ -215,6 +234,154 @@ class EnterAcceptance {
         assertTrue(said.toString(), "SHORTCUT_REJECTED" in said[1] && "phone_open_url" in said[1])
         assertTrue(said.toString(), "APP_NOT_INSTALLED" in said[2])
         assertEquals(emptyList<String>(), visited.filter { "favicon" !in it })
+    }
+
+    /** Seen on the vivo: a toolbar came late, and the card asked about "工具箱" instead of "发消息". */
+    @Test fun aPageThatMovedIsLookedAtAgainBeforeTheUserIsAsked() {
+        BackgroundModeStore(app).setEnabled(false)
+        val page = "${inst.context.packageName}/com.dshpocket.agent.EnterPage"
+        script += "use_pack" to JSONObject().put("pack", "phone")
+        script += "phone_screen" to JSONObject()
+        script += "phone_type" to JSONObject().put("element", "{发消息}").put("text", "早点到").put("submit", true)
+        script += "phone_screen" to JSONObject()
+        script += "phone_type" to JSONObject().put("element", "{发消息}").put("text", "早点到").put("submit", true)
+        meanwhile[1] = { enterPage(0) }
+        meanwhile[2] = { shell("am start --activity-single-top -n $page"); SystemClock.sleep(1_500) }
+        val runtime = run("给店员发一句早点到")
+        val card = requireNotNull(runtime.card())
+        assertEquals("one look too old, then the right name", 5, asked.size)
+        assertTrue(card.toString(), "发消息" in card.toString() && "工具箱" !in card.toString())
+        assertEquals(emptyList<String>(), entered())
+        runtime.decide(card.getString("callId"), card.getString("digest"), true)
+        until("the end", 40_000) { !runtime.hasActiveRun() }
+        assertTrue(receipts()[2], receipts()[2].let { "STALE_SCREEN" in it && "was not asked" in it })
+        assertEquals(listOf("发消息 早点到"), entered())
+    }
+
+    private fun tool(name: String, vararg arguments: Pair<String, Any>): ToolOutput {
+        ScreenGuard.beginModelTurn()
+        PhoneBridge.publishScreen(PhoneBridge.stableSnapshot())
+        val tool = phoneTools().first { it.spec.name == name }
+        return tool.execute(ToolCall("$name-${SystemClock.elapsedRealtime()}", name, mapOf(*arguments))).also { say("$name ${it.status} ${it.content.take(160)}") }
+    }
+
+    private fun keep(name: String, bytes: ByteArray) = File(app.getExternalFilesDir(null), name).writeBytes(bytes)
+
+    /** Seen on the K70: a scroll put a "6" into the message field, and no picture could be taken. */
+    @Test fun theOpenKeyboardIsLeftAlone() {
+        BackgroundModeStore(app).setEnabled(false)
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        enterPage(0)
+        fun field() = PhoneBridge.stableSnapshot().elements.first { it.editable && it.hintText == "发消息" }
+        fun text() = field().let { if (it.text == it.hintText) "" else it.text }
+        val service = requireNotNull(OutpostAccessibilityService.instance)
+        shell("input tap ${field().bounds.centerX()} ${field().bounds.centerY()}")
+        until("keyboard") { service.keyboardUp() }
+        SystemClock.sleep(1_000)
+        for (way in listOf("down", "up", "down")) tool("phone_scroll", "direction" to way).let { assertEquals(it.content, ToolStatus.OK, it.status); assertTrue(it.content, "gesture" in it.content) }
+        assertTrue("still open", service.keyboardUp())
+        assertEquals("nothing was typed", "", text())
+        val (width, height) = requireNotNull(service.resolveDisplaySize(0))
+        assertEquals("a touch on a key", OutpostAccessibilityService.KEYBOARD_IN_THE_WAY, service.dispatchTouch(width / 2f, height * .85f, width / 2f, height * .85f, 60, 0))
+        assertEquals("", text())
+        val shot = tool("phone_screenshot")
+        assertEquals(shot.content, ToolStatus.OK, shot.status)
+        // The same swipe as before the repair, to see that this check would notice.
+        shell("input swipe ${width / 2} ${(height * .72).toInt()} ${width / 2} ${(height * .28).toInt()} 350"); SystemClock.sleep(800)
+        say("the old swipe leaves: '${text()}'")
+        shell("input tap ${width / 2} ${(height * .85).toInt()}"); SystemClock.sleep(800)
+        say("a tap on a key leaves: '${text()}'")
+        assertTrue("the keyboard takes touches there", text().isNotEmpty())
+    }
+
+    /** While waking on demand was on, a task for the main screen went to the background one. */
+    @Test fun theMainScreenTheUserNamedIsUsed() {
+        backgroundScreen()
+        BackgroundModeStore(app).setEnabled(true)
+        script += "use_pack" to JSONObject().put("pack", "phone")
+        script += "phone_open_url" to JSONObject().put("url", "http://$host/garden")
+        script += "phone_wait_for" to JSONObject().put("expectText", "page /garden").put("timeoutSeconds", 15)
+        val runtime = run("用 Chrome 在主屏打开 http://$host/garden")
+        assertEquals(null, runtime.card())
+        until("the end") { !runtime.hasActiveRun() }
+        receipts().let {
+            say(it.toString().take(900))
+            assertTrue(it[1], "手机主屏" in it[1])
+            assertTrue(it[2], "TEXT_FOUND" in it[2] && "\"displayId\":0" in it[2])
+        }
+        // What the user says next names no screen, but the page is there.
+        script.clear()
+        script += "phone_screen" to JSONObject()
+        asked.clear()
+        runtime.startCloud("页面上写了什么？")
+        until("the second answer", 40_000) { asked.size >= 2 && !runtime.hasActiveRun() }
+        val second = receipts().last()
+        assertTrue(second.take(400), "\"displayId\":0" in second && "page /garden" in second)
+        // And back again when it is named. Chrome is not taken off the user's screen, so they leave it first.
+        shell("input keyevent KEYCODE_HOME"); SystemClock.sleep(1_500)
+        script.clear()
+        script += "phone_open_url" to JSONObject().put("url", "http://$host/pond")
+        asked.clear()
+        runtime.startCloud("再到后台屏打开 http://$host/pond")
+        until("the third answer", 40_000) { asked.size >= 2 && !runtime.hasActiveRun() }
+        val third = receipts().last()
+        assertTrue(third, "已在后台屏" in third)
+    }
+
+    /** A blinking cursor froze the small window in the chat. The pictures are for the eye: the second one has to show 工具箱 and 菜单. */
+    @Test fun theSmallWindowFollowsTheBackgroundScreen() {
+        backgroundScreen()
+        BackgroundModeStore(app).setEnabled(true)
+        val display = controller.activeDisplayId()
+        val page = "${inst.context.packageName}/com.dshpocket.agent.EnterPage"
+        shell("am start -W --display 0 -n ${app.packageName}/com.dshpocket.SplashActivity")
+        SystemClock.sleep(6_000)
+        shell("am start -W --display $display -n $page")
+        PhoneBridge.beginRun(true)
+        until("practice page") { PhoneBridge.snapshot().packageName == inst.context.packageName }
+        val field = PhoneBridge.snapshot().elements.first { it.editable }
+        assertEquals("OK", PhoneBridge.backgroundTap(display, field.bounds.centerX(), field.bounds.centerY()))
+        PhoneBridge.endRun()
+        SystemClock.sleep(9_000)
+        fun picture(name: String) = keep(name, java.io.ByteArrayOutputStream().also { ui.takeScreenshot().compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray())
+        picture("window-before.jpg")
+        shell("am start --activity-single-top --display $display -n $page"); SystemClock.sleep(4_000)
+        picture("window-after.jpg")
+    }
+
+    /** Edge tells no name of a field. The card then said what was typed in it. */
+    @Test fun aFieldWithoutANameIsNotCalledByItsContent() {
+        BackgroundModeStore(app).setEnabled(false)
+        enterPage(0)
+        script += "use_pack" to JSONObject().put("pack", "phone")
+        script += "phone_screen" to JSONObject()
+        script += "phone_type" to JSONObject().put("element", "{周三开门吗}").put("text", "周三开门吗").put("submit", true)
+        meanwhile[1] = { enterPage(0) }
+        val runtime = run("留言")
+        val rows = requireNotNull(runtime.card()).getJSONObject("target").getJSONArray("rows").let { r -> (0 until r.length()).map(r::getJSONObject).map { it.getString("label") to it.getString("value") } }
+        assertEquals(listOf("输入到" to "一个没有名字的输入框", "框里已经写着" to "周三开门吗", "旁边写着" to "给店员留言"), rows.take(3))
+        runtime.stop("test")
+    }
+
+    /** Rurea's own browser had no Enter, so the model put the address of the results together by itself. */
+    @Test fun enterInRureasOwnBrowser() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/start")
+        script += "browser_read_page" to JSONObject()
+        script += "browser_type" to JSONObject().put("ref", "{搜索}").put("text", "绣球").put("submit", true)
+        script += "browser_read_page" to JSONObject()
+        script += "browser_type" to JSONObject().put("ref", "{发消息}").put("text", "早点到").put("submit", true)
+        script += "browser_read_page" to JSONObject()
+        val runtime = run("在网页里搜绣球，再留言")
+        val card = runtime.card()
+        say("browser " + receipts().joinToString("\n") { it.take(400) })
+        assertTrue("searched without a card: $visited", visited.any { it.startsWith("/found?q=") })
+        assertTrue("nothing sent yet: $visited", visited.none { it.startsWith("/sent") })
+        requireNotNull(card).let { assertTrue(it.toString(), "这里不是搜索框" in it.getString("reason")); runtime.decide(it.getString("callId"), it.getString("digest"), true) }
+        until("sent") { visited.any { it.startsWith("/sent?t=") } }
+        until("the end", 40_000) { !runtime.hasActiveRun() }
+        assertEquals("sent once", 1, visited.count { it.startsWith("/sent") })
     }
 
     @Test fun theBackgroundScreenTheUserNamedIsUsed() {
@@ -252,6 +419,22 @@ class EnterAcceptance {
         say("steps " + (0 until events.length()).map(events::getJSONObject).filter { it.optString("type") == "tool_finished" }.joinToString { it.optString("toolName") + ":" + it.optString("status") })
         assertTrue(visited.toString(), visited.any { it.startsWith("/found?q=umbrella") })
         assertEquals(chrome, controller.packageOfTask(controller.topTaskId(controller.activeDisplayId())))
+    }
+
+    /** Only with "-e real": Enter in Rurea's own browser, and not an address put together by the model. */
+    @Test fun aRealModelPressesEnterInRureasOwnBrowser() {
+        val address = InstrumentationRegistry.getArguments().getString("real")
+        org.junit.Assume.assumeTrue("no real model", address != null)
+        AgentSettingsStore(app).save("openai_compat", address!!, InstrumentationRegistry.getArguments().getString("model")!!, "none")
+        BackgroundModeStore(app).setEnabled(false)
+        val runtime = run("用你自带的浏览器打开 http://$host/start ，在页面的搜索框里搜 umbrella，搜完告诉我结果页的标题写了什么。")
+        until("the end", 100_000) { !runtime.hasActiveRun() || !runtime.snapshot().isNull("pendingApproval") }
+        assertTrue("no card for a search", runtime.snapshot().isNull("pendingApproval"))
+        val events = runtime.snapshot().optJSONArray("events") ?: JSONArray()
+        val steps = (0 until events.length()).map(events::getJSONObject).filter { it.optString("type") == "tool_finished" }.map { it.optString("toolName") }
+        say("steps $steps visited ${visited.filter { "favicon" !in it }}")
+        assertTrue(visited.toString(), visited.any { it.startsWith("/found?q=umbrella") })
+        assertEquals("one address only", 1, steps.count { it == "browser_open" })
     }
 
     @Test fun theButtonsOfTheReplyCardAreWhole() {

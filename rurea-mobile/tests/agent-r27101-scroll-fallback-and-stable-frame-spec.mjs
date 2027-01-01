@@ -49,6 +49,35 @@ test('stable frame buffer drops stale queued frames and ignores stale load event
   assert.equal(displayedFrame(state), 'fourth');
 });
 
+// Seen on a K70: a blinking cursor froze the small window for good. An image that is given the picture it already holds never reports back.
+test('a screen that goes back and forth between two pictures does not freeze the window', () => {
+  const shown = state => state.slots[state.activeSlot];
+  let state = completeStableFrame(receiveStableFrame(createStableFrameBuffer(), 'cursor on'), 0, 'cursor on');
+  state = completeStableFrame(receiveStableFrame(state, 'cursor off'), 1, 'cursor off');
+  for (const frame of ['cursor on', 'cursor off', 'cursor on', 'cursor on']) {
+    state = receiveStableFrame(state, frame);
+    assert.equal(shown(state), frame);
+    assert.equal(state.pendingSlot, null);
+  }
+  state = receiveStableFrame(state, 'answer');
+  state = completeStableFrame(state, state.pendingSlot, 'answer');
+  assert.equal(shown(state), 'answer');
+});
+
+test('a picture that was given up while loading is shown at once when it comes back', () => {
+  let state = completeStableFrame(receiveStableFrame(createStableFrameBuffer(), 'first'), 0, 'first');
+  state = receiveStableFrame(receiveStableFrame(state, 'second'), 'first');
+  assert.equal(state.pendingSlot, null);
+  const early = receiveStableFrame(state, 'second');
+  assert.equal(early.activeSlot, 0);
+  assert.equal(completeStableFrame(early, 1, 'second').activeSlot, 1);
+  state = completeStableFrame(state, 1, 'second');
+  assert.equal(state.activeSlot, 0);
+  assert.equal(receiveStableFrame(state, 'second').activeSlot, 1);
+  const failed = failStableFrame(receiveStableFrame(receiveStableFrame(state, 'third'), 'first'), 1, 'third');
+  assert.equal(receiveStableFrame(failed, 'third').pendingSlot, 1);
+});
+
 test('failed frames and late error events never clear the stable frame', () => {
   let state = completeStableFrame(receiveStableFrame(createStableFrameBuffer(), 'first'), 0, 'first');
   state = receiveStableFrame(state, 'broken');

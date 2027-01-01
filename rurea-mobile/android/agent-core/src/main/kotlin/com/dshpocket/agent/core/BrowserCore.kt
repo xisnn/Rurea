@@ -44,6 +44,8 @@ data class BrowserControl(
     val href: String? = null,
     /** The HTML input type, such as "tel" or "email". */
     val type: String = "",
+    /** The page script found a search box whose form only looks something up. */
+    val search: Boolean = false,
 )
 
 data class BrowserDecision(
@@ -169,6 +171,8 @@ object BrowserSecurityPolicy {
         control: BrowserControl? = null,
         /** The text about to be typed, or the address about to be opened. */
         outgoing: String? = null,
+        /** Enter is pressed after typing. */
+        enter: Boolean = false,
     ): BrowserDecision {
         if (tab?.url?.let(SoulPersonaPolicy::reserved) == true || control?.href?.let(SoulPersonaPolicy::reserved) == true)
             return BrowserDecision(false, code = SoulPersonaPolicy.RESERVED)
@@ -192,6 +196,13 @@ object BrowserSecurityPolicy {
         if (personal)
             return if (mode == BrowserMode.UNATTENDED) BrowserDecision(false, code = "UNATTENDED_PERSONAL_DATA_DENIED")
             else BrowserDecision(true, approvalRequired = true, code = "PERSONAL_DATA_APPROVAL_REQUIRED")
+        // As on the phone: only a search box leaves no doubt about what Enter does. In a chat it sends.
+        if (action == BrowserAction.TYPE && enter) {
+            if (mode == BrowserMode.UNATTENDED) return BrowserDecision(false, code = "UNATTENDED_SUBMIT_DENIED")
+            val query = !outgoing.isNullOrBlank() && outgoing.length <= 120 && outgoing.none { it.isISOControl() }
+            if (mode == BrowserMode.STRICT || control?.search != true || !query)
+                return BrowserDecision(true, approvalRequired = true, code = ActionSafetyPolicy.ENTER_APPROVAL)
+        }
         if (
             action == BrowserAction.CLICK &&
                 control != null &&
@@ -311,6 +322,7 @@ object BrowserPageExtractor {
                     put("filled", if (secret || filled == null) JsonNull else JsonPrimitive(filled))
                     put("submit", c.flag("submit"))
                     put("payment", c.flag("payment"))
+                    if (c.flag("search")) put("search", true)
                     for (field in listOf("href", "destination")) {
                         val address = c.text(field, 4096)
                         put(field, if (address.isEmpty()) JsonNull else JsonPrimitive(address))
@@ -376,7 +388,8 @@ private val browserToolDefinitions =
         Triple(
             "browser_type",
             BrowserAction.TYPE,
-            "Type into a browser control that is not a credential field.",
+            "Type into a browser control that is not a credential field. submit=true presses Enter afterwards: use it to start a search " +
+                "instead of putting the address of the results together yourself. In other fields Enter may send, so the user is asked first.",
         ),
         Triple("browser_scroll", BrowserAction.SCROLL, "Scroll the controlled browser page."),
         Triple(
@@ -413,6 +426,8 @@ private fun Triple<String, BrowserAction, String>.toolSpec(): ToolSpec {
     if (second in setOf(BrowserAction.CLICK, BrowserAction.TYPE, BrowserAction.UPLOAD))
         input("ref", "Control reference from browser_read_page in this tab.")
     if (second == BrowserAction.TYPE) input("text", "Text for a non-sensitive input field.")
+    if (second == BrowserAction.TYPE)
+        properties["submit"] = mapOf("type" to "boolean", "description" to "Press Enter in this field after the text is in it. Read the page again afterwards.")
     if (second == BrowserAction.SCROLL)
         properties["direction"] = mapOf("type" to "string", "enum" to listOf("up", "down"))
     if (second == BrowserAction.DOWNLOAD) {

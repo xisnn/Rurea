@@ -25,7 +25,7 @@ internal object LinkOpener {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (displayId == Display.DEFAULT_DISPLAY) {
             context.startActivity(intent)
-            return ToolOutput(ToolStatus.OK, "已请求系统打开链接：$url")
+            return ToolOutput(ToolStatus.OK, "已请求系统在手机主屏打开链接：$url")
         }
         if (displayId < 0) return failed("BACKGROUND_DISPLAY_LOST")
         if (PhoneBridge.isDeviceLocked(context)) return failed("SCREEN_LOCKED: unlock the phone first")

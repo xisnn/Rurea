@@ -16,6 +16,7 @@ import com.dshpocket.agent.core.ApprovalDecision
 import com.dshpocket.agent.core.ApprovalGate
 import com.dshpocket.agent.core.BackgroundKeepAlivePolicy
 import com.dshpocket.agent.core.BackgroundScreenWish
+import com.dshpocket.agent.core.MainScreenWish
 import com.dshpocket.agent.core.BrowserMode
 import com.dshpocket.agent.core.BrowserTools
 import com.dshpocket.agent.core.CheckpointLedger
@@ -169,6 +170,7 @@ internal fun AgentRuntime.executeRun(
             val availableOutputs = runCatching { outputs.list().map { file -> file.relativePath }.toSet() }.getOrDefault(emptySet())
             thread.priorMessagesIn(it, attachmentStore) { path -> path in availableOutputs }
         }.orEmpty()
+        val earlierWords = targetSessionId?.let(thread::lastWordsIn).orEmpty()
         val (attachmentAppendix, goalImages) = if (attachments.isNotEmpty()) {
             attachmentStore.buildModelPayload(attachments, includeImages = true)
         } else {
@@ -307,7 +309,7 @@ internal fun AgentRuntime.executeRun(
             executeChild = child@{ child, mark ->
                 if (executor.registry.rejection(child.name) != null) return@child ToolStatus.DENIED
                 val tool = executor.registry.find(child.name) ?: return@child ToolStatus.ERROR
-                if (BackgroundKeepAlivePolicy.needsPhoneSeat(child.name, tool.risk) && !acquirePhone(id, child, backgroundExpected)) return@child ToolStatus.DENIED
+                if (BackgroundKeepAlivePolicy.needsPhoneSeat(child.name, tool.risk) && !acquirePhone(id, child, backgroundExpected, flags.wantsMainScreen)) return@child ToolStatus.DENIED
                 if (!beforeStep(reportBackgroundLoss = child.name in ON_DEMAND_DISPLAY_TOOLS)) return@child ToolStatus.DENIED
                 val track = navigationBudget.needsScreen(child)
                 val screen = if (track) navigationScreen() else null
@@ -431,6 +433,7 @@ internal fun AgentRuntime.executeRun(
         }
         flags.wantsBackgroundScreen = !unattended && !forwarded && BackgroundScreenWish.of(goal) &&
             toolList.any { it.spec.name == "phone_open_url" } && packs.rejection("phone_open_url")?.startsWith("PACK_OFF") != true
+        flags.wantsMainScreen = !unattended && !forwarded && MainScreenWish.of(goal, earlierWords)
         val playbookRunTracker = PlaybookRunTracker()
         val observer = runObserver(id, model, toolList, remoteServices, playbookRunTracker, stopSummary, outwardCalls, sends, trail)
         batchObserver = observer
@@ -510,6 +513,10 @@ internal fun AgentRuntime.executeRun(
                     val steered = claimed.second.map { task ->
                         val (appendix, images) = attachmentStore.buildModelPayload(task.attachments)
                         lock.withLock { quickPassGoal += "\n" + task.goal; updateQuickPassRunLocked() }
+                        if (!unattended && !task.forwarded) MainScreenWish.named(task.goal)?.let { main ->
+                            flags.wantsMainScreen = main
+                            if (scheduler.owns(id)) { if (main) PhoneBridge.switchRunToMain() else PhoneBridge.leaveMain() }
+                        }
                         val privateTurn = protectInput(task.goal, appendix, task.attachments)
                         val body = listOf(task.goal, appendix).filter { it.isNotBlank() }.joinToString("\n\n") +
                             com.dshpocket.agent.core.ModelUserText.dayNote(task.goal, steerClock)
@@ -538,10 +545,10 @@ internal fun AgentRuntime.executeRun(
                     if (executor.registry.rejection(call.name) != null) return !isRunStopped()
                     val tool = executor.registry.find(call.name)
                     if (flags.checkBeforeResume && tool?.risk != ToolRisk.READ && ledger.phoneDisplay() != null && !scheduler.owns(id)) {
-                        if (!acquirePhone(id, call, backgroundExpected || (ledger.phoneDisplay() ?: 0) > 0)) return directionChanged() && !isRunStopped()
+                        if (!acquirePhone(id, call, backgroundExpected || (ledger.phoneDisplay() ?: 0) > 0, flags.wantsMainScreen)) return directionChanged() && !isRunStopped()
                     }
                     if (tool != null && BackgroundKeepAlivePolicy.needsPhoneSeat(call.name, tool.risk)) {
-                        if (!acquirePhone(id, call, backgroundExpected)) return directionChanged() && !isRunStopped()
+                        if (!acquirePhone(id, call, backgroundExpected, flags.wantsMainScreen)) return directionChanged() && !isRunStopped()
                     }
                     return this@executeRun.beforeStep(reportBackgroundLoss = call.name in ON_DEMAND_DISPLAY_TOOLS)
                 }

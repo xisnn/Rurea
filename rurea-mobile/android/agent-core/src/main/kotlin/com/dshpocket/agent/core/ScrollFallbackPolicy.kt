@@ -71,6 +71,18 @@ object ScrollFallbackPolicy {
     fun shouldFallback(result: String, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean = result == "SCROLL_FAILED" && !sensitive && !password && !payment
     fun shouldFallbackAfterSemanticScroll(beforeFingerprint: String?, afterFingerprint: String?, sensitive: Boolean, password: Boolean, payment: Boolean): Boolean =
         (afterFingerprint == null || beforeFingerprint == afterFingerprint) && !sensitive && !password && !payment
+    /**
+     * The margins of a swipe while a keyboard is up: a finger that passes over it types. Seen on a phone, where scrolling
+     * a page put a "6" into the message field. Null when the keyboard leaves no room to swipe in.
+     */
+    fun besideKeyboard(height: Int, keyboard: VisibleArea.Box, insets: Insets): Insets? {
+        val above = keyboard.top - insets.top
+        val below = height - insets.bottom - keyboard.bottom
+        if (maxOf(above, below) * 6 < height) return null
+        return if (above >= below) insets.copy(bottom = maxOf(insets.bottom, height - keyboard.top))
+        else insets.copy(top = maxOf(insets.top, keyboard.bottom))
+    }
+
     fun swipe(direction: String, width: Int, height: Int, insets: Insets = Insets()): Swipe? {
         if (width < 3 || height < 3) return null
         val left = insets.left.coerceAtLeast(0)

@@ -89,6 +89,54 @@ test('a written page opens whole, and the way back is the calendar', async () =>
   assert.equal(find('BuddyJournal').props.day, '2027-01-19');
 });
 
+// Found by the user: back from the whole page, the calendar took no more taps.
+test('back from a whole page the calendar is closed at once, however long the month takes', async () => {
+  let asked = 0;
+  const { open, find, act } = page({ dayMonth: () => (asked++ ? new Promise(() => {}) : month()), dayOpen: { ...opened, page: true } });
+  await open();
+  await act(() => find('MonthPicture').props.onCell(cell('2027-01-22', 'page')));
+  await act(() => find('MonthPicture').props.onTouch(''));
+  await act(() => find('BuddyJournal').props.onBack());
+  assert.equal(find('MonthPicture').props.opened, null);
+});
+
+test('a note that is being put away does not grow again and never stays on the calendar', () => {
+  // One value moves one way at a time: what starts last ends what ran before.
+  const running = [];
+  const animate = kind => value => ({
+    start(done) { const before = value.now; value.now = { kind, done }; before?.done?.({ finished: false }); running.push(kind); },
+    stop() {},
+  });
+  class Value { setValue(v) { this.at = v; Value.last = this; } interpolate() { return 0; } }
+  const mounted = first => {
+    running.length = 0;
+    const screen = componentHarness('components/MonthPicture.tsx', 'MonthPicture', { data: month(), opened: first, busy: false, onCell() {}, onTouch() {}, onClose() {} }, {
+      '../design/motion': { useMotionPreference: () => false, continuity: x => x },
+      'react-native': { Animated: { Value, View: 'Animated.View', timing: animate('away'), spring: animate('grow') } },
+    });
+    const show = patch => { screen.render(patch); screen.effects.slice().forEach(run => run()); screen.render(); };
+    const arrive = () => screen.nodes().filter(node => node.props?.onLoad).forEach(node => node.props.onLoad());
+    const end = finished => { Value.last.now.done?.({ finished }); screen.render(); };
+    const taps = () => screen.nodes().filter(node => node.props?.accessibilityRole === 'button').map(node => node.props.accessibilityLabel);
+    return { show, arrive, end, taps };
+  };
+  const days = ['2027-01-18', '2027-01-22', '2027-01-25'];
+  const late = mounted(opened);
+  late.show({});
+  late.show({ opened: null });
+  late.arrive();
+  assert.deepEqual(running, ['away'], 'the pictures came while it was being put away');
+  late.end(true);
+  assert.deepEqual(late.taps(), days);
+  const cut = mounted(opened);
+  cut.show({});
+  cut.arrive();
+  assert.deepEqual(running, ['grow']);
+  cut.show({ opened: null });
+  cut.end(false);
+  assert.deepEqual(cut.taps(), days, 'a movement that was cut short leaves nothing behind either');
+});
+
 test('the notification leads straight to the newest page, an ordinary chat has no journal', async () => {
   const from = page({ dayMonth: month() }, { page: true });
   await from.open();
@@ -273,4 +321,15 @@ test('the note grows out of the ring, and only what is on the note can be tapped
   const [x, y, z] = note.transformOrigin;
   assert.ok(Math.abs(parseFloat(x) - 57.142857) < 0.01 && Math.abs(parseFloat(y) - 118.75) < 0.01 && z === 0, String(note.transformOrigin));
   assert.ok(x.endsWith('%') && y.endsWith('%'));
+});
+
+test('the picture in the middle of the chat leads to the days', () => {
+  const seen = [];
+  const sheet = session => componentHarness('components/AgentSessionInfoSheet.tsx', 'AgentSessionInfoSheet', {
+    visible: true, session, running: false, configured: true, modelLabel: 'm', threadLength: 2, busy: false, downgradeBlocked: false,
+    onClose: () => seen.push('closed'), onRename() {}, onOpenModelSheet() {}, onOpenSidebar() {}, onClearThread() {}, onOpenBuddyPanel: tab => seen.push(tab),
+  }, { './RureaLiveAvatar': { RureaLiveAvatar: 'RureaLiveAvatar' }, '../core/useBrand': { useDisplayName: () => 'Rurea' }, '../core/agentPersistence': { isDefaultTitle: () => false, formatShortTime: () => '刚刚' }, '../i18n/chatTitle': { titleForEditing: title => title } });
+  sheet({ id: 'b', buddyId: 'b', title: '小禾' }).button('打开伙伴的日子').props.onPress();
+  assert.deepEqual(seen, ['closed', '日子']);
+  assert.equal(sheet({ id: 'c', title: '买菜' }).button('打开伙伴的日子'), undefined, 'an ordinary chat has no companion');
 });

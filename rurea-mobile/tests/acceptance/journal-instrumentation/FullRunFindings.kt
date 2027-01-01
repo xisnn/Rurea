@@ -14,6 +14,13 @@ import com.dshpocket.agent.core.ApprovalRequest
 import com.dshpocket.agent.core.DayOffer
 import com.dshpocket.agent.core.DayRepeat
 import com.dshpocket.agent.core.DocCreateWordTool
+import com.dshpocket.agent.core.JournalCount
+import com.dshpocket.agent.core.JournalKind
+import com.dshpocket.agent.core.JournalLook
+import com.dshpocket.agent.core.JournalMood
+import com.dshpocket.agent.core.JournalPage
+import com.dshpocket.agent.core.JournalPose
+import com.dshpocket.agent.core.JournalRow
 import com.dshpocket.agent.core.KeptDay
 import com.dshpocket.agent.core.OfficeDeliverable
 import com.dshpocket.agent.core.ToolCall
@@ -22,6 +29,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import java.util.regex.Pattern
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -69,6 +77,58 @@ class FullRunFindings {
     private fun companion(): AgentRuntime {
         AgentRuntime.get(app).buddyAction("create", JSONObject().put("name", "Rurea").put("avatar", "rurea"))
         return AgentRuntime.get(app, AgentThreadStore(app).activeSessionId())
+    }
+
+    private fun withAPage(): AgentRuntime = companion().also { lane ->
+        lane.thread.appendToSession(lane.threadId, "user", "今天把花浇了")
+        lane.thread.appendToSession(lane.threadId, "assistant", "记得晚上关窗。")
+        val face = requireNotNull(JournalPose.SQUAT.face)
+        requireNotNull(lane.files).journal.save(JournalPage(now, System.currentTimeMillis(), JournalMood.entries.first(), "浇花的一天", "明天见", JournalLook(JournalPose.SQUAT, face.eyes, face.mouth, face.signs.first()),
+            listOf(JournalRow(JournalKind.entries.first(), "上午", "浇花", "阳台的花都浇了")), mapOf(JournalCount.CHATS to 2)))
+        start()
+        text("记得晚上关窗。", 30_000)
+    }
+
+    /** Found by the user: a tap beside the side menu took it away, put it back and only then let it slide out. The film is looked at afterwards. */
+    @Test fun theSideMenuLeavesInOneGo() {
+        withAPage()
+        named("打开侧边栏").click(); SystemClock.sleep(1_500)
+        val film = thread { shell("screenrecord --time-limit 9 --bit-rate 16000000 /data/local/tmp/days-menu.mp4") }
+        SystemClock.sleep(1_500)
+        repeat(3) {
+            ui.click((ui.displayWidth * 0.94).toInt(), ui.displayHeight / 2); SystemClock.sleep(1_000)
+            named("打开侧边栏").click(); SystemClock.sleep(1_100)
+        }
+        film.join(14_000)
+    }
+
+    /** Found by the user: nothing led from the picture in the middle to the days. */
+    @Test fun thePictureLeadsToTheDays() {
+        withAPage()
+        named(".*查看当前对话信息").click(); text("主题记忆"); shot("picture")
+        named("打开伙伴的日子").click()
+        named("上个月"); shot("picture-days")
+    }
+
+    /** Found by the user: back from a whole page, the calendar took no more taps. It was a race, so it is tried more than once. */
+    @Test fun theCalendarTakesTapsAfterAPage() {
+        val lane = withAPage()
+        named("打开侧边栏").click()
+        named("编辑伙伴 Rurea").click(); text("日子").click()
+        var stuck = 0
+        val date = "${now.monthValue} 月 ${now.dayOfMonth} 日 .*手账.*"
+        repeat(6) { round ->
+            named(date).click()
+            named("看整页.*").click(); named("回到月历").click()
+            SystemClock.sleep(1_500)
+            if (ui.findObject(By.desc(Pattern.compile(date))) == null) {
+                stuck += 1; if (stuck == 1) shot("stuck")
+                text("主题记忆").click(); SystemClock.sleep(600); text("日子").click() // the only way out of it
+            }
+            if (round == 0) shot("back")
+        }
+        Log.i("JournalRun", "stuck $stuck of 6 times, page ${lane.files!!.journal.days()}")
+        assertEquals("stuck", 0, stuck)
     }
 
     @Test fun aDayWithATimeAndOneLeftOut() {

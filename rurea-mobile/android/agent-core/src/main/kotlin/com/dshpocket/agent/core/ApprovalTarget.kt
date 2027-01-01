@@ -15,6 +15,8 @@ data class ApprovalTarget(
     val app: String = "",
     /** A drag or long press in words. The card would otherwise show names like "fromX" and a row of decimals. */
     val gesture: String = "",
+    /** What stands in an input field that has no name of its own. It is not what the field is for. */
+    val typed: String = "",
 ) {
     /** One control of the page, in reading order. [path] is its place in the tree: what is inside it follows it and starts with the same path. */
     data class Control(
@@ -35,18 +37,20 @@ data class ApprovalTarget(
         /** The control [id] stands for on [page]; [picture] holds what was read where it is drawn. */
         fun of(page: List<Control>, id: String, width: Int, height: Int, picture: PointTapReview.Words? = null): ApprovalTarget {
             val target = page.firstOrNull { it.id == id } ?: return ApprovalTarget("")
-            var words = words(page, target)
+            val typed = if (target.editable && target.hint.isBlank() && target.description.isBlank()) tidy(target.text) else ""
+            var words = if (typed.isEmpty()) words(page, target) else ""
             // A tap on something that cannot be pressed goes to the control around it.
-            if (words.isEmpty() && !target.clickable) {
+            if (words.isEmpty() && typed.isEmpty() && !target.clickable) {
                 page.filter { it.clickable && target.isIn(it) }.maxByOrNull { it.path.length }?.let { words = words(page, it) }
             }
-            val pictured = words.isEmpty() && !picture?.on.isNullOrEmpty()
+            val pictured = words.isEmpty() && typed.isEmpty() && !picture?.on.isNullOrEmpty()
             if (pictured) words = tidy(picture!!.on)
             val clear = words.isNotEmpty() && page.indices.none { val other = page[it]; other != target && !other.isIn(target) && !target.isIn(other) && words(page, other, it) == words }
             return ApprovalTarget(
                 cut(words, MAX_WORDS), pictured,
                 beside = if (clear) "" else picture?.near.orEmpty().ifEmpty { beside(page, target, words, width, height) }.let { cut(it, MAX_BESIDE) },
                 place = if (clear) "" else place(target.left + (target.right - target.left) / 2, target.top + (target.bottom - target.top) / 2, width, height),
+                typed = cut(typed, MAX_WORDS),
             )
         }
 

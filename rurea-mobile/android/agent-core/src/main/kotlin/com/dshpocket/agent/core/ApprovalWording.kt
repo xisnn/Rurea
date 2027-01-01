@@ -148,6 +148,7 @@ object ApprovalWording {
     const val PRESSES_ENTER = "按回车，文字马上交出去；在聊天里就是发送"
     /** Said instead of the words when there are none. */
     const val NO_WORDS = "没有读到文字，请看一眼屏幕再决定"
+    const val NAMELESS_FIELD = "一个没有名字的输入框"
     /** These only say where it is, which [ApprovalTarget] says in words. */
     private val pointing = setOf("element", "nodeId", "x", "y", "width", "height", "requireApproval")
 
@@ -171,7 +172,10 @@ object ApprovalWording {
             return@buildList
         }
         val name = if (toolName == "phone_type") "输入到" else "要点的是"
-        add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
+        if (target.typed.isNotEmpty()) {
+            add(Row(name, NAMELESS_FIELD, ours = true))
+            add(Row("框里已经写着", target.typed))
+        } else add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
         if (target.beside.isNotEmpty()) add(Row("旁边写着", target.beside))
         if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
         for ((argument, value) in arguments) {

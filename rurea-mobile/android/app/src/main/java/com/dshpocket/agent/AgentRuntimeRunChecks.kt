@@ -27,6 +27,8 @@ import kotlin.concurrent.withLock
 internal class RunFlags(var checkBeforeResume: Boolean) {
     /** The user asked for the background screen. Said once; after that the model may have a reason. */
     var wantsBackgroundScreen = false
+    /** The user asked for their own screen, so waking on demand is not for this task. */
+    @Volatile var wantsMainScreen = false
     var executingBatchChild = false
     /** The call the user was told about: it takes an app off their screen. */
     var movingAppAsked: ToolCall? = null
@@ -94,7 +96,7 @@ internal fun AgentRuntime.refusalBeforeApproval(
         return@preApproval ToolOutput(ToolStatus.ERROR, "BACKGROUND_DISPLAY_LOST")
     }
     val onDemandError = if (call.name in ON_DEMAND_DISPLAY_TOOLS &&
-        !PhoneBridge.runSelectedMain() && (backgroundExpected || BackgroundModeStore(app).enabled()) &&
+        !PhoneBridge.runSelectedMain() && !flags.wantsMainScreen && (backgroundExpected || BackgroundModeStore(app).enabled()) &&
         !PhoneBridge.hasBackgroundDisplay()
     ) {
         val status = BackgroundDisplayController.get(app)
@@ -128,6 +130,8 @@ internal fun AgentRuntime.refusalBeforeApproval(
         onDemandError
     } else if (guardScreenOff(call.name)) {
         ToolOutput(ToolStatus.DENIED, "SCREEN_OFF_MAIN_DISPLAY")
+    } else if (pointsAtAnOldPage(tool, call)) {
+        ToolOutput(ToolStatus.ERROR, "STALE_SCREEN: the page has changed since you looked, so the numbers are old. Nothing was done and the user was not asked. Look again with phone_screen.")
     } else if (tool is PhoneGestureTool) {
         tool.prepare(call)
     } else if (tool is PhoneTapXyTool) {
@@ -146,6 +150,18 @@ internal fun AgentRuntime.refusalBeforeApproval(
     } else {
         null
     }
+}
+
+/**
+ * The tool refuses an old page after the approval as well. Asked before, the card would name whatever has this number
+ * by now, and the user's yes would be for nothing.
+ */
+private fun AgentRuntime.pointsAtAnOldPage(tool: AgentTool, call: ToolCall): Boolean {
+    if (call.name != "phone_tap" && call.name != "phone_type") return false
+    val element = (call.arguments["element"] as? String)?.takeIf(String::isNotBlank) ?: return false
+    val service = OutpostAccessibilityService.instance ?: return false
+    return service.isStaleScreen(PhoneBridge.currentDisplayId(), element) &&
+        evaluateActionSafety(tool, call).tier == ActionSafetyPolicy.Tier.REQUIRE_APPROVAL
 }
 
 /** Looks again right before the call runs: the approval may have been pending for a while. */

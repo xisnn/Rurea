@@ -22,7 +22,8 @@
   // What the eye meets on a control. Its spoken label may say something else, and the words may be decoration,
   // the description of a picture, or drawn by the style sheet. Never what somebody typed.
   function seenOn(el) {
-    if (el.localName === 'input') return ['submit','button','reset','image'].includes(el.type) ? compact(el.value + ' ' + el.alt, 160) : '';
+    if (el.localName === 'input') return compact(['submit','button','reset','image'].includes(el.type) ? el.value + ' ' + el.alt : el.placeholder, 160);
+    if (el.localName === 'textarea') return compact(el.placeholder, 160);
     const words = [], range = document.createRange();
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     let left = 120, length = 0;
@@ -58,6 +59,15 @@
   const closed = value => charge(value).replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '');
   const challenge = /captcha|turnstile|challenges.cloudflare.com|verify (?:that )?you(?: are|'re) (?:a )?human|not a robot|人机校验|人机验证|人機驗證|验证码|驗證碼/i;
   const login = /\blog\s*in\b|\bsign[ -]?in\b|登录|登入/i;
+  const typed = el => el.localName === 'textarea' || el.localName === 'input' && ['text','email','url','tel','search','number'].includes(el.type);
+  // A box where Enter only looks something up. A form that posts, or that holds other filled boxes, hands over more than a query.
+  function searches(el, label) {
+    if (!typed(el) || !['text','search','textarea'].includes(el.type) || el.isContentEditable) return false;
+    if (/发送|发布|评论|回复|留言|私信|弹幕|\b(?:send|post|reply|comment|message|chat)\b/i.test(label)) return false;
+    if (el.type !== 'search' && el.getAttribute('role') !== 'searchbox' && !el.closest('[role="search"],search') &&
+      !/搜|查找|检索|検索|\b(?:search|find|look up)\b/i.test(label)) return false;
+    return !el.form || el.form.method === 'get' && Array.from(el.form.elements).every(other => other === el || !typed(other) || !other.value);
+  }
   function describe(el) {
     const kind = el.localName, type = String(el.type || '').toLowerCase();
     const secret = type === 'password' || /password|one-time-code/i.test(el.autocomplete || '');
@@ -69,11 +79,12 @@
     let ref = registry.nodes.get(el);
     if (!ref) { ref = registry.documentId + '-' + (++registry.next); registry.nodes.set(el, ref); }
     // Whether a text box holds something, never what. An always empty value read as "nothing was typed".
-    const textBox = !secret && (kind === 'textarea' || kind === 'input' && ['text','email','url','tel','search','number'].includes(type));
+    const textBox = !secret && typed(el);
     const href = kind === 'a' ? el.href : null;
     const destination = el.form ? (el.hasAttribute('formaction') ? el.formAction : el.form.action) : null;
     return {ref, kind, type, label, name: el.name || '', filled: textBox ? !!el.value : null, isPassword:secret, submit,
-      payment:pays(label, seen, closed(label), closed(seen), el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)), href, destination};
+      payment:pays(label, seen, closed(label), closed(seen), el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)), href, destination,
+      ...(textBox && searches(el, label) ? {search:true} : {})};
   }
   if (!registry.guarded) {
     const guard = event => {
@@ -96,7 +107,7 @@
   }
   if (request.op === 'guard') return {ok:true};
   // No finger is on the screen, so the browser drops a new window without a word. It opens in this tab, as for a tap.
-  function clickHere(el) {
+  function here(el, act) {
     const leaves = name => !!name && !/^_(?:self|parent|top)$/i.test(name) && !document.querySelector('iframe[name="' + CSS.escape(name) + '"],frame[name="' + CSS.escape(name) + '"]');
     const base = document.querySelector('base[target]')?.target, link = el.closest('a[href]'), open = window.open, undo = [];
     for (const [node, name] of [[link, 'target'], [el.form, 'target'], [el.form && el, 'formtarget']]) {
@@ -112,7 +123,29 @@
       if (next && /^https?:$/.test(next.protocol)) location.assign(next.href);
       return window;
     });
-    try { el.click(); } finally { Reflect.set(window, 'open', open); undo.forEach(restore => restore()); }
+    try { return act(); } finally { Reflect.set(window, 'open', open); undo.forEach(restore => restore()); }
+  }
+  const clickHere = el => here(el, () => el.click());
+  const sender = form => form && Array.from(form.querySelectorAll('input[type=image]')).concat(Array.from(form.elements)).find(el => el.type === 'submit' || el.type === 'image');
+  // What the browser does when somebody presses Enter: the page is asked first, then the form is sent.
+  function pressEnter(el, search) {
+    el.focus();
+    const key = type => el.dispatchEvent(new KeyboardEvent(type, {key:'Enter', code:'Enter', keyCode:13, which:13, charCode:type==='keypress' ? 13 : 0, bubbles:true, cancelable:true, composed:true}));
+    return here(el, () => {
+      let result = 'pressed, nothing seen yet';
+      if (!key('keydown') || !key('keypress')) result = 'taken by the page';
+      else if (el.isConnected && el.form && (el.localName === 'input' || search)) {
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+        const button = sender(el.form);
+        const boxes = Array.from(el.form.elements).filter(other => other.localName === 'input' && typed(other));
+        if (button ? !button.disabled : boxes.length < 2) {
+          if (button) clickHere(button); else el.form.requestSubmit();
+          result = 'form submitted';
+        }
+      }
+      if (el.isConnected) key('keyup');
+      return result;
+    });
   }
   const nodes = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')).filter(visible).slice(0,250);
   const controls = nodes.map(describe);
@@ -144,9 +177,14 @@
     if (control.type==='file') return {error:'BROWSER_USE_WORKSPACE_UPLOAD'};
     clickHere(el);
   } else if (request.op==='type') {
-    if (el.readOnly || !(el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && ['text','email','url','tel','search','number'].includes(el.type)))) return {error:'BROWSER_FIELD_DENIED'};
-    el.value=request.text;
+    if (el.readOnly || !typed(el)) return {error:'BROWSER_FIELD_DENIED'};
+    if (request.submit && !!control.search !== !!request.identity.search) return {error:'BROWSER_STALE_CONTROL'};
+    const button = request.submit && sender(el.form);
+    if (request.submit && el.form && pays(el.form.action, textOf(el.form, 600)) || button && describe(button).payment) return {error:'PAYMENT_HARD_DENIED'};
+    // Past the page's own setter: a page built with React notices nothing when its own one is used.
+    Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(el, request.text);
     el.dispatchEvent(new Event('input',{bubbles:true}));
+    if (request.submit) return {ok:true, enter:pressEnter(el, !!control.search)};
   } else if (request.op==='upload') {
     if (!(el instanceof HTMLInputElement) || el.type!=='file') return {error:'BROWSER_UPLOAD_CONTROL_DENIED'};
     const bytes = Uint8Array.from(atob(request.bytes), c=>c.charCodeAt(0));

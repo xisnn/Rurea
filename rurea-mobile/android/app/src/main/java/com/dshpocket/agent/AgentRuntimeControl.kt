@@ -302,7 +302,7 @@ internal fun AgentRuntime.awaitApproval(request: ApprovalRequest, tool: AgentToo
     return result
 }
 
-internal fun AgentRuntime.acquirePhone(id: String, call: ToolCall, backgroundExpected: Boolean): Boolean {
+internal fun AgentRuntime.acquirePhone(id: String, call: ToolCall, backgroundExpected: Boolean, main: Boolean): Boolean {
     if (scheduler.owns(id)) return !isRunStopped()
     val target = (call.arguments["package"] ?: call.arguments["targetPackage"]) as? String
     if (!scheduler.acquire(id, pkg = target, timeoutMs = RunDeadline.remainingMs(runStartedAt, System.currentTimeMillis()),
@@ -321,7 +321,8 @@ internal fun AgentRuntime.acquirePhone(id: String, call: ToolCall, backgroundExp
         ScreenGuard.reset()
         OutpostAccessibilityService.instance?.cancelRequested = false
         PhoneBridge.beginRun(PhoneBridge.hasBackgroundDisplay())
-        bindQuickPassRun(backgroundExpected || PhoneBridge.hasBackgroundDisplay() || BackgroundModeStore(app).enabled())
+        if (main) PhoneBridge.switchRunToMain()
+        bindQuickPassRun(!main && (backgroundExpected || PhoneBridge.hasBackgroundDisplay() || BackgroundModeStore(app).enabled()))
         true
     }
 }

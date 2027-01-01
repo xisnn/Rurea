@@ -173,6 +173,12 @@ internal fun OutpostAccessibilityService.pressEnter(field: AccessibilityNodeInfo
     if (cancelRequested) return "CANCELLED"
     if (!runCatching { field.refresh() }.getOrDefault(false)) return "FIELD_GONE"
     if (field.isPassword) return "PASSWORD_FIELD_BLOCKED"
+    if (displayId != Display.DEFAULT_DISPLAY && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // Without it the page would hold Enter back and carry it out minutes later.
+        if (PhoneBridge.backgroundFocus(displayId) != "OK") return "NO_FOCUS"
+        Thread.sleep(200)
+        if (!runCatching { field.refresh() }.getOrDefault(false)) return "FIELD_GONE"
+    }
     if (!field.isFocused) {
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         Thread.sleep(120)

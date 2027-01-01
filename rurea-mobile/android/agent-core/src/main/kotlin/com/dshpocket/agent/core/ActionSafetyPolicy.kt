@@ -537,7 +537,7 @@ if (ctx.toolName == "phone_open") {
             ) return Verdict(Tier.REQUIRE_APPROVAL, PERSONAL_DATA_APPROVAL, "要填的内容像是个人信息，填进去对方可能马上就能看到")
         }
         if (pressesEnter(ctx) && !enterOnlySearches(ctx)) {
-            return Verdict(Tier.REQUIRE_APPROVAL, ENTER_APPROVAL, "打完字会接着按回车，文字马上交出去；在聊天里就是发送")
+            return Verdict(Tier.REQUIRE_APPROVAL, ENTER_APPROVAL, "这里不是搜索框，打完字按回车要先问你")
         }
         if (ctx.toolName in setOf("phone_open_url", "web_fetch") && OutgoingPrivacy.inUrl(ctx.arguments["url"] as? String) ||
             pressesEnter(ctx) && inAddressBar(ctx) && OutgoingPrivacy.inUrl(typedAddress(ctx))) {

@@ -73,7 +73,6 @@ internal class MonthPainter(private val app: Context, private val name: String, 
             for (day in 1..content.month.lengthOfMonth()) day(content.month.atDay(day))
             if (content.pages.isNotEmpty()) legend()
             if (own || content.next.isEmpty()) caption() else strip()
-            ink.say(uiText(if (content.pages.isEmpty()) "日期由程序算" else "AI 写的手账，数字和日期由程序算"), 56f, 1424f, 21f, c.soft, 0f)
         }
 
         private fun branches() = ink.run {
@@ -402,7 +401,7 @@ internal class MonthPainter(private val app: Context, private val name: String, 
     companion object {
         const val SCALE = 1.5f
         /** Raise it when the drawing changes. */
-        const val DRAWN = 1
+        const val DRAWN = 2
         /** How many days "接下来" shows, and where each begins. */
         const val STRIP = 3
         fun stripLeft(i: Int) = 196f + i * 284f

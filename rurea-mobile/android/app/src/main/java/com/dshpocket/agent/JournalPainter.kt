@@ -82,8 +82,6 @@ internal class JournalPainter(private val app: Context, private val name: String
         }
 
         fun sign(x: Float, y: Float, size: Float, room: Float) = ink.fit("—— $name", size, room, 1).let { (used, line) -> ink.say(line[0], x, y, used, c.soft, align = Paint.Align.RIGHT) }
-
-        fun foot() = ink.say(uiText("AI 写的手账，数字由程序数"), 56f, 1430f, 21f, c.soft, 0f)
     }
 
     /** One column along a plum branch. */
@@ -124,7 +122,6 @@ internal class JournalPainter(private val app: Context, private val name: String
                 box(56f, 1212f, room, 190f); lines(it, 92f, 1280f, 40f, room - 72f, 2, gap = 1.46f)
                 sign(56f + room - 30f, 1384f, 31f, room - 120f)
             }
-            foot()
         }
 
         private fun row(i: Int, row: JournalRow, y: Float) = ink.run {
@@ -192,7 +189,6 @@ internal class JournalPainter(private val app: Context, private val name: String
             sign(1030f, 1408f, 34f, 520f)
             flower(790f, 1290f, 24f, c.petal, 0.4f); flower(856f, 1326f, 19f, c.petal2, 1f); flower(932f, 1288f, 28f, c.petal, 0.8f); flower(1010f, 1328f, 17f, c.petal2, 0.2f)
             petal(760f, 1356f, 12f, 0.7f, c.petal); petal(1046f, 1262f, 11f, -0.4f, c.petal)
-            foot()
         }
 
         private fun note(row: JournalRow, slot: Slot) = ink.at(slot.x, slot.y, slot.turn) {
@@ -236,7 +232,7 @@ internal class JournalPainter(private val app: Context, private val name: String
     private companion object {
         const val SCALE = 1.5f
         /** Raise it when the drawing changes, so that pages drawn before are drawn again. */
-        const val DRAWN = 3
+        const val DRAWN = 4
         val ORDER = listOf(JournalCount.CHATS, JournalCount.DONE, JournalCount.MINI_APPS, JournalCount.HELD, JournalCount.FILES)
         val LETTERS = mapOf("leaf" to "🌿", "moon" to "🌙", "sun" to "☀️", "flower" to "🌼")
     }

@@ -270,4 +270,20 @@ class BrowserCoreTest {
         assertEquals(BrowserTakeoverMachine.State.IDLE, machine.state)
         assertTrue(machine.reason == null)
     }
+
+    @Test
+    fun enterIsFreeInASearchBoxOnly() {
+        fun enter(mode: BrowserMode, search: Boolean, text: String = "绣球", label: String = "搜索花名") = BrowserSecurityPolicy.decide(
+            mode, BrowserAction.TYPE, control = BrowserControl("r1", "input", label, type = "text", search = search), outgoing = text, enter = true)
+        for (mode in listOf(BrowserMode.BALANCED, BrowserMode.FULL_ACCESS)) {
+            assertEquals(BrowserDecision(true), enter(mode, search = true))
+            for (asked in listOf(enter(mode, search = false, label = "发消息"), enter(mode, search = true, text = "a\nb"), enter(mode, search = true, text = "a".repeat(121))))
+                assertEquals(BrowserDecision(true, approvalRequired = true, code = ActionSafetyPolicy.ENTER_APPROVAL), asked)
+            assertEquals("PERSONAL_DATA_APPROVAL_REQUIRED", enter(mode, search = true, text = "13800138000").code)
+        }
+        assertTrue(enter(BrowserMode.STRICT, search = true).approvalRequired)
+        assertFalse(enter(BrowserMode.UNATTENDED, search = true).allowed)
+        assertFalse("typing alone", BrowserSecurityPolicy.decide(BrowserMode.FULL_ACCESS, BrowserAction.TYPE,
+            control = BrowserControl("r1", "input", "发消息"), outgoing = "你好").approvalRequired)
+    }
 }

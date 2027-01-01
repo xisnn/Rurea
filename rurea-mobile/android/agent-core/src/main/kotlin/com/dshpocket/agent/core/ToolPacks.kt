@@ -13,7 +13,7 @@ object ToolPacks {
             "to-do list, countdown, timer, spinner or flashcards). When the user asks for such a tool, or to change or repair one, use this pack. " +
             "An HTML file in the workspace is not a mini app. A script, a program for a computer, or a page or document the user wants as a file is not one either.",
         "browser" to "browser is Rurea's own browser inside the app. It is neither the phone's Edge or Chrome nor the background screen: when the user names one of " +
-            "those (后台屏、副屏), use phone, where phone_open_url opens an address on the background screen.",
+            "those (后台屏、副屏), use phone, where phone_open_url opens an address, on the background screen when that is on.",
         // Without this line the model opened the calendar app and turned its date wheel by hand, one approval per turn.
         "data" to "data reads the phone's own calendar, contacts and photos and adds calendar entries directly (日历、日程、联系人、相册). " +
             "To look up, add or check an appointment, find a contact or fetch a photo, use this pack; do not open and tap the calendar, contacts or gallery app for it.",
