@@ -22,6 +22,7 @@ import {
   type VendorSetupOutcome,
 } from '../core/agent';
 import { requestOrOpenNotificationPermission } from '../core/agentCapabilities';
+import { batteryHealth } from '../core/agentR4';
 import { canStopBackgroundDisplay, isBackgroundFailureState } from '../core/agentRecovery';
 import { askTcpKeepaliveConsent } from '../core/tcpKeepaliveConsent';
 import { useVendorSetup } from '../core/useVendorSetup';
@@ -63,12 +64,12 @@ function RunPowerPreferences() {
   const showDialog = useDialog();
   const tv = useTheme();
   const styles = useMemo(() => makeStyles(tv), [tv]);
-  const [battery, setBattery] = useState<boolean | null>(null);
+  const [battery, setBattery] = useState<ReturnType<typeof batteryHealth> | null>(null);
   const [keepScreen, setKeepScreen] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
     const refreshPower = () => {
-      void agentClient.isIgnoringBatteryOptimizations().then(value => { if (live) setBattery(value); }).catch(() => {});
+      void agentClient.getPhoneCapabilities().then(value => { if (live) setBattery(batteryHealth(value)); }).catch(() => {});
       void agentClient.getRunKeepScreenOn().then(value => { if (live) setKeepScreen(value); }).catch(() => {});
     };
     refreshPower();
@@ -78,7 +79,7 @@ function RunPowerPreferences() {
   return <>
     <Pressable style={styles.preferenceRow} accessibilityRole="button" accessibilityLabel="后台保活，电池无限制" onPress={() => void agentClient.openBatteryOptimizationSettings().catch(e => showDialog('电池设置', String(e)))}>
       <View style={styles.preferenceText}><Text style={styles.preferenceTitle}>后台保活（电池无限制）</Text>
-        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery ? '已放行' : '去系统设置放行'}</Text>
+        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery.detail}</Text>
       </View>
       <Text style={styles.preferenceArrow}>›</Text>
     </Pressable>

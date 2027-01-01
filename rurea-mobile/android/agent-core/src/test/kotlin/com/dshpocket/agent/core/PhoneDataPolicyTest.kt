@@ -40,6 +40,13 @@ class PhoneDataPolicyTest {
             "location" to "x".repeat(501), "location" to null)) invalid { PhoneDataPolicy.event(args + (key to value)) }
     }
 
+    @Test fun aReminderBelongsToTheEvent() {
+        assertNull(PhoneDataPolicy.event(args).remind)
+        assertEquals(listOf(0, 30, 40_320), listOf(0, 30L, 40_320).map { PhoneDataPolicy.event(args + ("remindMinutes" to it)).remind })
+        for (bad in listOf(-1, 40_321, 1.5, "30", null)) invalid { PhoneDataPolicy.event(args + ("remindMinutes" to bad)) }
+        assertEquals(listOf("开始时提醒", "提前 30 分钟", "提前 2 小时", "提前 2 天"), listOf(0, 30, 120, 2880).map(ApprovalWording::reminder))
+    }
+
     @Test fun contactsAndGalleryBoundResults() {
         for (keyword in listOf(null, "", " \t", "x".repeat(129))) invalid { PhoneDataPolicy.search(mapOf("keyword" to keyword)) }
         assertEquals(PhoneDataPolicy.Search("%_", 15), PhoneDataPolicy.search(mapOf("keyword" to " %_ ")))

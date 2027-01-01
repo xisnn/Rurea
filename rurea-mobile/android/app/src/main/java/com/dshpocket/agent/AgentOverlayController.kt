@@ -27,6 +27,7 @@ import com.dshpocket.agent.background.BackgroundDisplayController
 import com.dshpocket.agent.core.AgentTouchEvent
 import com.dshpocket.agent.core.ApprovalWording
 import com.dshpocket.agent.core.CapsuleOptics
+import com.dshpocket.agent.core.HandoffCardPlace
 import com.dshpocket.agent.core.ToolTitles
 import com.dshpocket.AppForegroundTracker
 import org.json.JSONObject
@@ -67,6 +68,7 @@ class AgentOverlayController(
     private var openButton: Button? = null
     private var cardTitle: TextView? = null
     private var cardBody: TextView? = null
+    private var cardActions: View? = null
     private var allowButton: Button? = null
     private var rejectButton: Button? = null
     private var retryApprovalButton: Button? = null
@@ -86,6 +88,7 @@ class AgentOverlayController(
     private var renderedApprovalCallId: String? = null
     private var renderedApprovalDigest: String? = null
     private var renderedApprovalRun: String? = null
+    private var cardPlace: HandoffCardPlace.Place? = null
     private var touchView: View? = null
 
     init {
@@ -306,6 +309,8 @@ class AgentOverlayController(
 
     private fun showApprovalCard(approval: JSONObject, palette: OverlayPalette, run: String) {
         ensureCard(palette)
+        // What is being allowed must stay readable, so this card is never shortened.
+        if (cardPlace != null) placeCard(keyboardUp = false)
         val backgroundLost = approval.optBoolean("backgroundLost", false)
         val callId = approval.optString("callId")
         val digest = approval.optString("digest")
@@ -346,6 +351,7 @@ class AgentOverlayController(
                     append(uiText("开始：")).append(format.format(java.util.Date(arguments.getLong("startMs")))).append('\n')
                     append(uiText("结束：")).append(format.format(java.util.Date(arguments.getLong("endMs")))).append('\n')
                     append(uiText("地点：")).append(arguments.optString("location").ifBlank { uiText("未指定") })
+                    if (arguments.has("remindMinutes")) append('\n').append(uiText("提醒：")).append(uiText(ApprovalWording.reminder(arguments.optInt("remindMinutes"))))
                 } else if (approval.optJSONObject("target") != null) {
                     val rows = approval.getJSONObject("target").getJSONArray("rows")
                     (0 until rows.length()).map(rows::getJSONObject).joinTo(this, "\n") { row ->
@@ -433,6 +439,41 @@ class AgentOverlayController(
             handBackButton?.visibility = if (handedOver) View.VISIBLE else View.GONE
             finishedMyselfButton?.visibility = if (handedOver) View.VISIBLE else View.GONE
             lastSignature = signature
+        }
+        placeCard(keyboardUp = OutpostAccessibilityService.instance?.keyboardUp() == true)
+    }
+
+    /** 接管时用户正在别的应用里打字：键盘出来就缩成一条挪到顶上，收起后放回原处。用户拖过的位置保留到键盘再次变化。 */
+    private fun placeCard(keyboardUp: Boolean) {
+        val view = cardView ?: return
+        val place = HandoffCardPlace.of(keyboardUp, topGap = statusBarHeightPx() + dp(8 + 36 + 6), bottomGap = dp(20))
+        if (place == cardPlace) return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        cardBody?.visibility = if (place.compact) View.GONE else View.VISIBLE
+        cardActions?.setPadding(0, if (place.compact) dp(10) else 0, 0, 0)
+        params.gravity = (if (place.top) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        params.y = place.offset
+        cardPlace = place
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    /** 卡片挡住了要看的地方，就按住标题那一行上下拖开。 */
+    private fun dragCard(handle: View) {
+        var from = 0f
+        var offset = 0
+        handle.setOnTouchListener { touched, event ->
+            val view = cardView ?: return@setOnTouchListener false
+            val params = view.layoutParams as? WindowManager.LayoutParams ?: return@setOnTouchListener false
+            val place = cardPlace ?: HandoffCardPlace.of(false, 0, params.y)
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { from = event.rawY; offset = params.y }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    params.y = HandoffCardPlace.dragged(place, offset, (event.rawY - from).toInt(), view.height, app.resources.displayMetrics.heightPixels)
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                }
+                android.view.MotionEvent.ACTION_UP -> touched.performClick()
+            }
+            true
         }
     }
 
@@ -565,6 +606,7 @@ class AgentOverlayController(
             setPadding(dp(8), 0, 0, 0)
         }
         headerRow.addView(cardTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        dragCard(headerRow)
 
         cardBody = TextView(app).apply {
             setTextColor(palette.textSecondary)
@@ -634,6 +676,7 @@ class AgentOverlayController(
         actions.addView(handBackButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
         actions.addView(finishedMyselfButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
         card.addView(actions)
+        cardActions = actions
 
         outer.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, WRAP))
         val params = overlayParams(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, dp(20)).apply {
@@ -684,6 +727,8 @@ class AgentOverlayController(
         cardView = null
         cardTitle = null
         cardBody = null
+        cardActions = null
+        cardPlace = null
         allowButton = null
         rejectButton = null
         retryApprovalButton = null

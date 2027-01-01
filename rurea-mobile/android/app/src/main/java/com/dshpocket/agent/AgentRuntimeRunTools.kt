@@ -29,19 +29,23 @@ internal fun AgentRuntime.workspaceTools(
     targetSessionId: String?,
     unattended: Boolean,
     ledger: CheckpointLedger,
+    // A document of this chat may be corrected in place. One of another chat, or one the user gave, may not.
+    own: com.dshpocket.agent.core.OwnDocuments = com.dshpocket.agent.core.OwnDocuments { path ->
+        lock.withLock { runId == id && liveDeliverables.any { it.relativePath == path } } || targetSessionId != null && thread.hasDeliverable(targetSessionId, path)
+    },
 ): MutableList<AgentTool> = mutableListOf<AgentTool>(
     WorkspaceReadTool(workspace, attachmentStore.workspaceRichReader()),
     WorkspaceWriteTool(workspace),
     WorkspaceAppendTool(workspace),
     WorkspaceListTool(workspace),
-    DocCreateWordTool(workspace, ledger),
-    DocCreateExcelTool(workspace),
-    DocCreatePptTool(workspace),
-    DocEditWordTool(workspace),
-    DocEditExcelTool(workspace),
-    DocEditPptTool(workspace),
+    DocCreateWordTool(workspace, ledger, own),
+    DocCreateExcelTool(workspace, own),
+    DocCreatePptTool(workspace, own),
+    DocEditWordTool(workspace, own),
+    DocEditExcelTool(workspace, own),
+    DocEditPptTool(workspace, own),
     com.dshpocket.agent.core.OfficePreviewTool(workspace),
-    DocCreatePdfTool(workspace, AndroidPdfRendererEngine()),
+    DocCreatePdfTool(workspace, AndroidPdfRendererEngine(), own),
     SandboxStatusTool(sandbox.manager, sandbox::isNetworkAllowed, sandbox::timeoutProfile, sandbox::executionAvailable),
     SandboxExecTool(
         executor = sandbox.executor(sessionId = targetSessionId ?: id, buddyWorkspace = files?.workspace?.root, publishedRoot = files?.published?.root ?: workspace.root, additionalPaused = ::isRunStopped,

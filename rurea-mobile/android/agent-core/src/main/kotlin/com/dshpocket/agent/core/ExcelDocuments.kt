@@ -3,15 +3,17 @@ package com.dshpocket.agent.core
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
-class DocCreateExcelTool(private val workspace: Workspace) : AgentTool {
+class DocCreateExcelTool(private val workspace: Workspace, private val own: OwnDocuments = OwnDocuments.NONE) : AgentTool {
     override val risk = ToolRisk.WRITE
     override val spec = ToolSpec(
         name = "doc_create_excel",
-        description = "Create a local Excel (.xlsx) deliverable with typed data, formatting and local formulas.",
+        description = "Create a local Excel (.xlsx) deliverable with typed data, formatting and local formulas. Write totals and other derived numbers as formulas, " +
+            "not as numbers you worked out: the app calculates common formulas, and their results are in the file, in the preview and when the file is read back.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
-                "path" to officeStringSchema("New workspace-relative output path. A bare name gets .xlsx."),
+                "path" to officeStringSchema("Workspace-relative output path. A bare name gets .xlsx."),
+                "replace" to OFFICE_REPLACE_SCHEMA,
                 "sheets" to mapOf(
                     "type" to "array",
                     "items" to mapOf(
@@ -39,10 +41,14 @@ class DocCreateExcelTool(private val workspace: Workspace) : AgentTool {
         require(sheets.isNotEmpty()) { "workbook needs at least one sheet" }
         val workbook = ExcelWorkbook(input, sheets)
         val dataRows = sheets.sumOf { (it["rows"] as? List<*>)?.size?.toLong() ?: 0L }
-        val summary = "Excel 工作簿 · ${sheets.size} 张工作表 · $dataRows 行数据"
-        return OfficeFiles.create(workspace, path, "xlsx", summary, write = workbook::write)
+        val summary = "Excel 工作簿 · ${sheets.size} 张工作表 · $dataRows 行数据" + excelErrorNote(workbook.errors())
+        return OfficeFiles.create(workspace, path, "xlsx", summary, officeReplace(call, own), write = workbook::write)
     }
 }
+
+/** An error nobody mentions is found by the user. Said in the summary, both they and the model see it. */
+internal fun excelErrorNote(errors: List<String>): String =
+    if (errors.isEmpty()) "" else " · 公式出错 " + errors.take(3).joinToString("、") + if (errors.size > 3) " 等 ${errors.size} 处" else ""
 
 internal enum class ExcelFormat(val key: String, val numFmtId: Int) {
     CURRENCY("currency", 164),
@@ -73,6 +79,34 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
     private var cellCount = 0
     private val names = sheetNames()
     private val nameKeys = names.mapTo(hashSetOf()) { it.lowercase() }
+    private val grids = sheets.mapIndexed(::grid)
+    private val calculator = ExcelCalculator(grids)
+
+    fun errors(): List<String> = grids.flatMap { grid ->
+        grid.cells.values.filter { it.isFormula }.sortedWith(compareBy({ it.row }, { it.column })).mapNotNull { cell ->
+            (calculator.result(cell) as? ExcelError)?.let { "${columnName(cell.column - 1)}${cell.row} ${it.code}" }
+        }
+    }
+
+    /** What the calculator needs to know. Whatever is not allowed in a cell is refused when the cell is written. */
+    private fun grid(index: Int, sheet: Map<*, *>) = ExcelGrid(names[index]).apply {
+        val headers = (sheet["headers"] as? List<*>)?.takeIf { it.isNotEmpty() }
+        ((listOfNotNull(headers)) + (sheet["rows"] as? List<*>).orEmpty().take(MAX_EXCEL_ROWS)).forEachIndexed { row, line ->
+            (line as? List<*>)?.take(MAX_EXCEL_COLUMNS)?.forEachIndexed { column, raw ->
+                val cell = raw as? Map<*, *>
+                val plain = if (cell != null) cell["value"] else raw
+                val formula = cell?.get("formula") as? String ?: (plain as? String)?.takeIf { it.startsWith('=') && (row > 0 || headers == null) }
+                val value: Any? = when {
+                    formula != null -> null
+                    plain is String && cell?.get("format") == ExcelFormat.DATE.key -> runCatching { dateSerial(plain).toDouble() }.getOrNull()
+                    plain is Number -> plain.toDouble()
+                    plain is String || plain is Boolean -> plain
+                    else -> null
+                }
+                if (formula != null || value != null) put(ExcelCell(row + 1, column + 1, value, formula != null, formula?.let(::parseExcelFormula)))
+            }
+        }
+    }
 
     fun write(pkg: OfficePackage) {
         val overrides = linkedMapOf(
@@ -89,7 +123,7 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
             val part = "xl/$target"
             overrides[part] = "$SHEET_CONTENT_TYPE.worksheet+xml"
             relationships += officeRelationship("sheet${index + 1}", "worksheet", target)
-            pkg.xml(part, worksheet(sheet))
+            pkg.xml(part, worksheet(sheet, grids[index]))
         }
         pkg.types(overrides)
         pkg.relationships("_rels/.rels", listOf(officeRelationship("officeDocument", "officeDocument", "xl/workbook.xml")))
@@ -128,7 +162,7 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
         }
     }
 
-    private fun worksheet(sheet: Map<*, *>): String {
+    private fun worksheet(sheet: Map<*, *>, grid: ExcelGrid): String {
         val headers = sheet["headers"]?.let { input.list(it, "headers", MAX_EXCEL_COLUMNS) }?.takeIf { it.isNotEmpty() }
         val rows = input.list(sheet["rows"], "rows", MAX_EXCEL_ROWS).map { input.list(it, "row", MAX_EXCEL_COLUMNS) }
         val freeze = officeBoolean(sheet["freezeHeader"] ?: sheet["freeze"], "freezeHeader", true)
@@ -139,10 +173,15 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
         cellCount += rows.sumOf { it.size } + (headers?.size ?: 0)
         require(cellCount <= 100_000) { "workbook exceeds 100,000 cells" }
         val columnWidths = DoubleArray(maxOf(columnCount, widths.size)) { 8.0 }
+        var measured = 0
         fun measure(row: List<*>) {
+            measured++
             row.forEachIndexed { column, value ->
                 if (widths.getOrNull(column) == null) {
-                    val display = displayWidth(value)
+                    val formula = grid[measured, column + 1]?.takeIf { it.isFormula }
+                    // Signs such as ¥ and the commas of a sum need room too, or Excel shows ####.
+                    val display = if (formula != null) calculator.result(formula)?.let { displayTextWidth(shownResult(it)) + if (it is Double) 4 else 0 } ?: 0
+                        else displayWidth(value)
                     columnWidths[column] = maxOf(columnWidths[column], (display + 2).coerceAtMost(48).toDouble())
                 }
             }
@@ -173,21 +212,21 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
             }
             append("<sheetData>")
             var nextRow = 1
-            if (headers != null) sheetRow(headers, nextRow++, header = true)
-            rows.forEach { sheetRow(it, nextRow++, header = false) }
+            if (headers != null) sheetRow(headers, nextRow++, header = true, grid)
+            rows.forEach { sheetRow(it, nextRow++, header = false, grid) }
             append("</sheetData>")
             if (filter && rowCount > 0 && columnCount > 0) append("<autoFilter ref=\"$range\"/>")
             append("</worksheet>")
         }
     }
 
-    private fun StringBuilder.sheetRow(values: List<*>, row: Int, header: Boolean) {
+    private fun StringBuilder.sheetRow(values: List<*>, row: Int, header: Boolean, grid: ExcelGrid) {
         append("<row r=\"$row\">")
-        values.forEachIndexed { column, value -> cell("${columnName(column)}$row", value, header) }
+        values.forEachIndexed { column, value -> cell("${columnName(column)}$row", value, header, grid[row, column + 1]) }
         append("</row>")
     }
 
-    private fun StringBuilder.cell(ref: String, raw: Any?, header: Boolean) {
+    private fun StringBuilder.cell(ref: String, raw: Any?, header: Boolean, known: ExcelCell?) {
         val format: ExcelFormat?
         val explicitFormula: String?
         val value: Any?
@@ -215,7 +254,12 @@ private class ExcelWorkbook(private val input: OfficeInput, private val sheets: 
         }
         val styleAttr = if (style == 0) "" else " s=\"$style\""
         when {
-            formula != null -> append("<c r=\"$ref\"$styleAttr><f>${officeEscape(formula)}</f></c>")
+            formula != null -> {
+                val result = known?.takeIf { it.isFormula }?.let(calculator::result)?.let(::storedResult)
+                val type = result?.first?.let { " t=\"$it\"" }.orEmpty()
+                val stored = result?.let { (kind, text) -> "<v>${if (kind == "str") excelEscape(text) else officeEscape(text)}</v>" }.orEmpty()
+                append("<c r=\"$ref\"$styleAttr$type><f>${officeEscape(formula)}</f>$stored</c>")
+            }
             value == null -> if (style != 0) append("<c r=\"$ref\"$styleAttr/>") else Unit
             format == ExcelFormat.DATE && value is String -> numericCell(ref, styleAttr, dateSerial(input.text(value, "date at $ref", 10)))
             value is Number -> numericCell(ref, styleAttr, numericValue(value, ref))

@@ -113,6 +113,11 @@ class CheckpointLedger(directory: Path, runId: String, resumedFrom: String? = nu
         if (prior == null) write(JsonObject(doc + ("display" to JsonPrimitive(display))))
         prior == null || (prior == 0) == (display == 0)
     }
+    /** The entry is replaced by a new one for the same item, for example a corrected document. */
+    fun forget(item: Item) = synchronized(lock) {
+        val doc = read()
+        write(JsonObject(doc + ("rows" to JsonObject(rows(doc) - item.key))))
+    }
     fun begin(item: Item, signature: String, preparedEvidence: String = "") = update(item, signature, false, preparedEvidence)
     fun confirm(item: Item, signature: String, evidence: String) = update(item, signature, true, evidence)
     private fun update(item: Item, signature: String, completed: Boolean, evidence: String) = synchronized(lock) {

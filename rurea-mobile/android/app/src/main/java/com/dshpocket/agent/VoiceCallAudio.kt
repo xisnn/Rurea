@@ -98,7 +98,8 @@ internal class CallAudioRoute(context: Context, private val interrupted: () -> U
     private var hasFocus = false
     private val main = Handler(Looper.getMainLooper())
     private val focusChange = AudioManager.OnAudioFocusChangeListener { change ->
-        if (opened && change < 0) interrupted()
+        // The sound of a message from another app only asks for a moment of less volume. A call goes on through that.
+        if (opened && change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) interrupted()
     }
     private val focus = if (Build.VERSION.SDK_INT >= 26) AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)

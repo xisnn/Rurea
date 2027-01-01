@@ -3,7 +3,7 @@ package com.dshpocket.agent.core
 import java.util.Locale
 
 /** Creates a standards-based, editable PowerPoint presentation without third-party OOXML libraries. */
-class DocCreatePptTool(private val workspace: Workspace) : AgentTool {
+class DocCreatePptTool(private val workspace: Workspace, private val own: OwnDocuments = OwnDocuments.NONE) : AgentTool {
     override val risk = ToolRisk.WRITE
     override val spec = ToolSpec(
         name = "doc_create_ppt",
@@ -11,7 +11,8 @@ class DocCreatePptTool(private val workspace: Workspace) : AgentTool {
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
-                "path" to officeStringSchema("New workspace-relative output path. A bare name gets .pptx."),
+                "path" to officeStringSchema("Workspace-relative output path. A bare name gets .pptx."),
+                "replace" to OFFICE_REPLACE_SCHEMA,
                 "theme" to mapOf(
                     "type" to "string",
                     "enum" to PPT_THEMES,
@@ -37,7 +38,7 @@ class DocCreatePptTool(private val workspace: Workspace) : AgentTool {
         val document = PptDocument(workspace, input, theme)
         val themeLabel = PPT_THEME_LABELS.getValue(theme)
         val summary = "${slides.size} 页 · $themeLabel"
-        return OfficeFiles.create(workspace, path, "pptx", summary) { document.write(it, slides) }
+        return OfficeFiles.create(workspace, path, "pptx", summary, officeReplace(call, own)) { document.write(it, slides) }
     }
 }
 

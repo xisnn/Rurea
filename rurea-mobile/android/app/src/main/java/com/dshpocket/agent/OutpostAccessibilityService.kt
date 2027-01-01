@@ -877,6 +877,12 @@ class OutpostAccessibilityService : AccessibilityService() {
         ApprovalSubject(target.copy(app = appLabel(screen?.packageName)), null)
     }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
 
+    internal fun approvalSubject(touch: TouchGesture, displayId: Int): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        ApprovalSubject(ApprovalTarget.gesture(screen?.let(::approvalPage).orEmpty(), touch, width, height).copy(app = appLabel(screen?.packageName)), null)
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
     private fun approvalPage(screen: PhoneSnapshot) = (if (screen.truncated) wholePage(screen) else screen).elements.map {
         ApprovalTarget.Control(it.id, it.path, it.text, it.description, it.hintText,
             it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.clickable, it.editable)
@@ -1090,6 +1096,15 @@ class OutpostAccessibilityService : AccessibilityService() {
     /** Where Rurea's own floating controls are. A picture of the whole display must be blacked out there. */
     internal fun ownOverlayBounds(display: Int): List<Rect> =
         windowsOnAllDisplays.get(display).orEmpty().filter(::isOwnOverlay).map { Rect().also(it::getBoundsInScreen) }
+
+    /** A keyboard is open on the main screen, whichever app or system page it belongs to. */
+    internal fun keyboardUp(): Boolean = runCatching {
+        val height = resolveDisplaySize(Display.DEFAULT_DISPLAY)?.second ?: return false
+        windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty().any {
+            it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                com.dshpocket.agent.core.HandoffCardPlace.isKeyboard(Rect().also(it::getBoundsInScreen).height(), height)
+        }
+    }.getOrDefault(false)
 
     internal fun visibleMainAppPackages(): Set<String>? = runCatching {
         val apps = windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY)?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }

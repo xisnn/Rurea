@@ -43,6 +43,7 @@ object OfficeLayouts {
             val links = pkg.relationships(main).associateBy { it.id }
             val sheet = kind == "xlsx"
             require(root.localName == if (sheet) "workbook" else "presentation") { "文档类型与内容不符" }
+            val results = if (sheet) runCatching { ExcelBook.open(pkg).missing() }.getOrDefault(emptyMap()) else emptyMap()
             val pages = root.parts(if (sheet) "sheet" else "sldId")
             require(pages.isNotEmpty() && pages.size <= 512) { "页数或工作表数量无效" }
             val shared = links.values.firstOrNull { it.kind == "sharedStrings" }?.let { rel ->
@@ -53,7 +54,7 @@ object OfficeLayouts {
                 val rel = requireNotNull(links[page.relation("id")]) { "缺少页面关系" }
                 require(rel.kind == if (sheet) "worksheet" else "slide") { "页面关系类型错误" }
                 val content = pkg.xml(rel.part).documentElement
-                val layout = if (sheet) worksheet(content, shared) else slide(pkg, rel.part, content, requireNotNull(size))
+                val layout = if (sheet) worksheet(content, shared, results) else slide(pkg, rel.part, content, requireNotNull(size))
                 require(layout.boxes.any { !it.decoration && (it.text.isNotBlank() || it.image != null) }) { "第 ${i+1} 页为空白" }
                 draw(layout)
             }
@@ -117,7 +118,7 @@ object OfficeLayouts {
             bold = style?.getAttribute("b") == "1", align = shape.parts("pPr").firstOrNull()?.getAttribute("algn") ?: "l")
     }
 
-    private fun worksheet(root: Element, shared: List<String>): OfficeLayout {
+    private fun worksheet(root: Element, shared: List<String>, results: Map<Element, Any>): OfficeLayout {
         require(root.localName == "worksheet")
         val widths = mutableMapOf<Int, Float>()
         for (col in root.parts("col")) {
@@ -142,7 +143,10 @@ object OfficeLayouts {
                     "s" -> shared[v.toInt()]
                     "inlineStr" -> cell.parts("t").joinToString("") { it.textContent }
                     "b" -> if (v == "1") "TRUE" else "FALSE"
-                    else -> v.ifBlank { cell.parts("f").firstOrNull()?.let { "=" + it.textContent }.orEmpty() }
+                    "str", "e" -> v
+                    else -> v.toDoubleOrNull()?.let(::excelNumberText) ?: v.ifBlank {
+                        results[cell]?.let(::shownResult) ?: cell.parts("f").firstOrNull()?.textContent?.takeIf(String::isNotBlank)?.let { "=$it" }.orEmpty()
+                    }
                 }
                 if (value.isNotBlank()) cells += Cell(r, c, value, row.getAttribute("r") == "1" && cell.getAttribute("s") == "1")
             }

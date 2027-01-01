@@ -70,13 +70,15 @@ test('SheetJS reads generated Excel values, formula, filter and frozen header', 
   assert.equal(sheet['!autofilter'].ref, 'A1:B3');
   const xml = Buffer.from(workbook.files['xl/worksheets/sheet1.xml'].content).toString();
   assert.match(xml, /<pane\b[^>]*ySplit="1"[^>]*state="frozen"/);
-  assert.match(xml, /<cols><col[^>]*width="8\.0"[^>]*\/><col[^>]*width="13\.0"[^>]*\/><\/cols>/);
-  assert.match(xml, /<c r="B3"><f>SUM\(B2:B2\)<\/f><\/c>/);
+  assert.match(xml, /<cols><col[^>]*width="8\.0"[^>]*\/><col[^>]*width="9\.0"[^>]*\/><\/cols>/);
+  assert.match(xml, /<c r="B3"><f>SUM\(B2:B2\)<\/f><v>120<\/v><\/c>/);
+  assert.equal(sheet.B3.v, 120, 'the result is in the file, so viewers that do not calculate show it');
 
   const miniWorkbook = XLSXMini.read(bytes.toString('base64'), { type: 'base64', sheetStubs: true });
   const miniSheet = miniWorkbook.Sheets['预算'];
   assert.equal(miniSheet.B3.f, 'SUM(B2:B2)');
   const rows = XLSXMini.utils.sheet_to_json(miniSheet, { header: 1, defval: '' });
+  assert.deepEqual(rows[2][1], 120);
   assert.deepEqual(rows.slice(0, 2), [['项目', '金额'], ['云服务', 120]]);
 });
 

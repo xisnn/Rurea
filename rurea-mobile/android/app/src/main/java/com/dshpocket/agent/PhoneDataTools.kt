@@ -24,7 +24,7 @@ internal class PhoneDataTool(
         JSONObject().put("code", code).put("message", message).put("missing", JSONArray(missing)).toString())
 
     private fun permissionError(missing: List<String>) = denied("PHONE_DATA_PERMISSION_REQUIRED",
-        "请在 Rurea 设置 → 手机操作与后台副屏 → 手机数据权限中授权后重试。", missing)
+        "请在 Rurea 设置 → 手机数据权限中授权后重试。", missing)
 
     private fun checked(call: ToolCall, execute: Boolean): ToolOutput? = try {
         val run = operation(call.arguments)
@@ -63,9 +63,10 @@ internal fun phoneDataTools(data: AndroidPhoneData, workspace: Workspace): List<
             val window = Policy.window(args, System.currentTimeMillis())
             return@tool { data.calendar(window) }
         },
-        tool("phone_calendar_create", "Create one local calendar event after approval. Use epoch milliseconds, title (max 200), optional location (max 500).",
+        tool("phone_calendar_create", "Create one local calendar event after approval. Use epoch milliseconds, title (max 200), optional location (max 500) and optional " +
+                "remindMinutes before the start (0 = at the start). Set remindMinutes when the user wants to be reminded; no second reminder is needed then.",
             ToolRisk.WRITE, listOf(permission.READ_CALENDAR, permission.WRITE_CALENDAR), mapOf("title" to "string", "startMs" to "integer",
-                "endMs" to "integer", "location" to "string"), listOf("title", "startMs", "endMs")) { args ->
+                "endMs" to "integer", "location" to "string", "remindMinutes" to "integer"), listOf("title", "startMs", "endMs")) { args ->
             val event = Policy.event(args)
             return@tool { data.create(event) }
         },

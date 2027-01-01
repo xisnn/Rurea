@@ -11,7 +11,7 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import kotlin.math.floor
 
-class DocCreatePdfTool(private val workspace: Workspace, private val renderer: PdfRendererEngine) : AgentTool {
+class DocCreatePdfTool(private val workspace: Workspace, private val renderer: PdfRendererEngine, private val own: OwnDocuments = OwnDocuments.NONE) : AgentTool {
     constructor(workspace: Workspace, write: (PdfContent, OutputStream) -> Int) : this(workspace, PdfRendererEngine { content, output -> write(content, output) })
 
     override val risk = ToolRisk.WRITE
@@ -21,7 +21,7 @@ class DocCreatePdfTool(private val workspace: Workspace, private val renderer: P
         parameters = mapOf(
             "type" to "object",
             "properties" to (DocCreateWordTool(workspace).spec.parameters["properties"] as Map<*, *>) + mapOf(
-                "path" to officeStringSchema("New workspace-relative output path. A bare name gets .pdf."),
+                "path" to officeStringSchema("Workspace-relative output path. A bare name gets .pdf."),
                 "title" to officeStringSchema("Document title. Required when no sourcePath is given."),
                 "sourcePath" to officeStringSchema("Optional workspace-relative .md, .txt, or .docx file. Additional blocks follow the source content."),
                 "pageSize" to mapOf("type" to "string", "enum" to listOf("A4", "Letter"), "default" to "A4"),
@@ -36,7 +36,7 @@ class DocCreatePdfTool(private val workspace: Workspace, private val renderer: P
         val args = call.arguments
         val path = args["path"] as? String ?: throw IllegalArgumentException("path must be text")
         val content = PdfInput(workspace).read(args)
-        return OfficeFiles.publish(workspace, path, "pdf") { output ->
+        return OfficeFiles.publish(workspace, path, "pdf", over = officeReplace(call, own)) { output ->
             val pages = renderer.write(content, output)
             require(pages in 1..PDF_MAX_PAGES) { "PDF must contain 1–$PDF_MAX_PAGES pages" }
             DocumentSummary("PDF 文档 · $pages 页", pages, content.paper.label)

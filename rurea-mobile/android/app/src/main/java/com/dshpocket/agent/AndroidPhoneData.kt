@@ -8,6 +8,7 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
@@ -76,7 +77,18 @@ internal class AndroidPhoneData(private val context: Context, private val before
             put(Events.EVENT_LOCATION, event.location)
         }
         val uri = resolver.insert(Events.CONTENT_URI, values) ?: throw IOException("日历未保存")
-        return JSONObject().put("eventId", ContentUris.parseId(uri)).put("calendar", cal.second)
+        val id = ContentUris.parseId(uri)
+        val result = JSONObject().put("eventId", id).put("calendar", cal.second)
+        val minutes = event.remind ?: return result
+        // The entry is there already. Say so if only its reminder is missing, or the model would create it again.
+        val saved = runCatching {
+            resolver.insert(CalendarContract.Reminders.CONTENT_URI, ContentValues().apply {
+                put(CalendarContract.Reminders.EVENT_ID, id)
+                put(CalendarContract.Reminders.MINUTES, minutes)
+                put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+            }) != null
+        }.getOrDefault(false)
+        return result.put("reminder", if (saved) "$minutes minutes before the start" else "NOT_SAVED: the event exists, only its reminder is missing")
     }
 
     fun contacts(search: PhoneDataPolicy.Search, onItem: () -> Unit = {}): JSONObject {

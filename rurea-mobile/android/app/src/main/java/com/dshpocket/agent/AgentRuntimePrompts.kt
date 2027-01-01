@@ -19,6 +19,8 @@ internal const val WORKSPACE_GUIDE =
 
 internal const val OFFICE_GUIDE =
         "- To revise an uploaded or existing Office file, read the original with workspace_read before calling doc_edit_word, doc_edit_excel or doc_edit_ppt. Apply the edits in order and save to a new short outputPath distinct from sourcePath. In Word, use replace_text with the exact text from the original when the user asks to replace something in place. Preserve other paragraphs.\n" +
+        "- To correct a document you made yourself in this conversation, keep its path and set replace to true. The user then has one file instead of several versions. The version before stays in previous-versions/. Files from the user are never replaced.\n" +
+        "- In Excel, totals and other derived numbers are formulas. workspace_read shows their results in the table and lists the formulas below it. Never put fixed numbers in the place of working formulas.\n" +
         "- When the user requests PDF or a fixed-layout copy for sharing, call doc_create_pdf with structured blocks or an existing workspace .md/.txt/.docx sourcePath and a new .pdf path.\n" +
         "- When asked to create a Word or Excel document, generate the real file with doc_create_word or doc_create_excel using a new relative workspace path. The app shows a document card after a successful tool call. Tell the user what the document contains.\n" +
         "- For requests to create a PPT, presentation or report slides, call doc_create_ppt directly to create an editable .pptx at a new workspace-relative path. Split the story into concise slides, using cover, toc, bullets, two_column, table, image_text and summary where appropriate. Choose business, minimal or dark to suit the presentation.\n"

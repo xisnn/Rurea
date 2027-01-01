@@ -80,8 +80,9 @@ export async function readDocumentPreview(
         rows.forEach((row, rowIndex) => {
           for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
             const address = lib.utils.encode_cell({ r: r + rowIndex, c: c + columnIndex });
-            const formula = ws[address]?.f;
-            row[columnIndex] = formula ? `=${formula}` : row[columnIndex] ?? '';
+            const cell = ws[address];
+            // The result is in the file. Only a formula nobody has calculated yet is shown as it is.
+            row[columnIndex] = cell?.f && (cell.v === undefined || cell.v === '') ? `=${cell.f}` : row[columnIndex] ?? '';
           }
         });
       }

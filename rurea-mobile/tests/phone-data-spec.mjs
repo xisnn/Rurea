@@ -11,6 +11,9 @@ test('calendar approval shows title, both local times and location in the visibl
   assert.equal(summary.riskLabel, '写入系统日历');
   assert.deepEqual(summary.previewArgs.map(row => row.value), [args.title, new Date(args.startMs).toLocaleString(),
     new Date(args.endMs).toLocaleString(), args.location]);
+  const reminded = minutes => summarizeApprovalAction({toolName: 'phone_calendar_create', arguments: {...args, remindMinutes: minutes}, risk: 'write'}).previewArgs.at(-1);
+  assert.deepEqual([0, 30, 120, 2880].map(minutes => reminded(minutes).value), ['开始时提醒', '提前 30 分钟', '提前 2 小时', '提前 2 天']);
+  assert.equal(reminded(30).label, '提醒');
   assert.match(read('src/components/AgentApprovalCard.tsx'), /summary\.previewArgs\.map/);
 });
 test('phone data grants originate only in the settings button and reflect limited photo access', () => {

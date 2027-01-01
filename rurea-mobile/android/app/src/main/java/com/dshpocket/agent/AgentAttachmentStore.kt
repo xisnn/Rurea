@@ -781,7 +781,11 @@ class AgentAttachmentStore(
         return sb.toString().replace(Regex("\\n{3,}"), "\n\n").trim()
     }
 
-    private fun extractXlsxTsv(file: File): String = OfficePreviewParts.open(file.toPath()).use { parts ->
+    private fun extractXlsxTsv(file: File): String =
+        runCatching { com.dshpocket.agent.core.ExcelText.read(file.toPath(), MAX_SHEET_EXTRACT_CHARS) }.getOrNull() ?: extractLargeXlsx(file)
+
+    /** Without formulas, for a workbook too large to be taken apart in memory. */
+    private fun extractLargeXlsx(file: File): String = OfficePreviewParts.open(file.toPath()).use { parts ->
         val sharedStrings = parts.read("xl/sharedStrings.xml", MAX_XML_ENTRY_BYTES)?.let(::parseSharedStrings).orEmpty()
         val sheets = parts.names.filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }.sortedBy(::sheetOrderKey)
         val out = StringBuilder()

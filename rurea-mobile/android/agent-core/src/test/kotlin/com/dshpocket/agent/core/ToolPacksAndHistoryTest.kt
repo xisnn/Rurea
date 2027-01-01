@@ -43,6 +43,13 @@ class ToolPacksAndHistoryTest {
         state = PackSelection(emptyMap(), emptyList()); assertEquals("\nuse_pack / drop_pack: office", packs(tools.filter { it.spec.name != "miniapp_create" }).catalog())
     }
 
+    @Test fun theModelIsToldThatTheCalendarIsInTheDataPack() {
+        val tools = listOf("workspace_write", "phone_calendar_create", "phone_contacts_search").map(::tool)
+        val text = SessionToolPacks(tools, { PackSelection(emptyMap(), emptyList()) }, { _, _ -> PackSelection(emptyMap(), emptyList()) }).catalog()
+        assertTrue(text, text.startsWith("\nuse_pack / drop_pack: data\n"))
+        for (part in listOf("日历", "联系人", "相册", "do not open and tap the calendar")) assertTrue(part, text.contains(part))
+    }
+
     @Test fun verifiedAssistantRoutingIsDynamicOnlyWhileMountedAndReversible() {
         val available = listOf(tool("workspace_read"), tool("web_search")) +
             SystemAssistantTool.all { _, _ -> ToolOutput(ToolStatus.OK, "ok") }

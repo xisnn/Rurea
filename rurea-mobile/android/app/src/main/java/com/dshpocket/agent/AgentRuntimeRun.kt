@@ -191,6 +191,7 @@ internal fun AgentRuntime.executeRun(
         val dynamicContext = dynamicContextBlock(thread.projectOf(targetSessionId), clockLabel) +
             com.dshpocket.agent.core.ModelUserText.dayNote(cleanGoal, clockLabel) +
             dayCardNote(targetSessionId) +
+            (if (voiceOrigin != null) com.dshpocket.agent.core.VoiceTalk.NOTE else "") +
             com.dshpocket.agent.core.EarlierTools.note(targetSessionId?.let(thread::lastRunIn)?.let(runs::snapshot))
         val effectiveGoal = composeModelUserText(
             cleanGoal,
@@ -509,6 +510,7 @@ internal fun AgentRuntime.executeRun(
                             com.dshpocket.agent.core.ModelUserText.dayNote(task.goal, steerClock)
                         Triple(task, AgentMessage.User(body, images), privateTurn)
                     }
+                    if (steered.isNotEmpty()) executor.userSpoke()
                     if (recordThread && (claimed.first != null || steered.isNotEmpty())) emitThreadChanged()
                     val checkpoint = if (steered.isNotEmpty() && ledger.active()) {
                         flags.checkBeforeResume = true
@@ -672,6 +674,11 @@ internal fun AgentRuntime.executeRun(
                 val unsent = lock.withLock { com.dshpocket.agent.core.UnsentMessages.note(droppedMessages) }
                 thread.appendToSession(targetSessionId, "assistant", listOfNotNull(safeAnswer, unsent?.let(::uiFirstLine)).joinToString("\n\n"), deliverables = documents, runId = id, miniApps = miniAppCards.values.toList(), excludeFromMemory = ledger.isPrivateRun())
                 emitThreadChanged()
+                // Scheduled work has its own notice, and during a call the answer is spoken.
+                if (scheduled == null && !stoppedByUser && (voiceOrigin == null || !VoiceCallController.get(app).active)) {
+                    RunNotices.ended(app, thread.parentOf(targetSessionId) ?: targetSessionId,
+                        completed = result?.phase == RunPhase.COMPLETED && !interruptedByStop, answer = safeAnswer)
+                }
                 if (unsent != null) lock.withLock {
                     droppedMessages.clear()
                     saveUnsentMessages(steerInbox.pending() + steerInbox.queued())

@@ -11,7 +11,10 @@ object ToolPacks {
     val uses = mapOf("miniapps" to
         "miniapps makes small apps that live inside Rurea: the user opens one, taps it, and it keeps their data (小工具, for example a check-in, ledger, " +
             "to-do list, countdown, timer, spinner or flashcards). When the user asks for such a tool, or to change or repair one, use this pack. " +
-            "An HTML file in the workspace is not a mini app. A script, a program for a computer, or a page or document the user wants as a file is not one either.")
+            "An HTML file in the workspace is not a mini app. A script, a program for a computer, or a page or document the user wants as a file is not one either.",
+        // Without this line the model opened the calendar app and turned its date wheel by hand, one approval per turn.
+        "data" to "data reads the phone's own calendar, contacts and photos and adds calendar entries directly (日历、日程、联系人、相册). " +
+            "To look up, add or check an appointment, find a contact or fetch a photo, use this pack; do not open and tap the calendar, contacts or gallery app for it.")
     const val SYSTEM_ASSISTANT = "system_assistant"
     fun owner(name: String): String? = when {
         name == "video_inspect" -> "media"

@@ -3,12 +3,13 @@ package com.dshpocket.agent.core
 import javax.xml.XMLConstants.XML_NS_URI
 import org.w3c.dom.Element
 
-class DocEditWordTool(workspace: Workspace) : OfficeEditTool(
+class DocEditWordTool(workspace: Workspace, own: OwnDocuments = OwnDocuments.NONE) : OfficeEditTool(
     workspace,
     "docx",
     "doc_edit_word",
     "Edit an existing local .docx file and deliver a new .docx file. Use replace_text for a literal substitution in the original paragraphs. Operations run in order.",
     WORD_EDIT_OPERATIONS,
+    own,
 ) {
     internal override fun edit(packageFile: EditableOfficePackage, operations: List<Map<*, *>>, input: OfficeInput): String {
         val editor = WordEditor(packageFile, input)

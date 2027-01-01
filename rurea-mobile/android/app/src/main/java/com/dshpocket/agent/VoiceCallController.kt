@@ -21,6 +21,7 @@ import java.util.Locale
 internal class VoiceCallController private constructor(private val app: Context) {
     companion object {
         private var instance: VoiceCallController? = null
+        private const val WIND_DOWN_MS = 12_000L
         fun get(context: Context) = instance ?: VoiceCallController(context.applicationContext).also { instance = it }
     }
     private val main = Handler(Looper.getMainLooper())
@@ -61,6 +62,13 @@ internal class VoiceCallController private constructor(private val app: Context)
 
     private val captions = ArrayDeque<String>()
     private val queue = ArrayDeque<String>()
+    private val silence = VoiceSilence()
+    /** The utterance that broke into a reply, and when: its words are compared with what was playing then, not when it ended. */
+    private var breakIn: Pair<Long, Long>? = null
+    /** A finished sentence that waits until the interrupted run has wound down. */
+    private var waiting: Pair<String, Long>? = null
+    /** Such a sentence when the user went on talking before it was sent: it belongs to the next one. */
+    private var cutOff = ""
     private var feed = VoiceReplyFeed()
     /** Between two sentences of one reply. The microphone session is kept, so nothing the user says is cut. */
     private var gap = false
@@ -128,8 +136,13 @@ internal class VoiceCallController private constructor(private val app: Context)
     }
     private fun authorized() = realtimeSelection?.let(profiles::permitsRealtime) == true
     private fun startUtterance(): Long? {
-        if (VoiceTurnPolicy.interruptOnly(machine.state)) { idle.content(now); interrupt(); return null }
-        if (muted || machine.state != Listening || recognitionTurn != null) return null
+        if (muted) return null
+        if (VoiceTurnPolicy.interruptOnly(machine.state)) {
+            idle.content(now); interrupt()
+            if (machine.state != Listening) return null
+            return gate.listen().also { recognitionTurn = it; breakIn = it to now }
+        }
+        if (machine.state != Listening || recognitionTurn != null) return null
         idle.content(now); return gate.listen().also { recognitionTurn = it }
     }
     private fun fallback(message: String, retained: ByteArray?) {
@@ -170,21 +183,35 @@ internal class VoiceCallController private constructor(private val app: Context)
     private fun recognized(turn: Long, text: String, final: Boolean) {
         if (recognitionTurn != turn || muted) return
         val playing = machine.state == Speaking || attention.isNotEmpty()
-        val rejected = echo.rejects(text, now, playing)
+        val broke = breakIn?.takeIf { it.first == turn }
+        val heard = if (broke != null) echo.withoutEcho(text) else text
+        val rejected = echo.rejects(heard, broke?.second ?: now, playing)
         if (VoiceTurnPolicy.interruptOnly(machine.state)) {
-            if (!rejected) interrupt()
-            else if (final) { stopListening(); nextListen = now + 400 }
-            return
+            if (rejected) { if (final) { stopListening(); nextListen = now + 400 }; return }
+            idle.content(now)
+            // The voice stops, the microphone does not: the rest of this sentence is the user's next turn.
+            interrupt(keepListening = true)
+            breakIn = turn to now
+            return recognized(turn, text, final)
         }
-        if (!final) { if (!rejected) partial = text; return }
-        val accepted = gate.accept(turn, true, text, rejected)
+        if (!final) { if (!rejected) partial = heard; return }
+        val accepted = gate.accept(turn, true, heard, rejected)
         stopListening(); nextListen = now + 180
-        if (!accepted || !machine.move(id, Thinking)) return
+        if (!accepted) return
+        if (broke != null && VoiceTurnPolicy.onlyStops(heard)) { cutOff = ""; return }
+        if (!machine.move(id, Thinking)) return
         heardSpeech = true
-        idle.content(now); caption("我 · $text"); status = "正在处理"; attention = ""
+        idle.content(now); caption("我 · $heard"); status = "正在处理"; attention = ""
+        silence.asked(now)
+        submit(listOf(cutOff, heard).filter(String::isNotEmpty).joinToString("，").also { cutOff = "" }, now)
+    }
+    private fun submit(text: String, since: Long) {
+        waiting = null
         val result = AgentService.launchCloud(app, text, null, voiceOrigin = origin,
             firstVoiceMarker = if (spokenTurns == 0) "语音通话 · $startedLabel" else null)
         if (!result.optBoolean("ok")) {
+            // The reply that was just interrupted needs a moment to end. The sentence must not be lost to that.
+            if (result.optString("code") == "RUN_ACTIVE" && now - since < WIND_DOWN_MS) { waiting = text to since; return }
             status = when (result.optString("code")) {
                 "RUN_ACTIVE" -> "当前任务仍在运行，请稍后再说。"
                 "DATA_CONSENT_REQUIRED" -> "请收起通话，在聊天中确认数据说明。"
@@ -211,6 +238,7 @@ internal class VoiceCallController private constructor(private val app: Context)
             val ready = feed.next(runtime.voiceDraft(task))
             if (prompt.isNotEmpty() && prompt != attention) { caption(prompt); say(ready + prompt) } else say(ready)
             attention = prompt
+            if (machine.state == Thinking) silence.line(now, working = snap.optInt("step") > 1)?.let { say(listOf(uiText(it))) }
             return
         }
         val answer = runtime.voiceAnswer(origin, task) ?: return
@@ -222,6 +250,7 @@ internal class VoiceCallController private constructor(private val app: Context)
     /** Adds sentences to what is being spoken, or starts speaking. */
     private fun say(lines: List<String>) {
         if (lines.isEmpty()) return
+        silence.spoke()
         if (machine.state == Speaking) { queue.addAll(lines); return }
         if (!machine.move(id, Speaking)) return
         if (gap) gap = false else stopListening()
@@ -244,20 +273,21 @@ internal class VoiceCallController private constructor(private val app: Context)
         if (!machine.move(id, Thinking)) return
         gap = true; batch++; echo.stopped(now); playbackText = ""; spokenLine = ""
     }
-    private fun endPlayback() {
+    private fun endPlayback(keepListening: Boolean = false) {
         if (!machine.move(id, Listening)) return
         gap = false
-        stopListening()
+        if (!keepListening) stopListening()
         batch++; queue.clear(); output?.stop(); echo.stopped(now); playbackText = ""; spokenLine = ""
         nextListen = now + if (realtime == null) 1800 else 0
     }
-    fun interrupt() {
+    fun interrupt(keepListening: Boolean = false) {
         if (!VoiceTurnPolicy.interruptOnly(machine.state)) return
         val task = run
         run = null
         task?.let { runtime.stopNotificationRun(it, "voice-turn-ended") }
-        endPlayback()
-        attention = ""; status = "已打断，请说下一句。"
+        waiting?.let { cutOff = it.first }; waiting = null; silence.spoke()
+        endPlayback(keepListening)
+        attention = ""; status = if (keepListening) "已打断，在听你说。" else "已打断，请说下一句。"
     }
     fun mute() { if (active) { muted = !muted; realtime?.mute(muted); if (muted) stopListening() else listen() } }
     fun speaker() { if (active) { speaker = !speaker; route?.speaker(speaker) } }
@@ -275,9 +305,10 @@ internal class VoiceCallController private constructor(private val app: Context)
                     if (realtime != null) fallback("实时连接超时，已切换本机语音。", null)
                     else finish("系统朗读服务连接超时，请重试。")
                 }
+                waiting?.let { (text, since) -> submit(text, since) }
                 run?.let(::updateBrain)
                 when (idle.check(now)) {
-                    VoiceCallIdlePolicy.Decision.End -> finish()
+                    VoiceCallIdlePolicy.Decision.End -> finish(away = "五分钟没有说话，通话已经结束。")
                     VoiceCallIdlePolicy.Decision.Remind -> { val reminder = "还在吗？半分钟后会结束通话。"; caption(reminder); if (machine.state == Listening) say(listOf(reminder)) }
                     VoiceCallIdlePolicy.Decision.Wait -> Unit
                 }
@@ -286,8 +317,11 @@ internal class VoiceCallController private constructor(private val app: Context)
             if (active) main.postDelayed(this, 200)
         }
     }
-    fun finish(error: String? = null) {
+    /** [away]: what a user in another app is told when the call ends without an error and not by their own hand. */
+    fun finish(error: String? = null, away: String? = error) {
         if (!machine.move(id, if (error == null) Ended else Error)) return
+        away?.let { RunNotices.callEnded(app, origin, it) }
+        waiting = null; cutOff = ""; breakIn = null; silence.spoke()
         duration = (now - started).coerceAtLeast(0); status = error.orEmpty()
         main.removeCallbacksAndMessages(null); batch++; queue.clear(); replayPcm = null
         try { runCatching { stopListening() }; runCatching { realtime?.close() }; runCatching { voice?.close() } }

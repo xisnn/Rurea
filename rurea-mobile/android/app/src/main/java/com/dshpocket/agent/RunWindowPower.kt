@@ -27,6 +27,14 @@ internal object RunWindowPower {
         check(prefs(context).edit().putBoolean("keepScreenOn", enabled).commit())
         main.post { refresh() }
     }
+    /** What was last measured behind a locked screen: null until a task has run there long enough. */
+    fun saveBackground(context: Context, finding: com.dshpocket.agent.core.StallWatch.Finding) {
+        val stalled = (finding as? com.dshpocket.agent.core.StallWatch.Finding.Stalled)?.ms ?: 0L
+        prefs(context).edit().putLong("backgroundAt", System.currentTimeMillis()).putLong("backgroundStalledMs", stalled).apply()
+    }
+    fun background(context: Context): org.json.JSONObject = org.json.JSONObject()
+        .put("vivo", com.dshpocket.agent.core.BackgroundPowerGuide.isVivo(android.os.Build.MANUFACTURER, android.os.Build.BRAND))
+        .put("at", prefs(context).getLong("backgroundAt", 0L)).put("stalledMs", prefs(context).getLong("backgroundStalledMs", 0L))
     private fun refresh() {
         val ids = synchronized(active) { active.toSet() }
         listener?.invoke(ids)

@@ -730,6 +730,8 @@ export interface PhoneCapabilities {
   screenLocked: boolean;
   notificationsEnabled?: boolean;
   ignoringBatteryOptimizations?: boolean;
+  /** 任务跑在锁屏后面时量到的结果。at 为 0 表示还没量过；stalledMs 大于 0 表示被系统停住过这么久 */
+  backgroundPower?: { vivo: boolean; at: number; stalledMs: number };
 }
 
 export interface BackgroundAutoStart {

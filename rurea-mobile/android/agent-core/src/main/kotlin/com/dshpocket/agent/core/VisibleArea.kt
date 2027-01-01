@@ -19,6 +19,7 @@ object VisibleArea {
         for (cover in covers) {
             if (cover.own) continue
             val overlap = cover.box.intersect(visible) ?: continue
+            if (cover.system && isGestureStrip(overlap, visible)) continue
             // System bars may cover app-edge pixels in edge-to-edge apps. Crop those strips.
             val strip = cover.system && overlap.left == visible.left && overlap.right == visible.right
             visible = when {
@@ -30,4 +31,16 @@ object VisibleArea {
         }
         return visible
     }
+
+    /**
+     * Some phones (vivo) keep an invisible strip along each side to catch the back swipe. It draws nothing of its own,
+     * but it lies above every app all the time, so without this no picture of any app could ever be taken there.
+     */
+    private fun isGestureStrip(overlap: Box, visible: Box): Boolean =
+        (overlap.left == visible.left || overlap.right == visible.right) &&
+            (overlap.right - overlap.left) * STRIP_SHARE <= visible.right - visible.left &&
+            (overlap.bottom - overlap.top) * 2 >= visible.bottom - visible.top
+
+    /** The widest strip is a twelfth of the app: too narrow for a readable line of text. */
+    private const val STRIP_SHARE = 12
 }

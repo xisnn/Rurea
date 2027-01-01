@@ -415,6 +415,7 @@ export function summarizeApprovalAction(
     { label: '开始', value: new Date(Number(args.startMs)).toLocaleString() },
     { label: '结束', value: new Date(Number(args.endMs)).toLocaleString() },
     { label: '地点', value: String(args.location || '未指定'), ours: !args.location },
+    ...(typeof args.remindMinutes === 'number' ? [{ label: '提醒', value: reminderWords(args.remindMinutes), ours: true }] : []),
   ] : approval.target ? approval.target.rows.map(row => ({ ...row, value: formatArgValue(row.value, 90) })) : Object.entries(args)
     .filter(([key, value]) => value !== undefined && value !== null && String(value).length > 0
       && !(approval.toolName.startsWith('browser_') && (key === 'ref' || key === 'tabId')))
@@ -434,6 +435,14 @@ export function summarizeApprovalAction(
     riskTone: riskInfo.tone,
     previewArgs,
   };
+}
+
+/** 和 agent-core 的 ApprovalWording.reminder 说法一致：聊天里的卡片与悬浮卡片要写一样的话。 */
+function reminderWords(minutes: number): string {
+  if (minutes <= 0) return '开始时提醒';
+  if (minutes % 1440 === 0) return `提前 ${minutes / 1440} 天`;
+  if (minutes % 60 === 0) return `提前 ${minutes / 60} 小时`;
+  return `提前 ${minutes} 分钟`;
 }
 
 export interface TimelineStepSummary {

@@ -5,18 +5,19 @@ import javax.xml.XMLConstants.XML_NS_URI
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
-class DocEditExcelTool(workspace: Workspace) : OfficeEditTool(
+class DocEditExcelTool(workspace: Workspace, own: OwnDocuments = OwnDocuments.NONE) : OfficeEditTool(
     workspace,
     "xlsx",
     "doc_edit_excel",
     "Edit cells or worksheets in an existing local Excel workbook and deliver a new .xlsx file.",
     EXCEL_EDIT_OPERATIONS,
+    own,
 ) {
     internal override fun edit(packageFile: EditableOfficePackage, operations: List<Map<*, *>>, input: OfficeInput): String {
         val editor = ExcelEditor(packageFile, input)
         operations.forEach(editor::apply)
-        editor.save()
-        return "Excel 工作簿 · ${operations.size} 项编辑"
+        val errors = editor.save()
+        return "Excel 工作簿 · ${operations.size} 项编辑" + excelErrorNote(errors)
     }
 }
 
@@ -65,6 +66,7 @@ private class ExcelEditor(private val pkg: EditableOfficePackage, private val in
     private val date1904 = workbook.children(ns, "workbookPr").firstOrNull()?.getAttribute("date1904") in setOf("1", "true")
     private var workbookChanged = false
     private var recalculate = false
+    private val touched = identitySet()
     private var invalidateCalcChain = false
     private var inputCells = 0
 
@@ -95,7 +97,8 @@ private class ExcelEditor(private val pkg: EditableOfficePackage, private val in
         }
     }
 
-    fun save() {
+    /** The formulas that give an error now. */
+    fun save(): List<String> {
         if (invalidateCalcChain) {
             for (relationship in relationships.filter { it.kind == "calcChain" }) {
                 pkg.removeRelationship(part, relationship.id)
@@ -114,6 +117,8 @@ private class ExcelEditor(private val pkg: EditableOfficePackage, private val in
         }
         for (worksheet in worksheets.values) worksheet.save(pkg)
         if (workbookChanged) pkg.save(part, workbook.ownerDocument)
+        // A workbook too large for this keeps its stored results until Excel opens it.
+        return if (!recalculate) emptyList() else runCatching { ExcelBook.open(pkg, touched) }.getOrNull()?.store(pkg).orEmpty()
     }
 
     private fun selectSheet(selector: Any?): Element {
@@ -229,6 +234,7 @@ private class ExcelEditor(private val pkg: EditableOfficePackage, private val in
             else -> throw IllegalArgumentException("cell $ref must be a scalar")
         }
         recalculate = true
+        touched += cell
     }
 
     private fun replaceText(sheet: ExcelWorksheet, find: String, replacement: String) {
@@ -262,6 +268,7 @@ private class ExcelEditor(private val pkg: EditableOfficePackage, private val in
                 else -> false
             }
             if (changed) {
+                touched += cell
                 sheet.dirty = true
                 recalculate = true
             }

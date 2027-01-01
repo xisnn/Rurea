@@ -125,6 +125,7 @@ internal fun AgentRuntime.approvalSubject(call: ToolCall, tool: AgentTool?): Out
         call.name == "phone_tap_xy" -> phoneCoordinatePoint(app, call, displayId).getOrNull()?.let {
             service?.approvalSubject(it.displayX.toInt(), it.displayY.toInt(), displayId, (tool as? PhoneTapXyTool)?.seenWords(call))
         }
+        call.name == "phone_gesture" -> (tool as? PhoneGestureTool)?.touch(call)?.let { service?.approvalSubject(it, displayId) }
         !element.isNullOrBlank() && call.name.startsWith("phone_") -> service?.approvalSubject(element, displayId, (tool as? PhoneTapTool)?.seenWords(call))
             ?: OutpostAccessibilityService.ApprovalSubject(ApprovalTarget(""), null)
         else -> null

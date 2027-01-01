@@ -8,10 +8,12 @@ import java.nio.file.Path
 object PhoneDataPolicy {
     const val DAY = 86_400_000L
     const val MAX_BYTES = 20L * 1024 * 1024
+    private const val MAX_REMIND = 28 * 24 * 60L
     private const val LAST_MS = 253402300799999L // 9999-12-31 UTC
 
     data class Window(val start: Long, val end: Long, val limit: Int)
-    data class Event(val title: String, val start: Long, val end: Long, val location: String)
+    /** [remind]: minutes before the start, null without a reminder. */
+    data class Event(val title: String, val start: Long, val end: Long, val location: String, val remind: Int? = null)
     data class Search(val keyword: String, val limit: Int)
     data class Gallery(val since: Long, val album: String, val limit: Int)
 
@@ -47,7 +49,10 @@ object PhoneDataPolicy {
         val start = time(args, "startMs")
         val end = time(args, "endMs")
         require(end - start in 1..90 * DAY) { "event duration must be positive and at most 90 days" }
-        return Event(field(args, "title", 200), start, end, field(args, "location", 500, true))
+        val remind = if ("remindMinutes" in args) integer(args, "remindMinutes").also {
+            require(it in 0..MAX_REMIND) { "remindMinutes must be in 0..$MAX_REMIND" }
+        }.toInt() else null
+        return Event(field(args, "title", 200), start, end, field(args, "location", 500, true), remind)
     }
 
     fun search(args: Map<String, Any?>) = Search(field(args, "keyword", 128), limit(args, 15))

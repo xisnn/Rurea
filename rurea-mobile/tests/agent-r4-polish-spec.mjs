@@ -337,6 +337,28 @@ test('AgentModelEffortSheet switches effort tiers and profiles and forwards navi
   assert.equal(closed, 1);
 });
 
+test('battery check trusts what was measured behind the lock screen, not the whitelist', () => {
+  const battery = (phone) => buildHealthChecklist({ modelConfigured: true, phone: {
+    supported: true, accessibilityEnabled: true, accessibilityConnected: true, overlayAllowed: true, screenLocked: false, notificationsEnabled: true, ...phone,
+  } })[4];
+  const listed = { ignoringBatteryOptimizations: true };
+  // vivo freezes an app on the whitelist about twenty seconds after the lock.
+  const unmeasured = battery({ ...listed, backgroundPower: { vivo: true, at: 0, stalledMs: 0 } });
+  assert.equal(unmeasured.ok, false);
+  assert.match(unmeasured.detail, /允许后台高耗电/);
+  assert.equal(unmeasured.action, 'openBattery');
+  const stalled = battery({ ...listed, backgroundPower: { vivo: true, at: 5, stalledMs: 200_000 } });
+  assert.equal(stalled.ok, false);
+  assert.match(stalled.detail, /停了约 3 分钟/);
+  const elsewhere = battery({ ...listed, backgroundPower: { vivo: false, at: 5, stalledMs: 40_000 } });
+  assert.equal(elsewhere.ok, false);
+  assert.match(elsewhere.detail, /停了约 1 分钟。.*应用详情/);
+  assert.equal(battery({ ...listed, backgroundPower: { vivo: true, at: 5, stalledMs: 0 } }).ok, true);
+  assert.equal(battery({ ...listed, backgroundPower: { vivo: false, at: 0, stalledMs: 0 } }).ok, true);
+  assert.equal(battery(listed).ok, true);
+  assert.equal(battery({ backgroundPower: { vivo: false, at: 5, stalledMs: 0 } }).ok, false);
+});
+
 test('AgentHealthChecklistCard summarizes readiness count and fires per-item setting actions', () => {
   const actions = [];
   let refreshes = 0;

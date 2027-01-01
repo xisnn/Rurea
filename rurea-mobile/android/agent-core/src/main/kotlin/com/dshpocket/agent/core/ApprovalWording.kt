@@ -149,8 +149,22 @@ object ApprovalWording {
     /** One line of a card. [ours] is false for words from elsewhere, such as a button's: they are never translated. */
     data class Row(val label: String, val value: String, val ours: Boolean = false)
 
+    fun reminder(minutes: Int): String = when {
+        minutes <= 0 -> "开始时提醒"
+        minutes % 1440 == 0 -> "提前 ${minutes / 1440} 天"
+        minutes % 60 == 0 -> "提前 ${minutes / 60} 小时"
+        else -> "提前 $minutes 分钟"
+    }
+
     /** What the app read about the target comes first, then what the model wants to do with it. */
     fun rows(toolName: String, arguments: Map<String, Any?>, target: ApprovalTarget): List<Row> = buildList {
+        if (target.gesture.isNotEmpty()) {
+            add(Row("手势", target.gesture, ours = true))
+            if (target.words.isNotEmpty()) add(Row("从这里开始", target.words))
+            if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
+            if (target.app.isNotEmpty()) add(Row("所在应用", target.app))
+            return@buildList
+        }
         val name = if (toolName == "phone_type") "输入到" else "要点的是"
         add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
         if (target.beside.isNotEmpty()) add(Row("旁边写着", target.beside))

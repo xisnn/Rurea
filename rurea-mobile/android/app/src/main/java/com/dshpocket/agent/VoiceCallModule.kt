@@ -26,9 +26,10 @@ class VoiceCallModule(private val react: ReactApplicationContext) : ReactContext
         }
     } }
     override fun onHostResume() = Unit
-    override fun onHostPause() { main.removeCallbacks(meter); VoiceCallController.get(react).finish() }
-    override fun onHostDestroy() = onHostPause()
-    override fun invalidate() { react.removeLifecycleEventListener(this); main.post { onHostPause() }; super.invalidate() }
+    /** Like any other call it goes on while the user is in another app; the notice of [VoiceCallService] shows it and hangs up. */
+    override fun onHostPause() { main.removeCallbacks(meter) }
+    override fun onHostDestroy() { onHostPause(); VoiceCallController.get(react).finish() }
+    override fun invalidate() { react.removeLifecycleEventListener(this); main.post { onHostDestroy() }; super.invalidate() }
     @ReactMethod fun command(action: String, owner: Double, promise: Promise) { main.post {
         try {
             val call = VoiceCallController.get(react)

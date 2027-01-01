@@ -209,7 +209,10 @@ object ToolRecoveryPolicy {
                 }
             }
             ToolErrorCategory.STALE_UI -> "UI state changed or element is stale; call phone_screen first to get a fresh snapshot."
-            ToolErrorCategory.PERMISSION_DENIED -> "Do not repeat the denied call; inform the user or pick a safer alternative."
+            ToolErrorCategory.PERMISSION_DENIED -> if (result.content.startsWith("approval rejected"))
+                "The user refused this on the card, or did not answer in time. Do not do the same by other means, such as other coordinates, " +
+                    "smaller steps or another tool. Tell them what was not done and ask how to go on."
+            else "Do not repeat the denied call; inform the user or pick a safer alternative."
             ToolErrorCategory.PACK_NOT_OPEN ->
                 "Nothing was executed; the pack of this tool is not open yet. Call use_pack with pack=\"${ToolPacks.owner(call.name)}\", " +
                     "then retry with a name and parameters from the updated tool list."

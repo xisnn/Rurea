@@ -27,6 +27,7 @@ import com.dshpocket.agent.core.ToolRisk
 import com.dshpocket.agent.core.ToolSpec
 import com.dshpocket.agent.core.AgentTouchTelemetry
 import com.dshpocket.agent.core.TouchFeedbackKind
+import com.dshpocket.agent.core.HandoffReply
 import com.dshpocket.agent.core.ToolStatus
 import com.dshpocket.agent.background.BackgroundDisplayController
 
@@ -774,11 +775,20 @@ private class PhoneHandoffTool(private val handoff: HandoffGate) : AgentTool {
         if (handoff.unattended) return ToolOutput(ToolStatus.DENIED, ActionSafetyPolicy.UNATTENDED_APPROVAL_UNAVAILABLE)
         val reason = stringArgument(call, "reason") ?: "user handoff requested"
         val resumed = handoff.await("需要你接管手机：$reason")
-        return if (resumed) {
-            val note = handoff.lastOutcomeNote()
-            ToolOutput(ToolStatus.OK, "HANDOFF_COMPLETE" + if (note != null) ": $note" else "")
-        } else {
-            ToolOutput(ToolStatus.DENIED, "HANDOFF_STOPPED")
+        return if (resumed) ToolOutput(ToolStatus.OK, HandoffReply.of(handoff.lastOutcomeNote(), pageNow()))
+        else ToolOutput(ToolStatus.DENIED, "HANDOFF_STOPPED")
+    }
+
+    /** The page the user left behind. Protected pages stay unread, as with every other tool. */
+    private fun pageNow(): HandoffReply.Now {
+        val screen = PhoneBridge.stableSnapshot()
+        return when {
+            screen.error != null || screen.packageName == null || screen.locked -> HandoffReply.Now.Unreadable
+            screen.sensitiveReason == "APP_BLOCKED" -> HandoffReply.Now.Protected("the user blocked this app")
+            ActionSafetyPolicy.isPaymentPackage(screen.packageName) -> HandoffReply.Now.Protected("payment or banking app")
+            screen.packageName == com.dshpocket.BuildConfig.APPLICATION_ID -> HandoffReply.Now.Rurea
+            screen.sensitive -> HandoffReply.Now.Protected(screen.sensitiveReason ?: "sensitive screen")
+            else -> HandoffReply.Now.Page(PhoneBridge.screenJson(screen))
         }
     }
 }

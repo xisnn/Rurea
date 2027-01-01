@@ -63,6 +63,7 @@ fun AgentRuntime.switchSession(sessionId: String): JSONObject = synchronized(att
     ensureSessionMutable(allowDuringRun = true)
     AgentRuntime.get(app, thread.activeSessionId()).modelForThread()
     val updated = thread.switchSession(sessionId)
+    RunNotices.seen(app, sessionId)
     val preferred = thread.preferredProfileId(sessionId)
     if (!preferred.isNullOrBlank()) {
         runCatching { AgentSettingsStore(app).selectProfile(preferred) }

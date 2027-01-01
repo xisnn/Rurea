@@ -239,6 +239,7 @@ class AgentModule(internal val react: ReactApplicationContext) : ReactContextBas
                 .put("contacts", granted(android.Manifest.permission.READ_CONTACTS))
                 .put("images", granted(imagePermission)).put("selectedImages", partialImages()) })
             .put("ignoringBatteryOptimizations", ignoringBatteryOptimizations)
+            .put("backgroundPower", RunWindowPower.background(react))
     }
 
     private fun emitCapabilitiesNow() {

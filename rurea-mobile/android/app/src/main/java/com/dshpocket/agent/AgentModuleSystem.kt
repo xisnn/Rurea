@@ -255,6 +255,7 @@ internal class AgentModuleSystem(host: AgentModule) : AgentModulePart(host) {
                         true
                     }.getOrDefault(false)
                 }
+                // Already on the whitelist, which vivo does not go by: there this action leads to the page that counts.
                 if (!opened) {
                     opened = runCatching {
                         react.startActivity(

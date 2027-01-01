@@ -23,7 +23,7 @@ internal class AndroidOfficeRenderer(context: Context, cacheRoot: File = documen
     override fun check(workspace: Workspace, path: Path, kind: String, page: Int): OfficeCheck {
         require(kind in setOf("docx", "pptx", "xlsx") && Files.size(path) in 1..OfficeFiles.MAX_FILE_BYTES) { "文档类型或大小无效" }
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(("layout-v1/" + kind).toByteArray())
+        digest.update(("layout-v2/" + kind).toByteArray())
         Files.newInputStream(path).use { stream -> val buffer = ByteArray(65536)
             while (true) { val n = stream.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
         }
