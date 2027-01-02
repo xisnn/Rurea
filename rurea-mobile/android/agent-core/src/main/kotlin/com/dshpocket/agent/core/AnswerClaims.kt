@@ -40,9 +40,10 @@ internal object AnswerClaims {
 
     private val ABSENT = Regex(
         "$PLACE$FILLER(?:没有?+|无)$NOT_A_THING|" +
-            "(?<!有)没有?(?:在)?(?:上架|上线|出售|在售|售卖|卖(?!出|掉|完)|上(?=这|该|此))|不(?:卖|售卖|出售)(?!出|掉)|" +
+            "(?<!有)没有?(?:在)?(?:上架|上线|出售|在售|售卖|上(?=这|该|此))|(?<![有卖])没有?(?:在)?卖(?!出|掉|完)|" +
+            "(?:(?<!卖)不卖|(?<!售卖)不售卖|(?<!出售)不出售)(?!出|掉)|" +
             "(?<!有)没有(?:这|该|此|那)(?:个|款|种|项|条|件|家|台|部|本|张)?+(?!必要|问题|意思|权限|打算|样|么|操作|动作|回事)|" +
-            "(?<!有)没有(?:任何)?(?:同款|对应|相应|符合|匹配|满足)|(?<!是否|会不会)不存在(?!问题|风险|误差)|查无此|" +
+            "(?<!有)没有(?:任何)?(?:同款|对应|相应|符合|匹配|满足)|(?<!是否|会不会|存)不存在(?!问题|风险|误差)|查无此|" +
             "(?i:\\bthere(?:'s| (?:is|are|was|were))(?: currently| also)? (?:no|none)\\b(?! (?:need|problem|issue|way|error|reason|guarantee|doubt|rush))|" +
             "(?<!\\bI )\\b(?:does|do)(?: not|n't)(?: currently)? (?:exist|have|sell|offer|carry|stock)\\b|" +
             "\\b(?:is|are)(?: not|n't)(?: currently)? (?:available|sold|listed|offered)\\b|\\bno such\\b|(?<!\\bI )\\b(?:has|have) no\\b(?! (?:way|access|permission)))|" +

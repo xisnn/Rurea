@@ -26,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -110,7 +111,7 @@ class EnterAcceptance {
                 .put("finish_reason", if (next == null) "stop" else "tool_calls"))) + "\n\ndata: [DONE]\n\n"
         } else {
             visited += path
-            "text/html; charset=utf-8" to "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
+            "text/html; charset=utf-8" to if (path == "/batches") BATCHES else "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
                 "<form action=/found><input type=search name=q id=search_box placeholder=搜索 style='font-size:24px'></form>" +
                 "<form action=/sent><input name=t id=chat_box placeholder=发消息 style='font-size:24px'></form>" +
                 (if (path == "/prices") "<p>玫瑰 · 一束 38 元<p>百合 · 一束 41 元" else "") +
@@ -472,6 +473,45 @@ class EnterAcceptance {
         assertTrue("what comes late was loaded", "又来了一行" in pages[1].getString("text"))
     }
 
+    /** Sixty rows that come twenty at a time, a moment after the end is reached: a scroll tells when to read again and when to stop. */
+    @Test fun aScrollTellsWhenThereIsNothingMore() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/batches")
+        script += "browser_read_page" to JSONObject()
+        repeat(12) { script += "browser_scroll" to JSONObject().put("direction", "down") }
+        script += "browser_read_page" to JSONObject()
+        script += "browser_scroll" to JSONObject().put("direction", "down")
+        words[17] = "第 57 条的暗号是蓝风铃，一共 60 条。页面上没有其他按钮。"
+        val runtime = run("看看这一页有什么")
+        until("the end", 60_000) { asked.size >= 18 && !runtime.hasActiveRun() }
+        val scrolls = receipts().filter { "\"screensBelow\"" in it }.map(::JSONObject)
+        say("scrolls " + scrolls.joinToString { "${it.getBoolean("atEnd")}/${it.getDouble("screensBelow")}/${it.getBoolean("newText")}" })
+        assertEquals(13, scrolls.size)
+        assertFalse("nothing new on the first screens", scrolls[0].getBoolean("newText"))
+        val came = scrolls.indexOfFirst { it.getBoolean("newText") }
+        assertTrue("waited for the next rows", came > 0 && !scrolls[came].getBoolean("atEnd"))
+        val end = scrolls.indexOfFirst { it.getBoolean("atEnd") }
+        assertTrue("no end before the last rows are there", scrolls.drop(end).all { it.getBoolean("atEnd") } && scrolls.none { it.has("grew") })
+        assertTrue("the end, with rows nobody read", scrolls[11].getBoolean("atEnd") && scrolls[11].getBoolean("newText") && !scrolls[11].has("whole"))
+        assertTrue("the end, and all of it read", scrolls[12].getBoolean("atEnd") && !scrolls[12].getBoolean("newText") && scrolls[12].getBoolean("whole"))
+        assertEquals("the answer is taken", 0, runtime.snapshot().optInt("repliesRejected"))
+    }
+
+    /** Only with "-e real": it took a dozen scrolls and as many readings when a scroll only answered "ok". */
+    @Test fun aRealModelStopsAtTheEndOfAPage() {
+        val address = InstrumentationRegistry.getArguments().getString("real")
+        org.junit.Assume.assumeTrue("no real model", address != null)
+        AgentSettingsStore(app).save("openai_compat", address!!, InstrumentationRegistry.getArguments().getString("model")!!, "none")
+        BackgroundModeStore(app).setEnabled(false)
+        val runtime = run("用你自带的浏览器打开 http://$host/batches ，往下翻到底，告诉我第 57 条里的暗号是什么，一共有多少条。")
+        until("the end", 100_000) { !runtime.hasActiveRun() }
+        val events = runtime.snapshot().optJSONArray("events") ?: JSONArray()
+        val steps = (0 until events.length()).map(events::getJSONObject).filter { it.optString("type") == "tool_finished" }.map { it.optString("toolName") }
+        say("scrolled ${steps.count { it == "browser_scroll" }} read ${steps.count { it == "browser_read_page" }} $steps")
+        assertTrue(steps.toString(), steps.count { it == "browser_read_page" } <= 5)
+    }
+
     /** The same page, read whole: what is said about the page itself is not taken back. */
     @Test fun aPageReadWholeNeedsNoSecondLook() {
         BackgroundModeStore(app).setEnabled(false)
@@ -571,5 +611,14 @@ class EnterAcceptance {
             inst.runOnMainSync { overlay.close() }
         }
         assertEquals(emptyList<String>(), cut)
+    }
+
+    private companion object {
+        val BATCHES = """<!doctype html><meta name=viewport content="width=device-width"><title>花期手册</title><h1>花期手册</h1><div id=a></div><script>
+            let n = 0;
+            function more() { for (let i = 0; i < 20 && n < 60; i++) { n++; const p = document.createElement('p'); p.style.minHeight = '90px';
+                p.textContent = '第 ' + n + ' 条：' + (n === 57 ? '这一条的暗号是“蓝风铃”。' : '浇水看盆土，干了再浇。'); a.appendChild(p); } }
+            more(); addEventListener('scroll', () => { if (innerHeight + scrollY >= document.documentElement.scrollHeight - 200) setTimeout(more, 500); });
+            </script>""".trimIndent()
     }
 }

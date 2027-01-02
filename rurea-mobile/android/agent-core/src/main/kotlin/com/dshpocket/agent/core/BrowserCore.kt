@@ -383,8 +383,8 @@ private val browserToolDefinitions =
         Triple(
             "browser_read_page",
             BrowserAction.READ_PAGE,
-            "Read clean page text, tables and stable interactive control refs. whole=true: nothing on this page was left out. " +
-                "Otherwise there may be more further down, in a menu, a footer, a frame or a picture.",
+            "Read clean page text, tables and stable interactive control refs, wherever the page is scrolled to. whole=true: nothing on " +
+                "this page was left out. Otherwise there may be more in a menu, a footer, a frame or a picture, or it loads further down.",
         ),
         Triple("browser_click", BrowserAction.CLICK, "Click a browser control by stable ref."),
         Triple(
@@ -393,7 +393,13 @@ private val browserToolDefinitions =
             "Type into a browser control that is not a credential field. submit=true presses Enter afterwards: use it to start a search " +
                 "instead of putting the address of the results together yourself. In other fields Enter may send, so the user is asked first.",
         ),
-        Triple("browser_scroll", BrowserAction.SCROLL, "Scroll the controlled browser page."),
+        Triple(
+            "browser_scroll",
+            BrowserAction.SCROLL,
+            "Scroll the controlled browser page by one screen. Only needed when a page loads more on the way: browser_read_page also reads what " +
+                "is not on the screen. newText=true: there are words you have not read, read the page again. atEnd=true: this is the end and " +
+                "nothing more came, so stop scrolling.",
+        ),
         Triple(
             "browser_download_to_workspace",
             BrowserAction.DOWNLOAD,

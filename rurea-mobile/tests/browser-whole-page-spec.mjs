@@ -16,6 +16,7 @@ const cases = {
   'what nobody can see does not count': ['<p>绣球</p><nav hidden>更多</nav><iframe hidden></iframe>', true],
   'more further down': [far, false],
   'the same page at its end': [far, true, 'end'],
+  'a box in the page that goes on': ['<div style="height:90vh;overflow:auto"><p style="height:3000px">绣球</p></div>', false],
   'a menu': ['<nav>首页 店员电话</nav><p>绣球</p>', false],
   'a footer': ['<p>绣球</p><footer>退款说明</footer>', false],
   'only the main part was read': ['<div>公告：周三休息</div><main>绣球</main>', false],

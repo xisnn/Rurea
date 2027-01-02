@@ -155,16 +155,26 @@
   const loginWall = login.test(document.title+' '+text) && (controls.some(c=>c.kind==='input') || login.test(document.title));
   const captcha = challenge.test(document.title+' '+text) || nodes.some(el => el.autocomplete === 'one-time-code') ||
     Array.from(document.querySelectorAll('iframe')).some(el => visible(el) && challenge.test(el.title+' '+el.src));
+  // On many phone pages not the page moves, but one large box in it. A body only moves by itself when the page above it is fixed.
+  const page = document.scrollingElement || document.documentElement;
+  const screen = el => (el === page ? innerHeight : el.clientHeight) || 1;
+  const above = el => el === page ? scrollY : el.scrollTop;
+  const below = el => el.scrollHeight - screen(el) - above(el);
+  const movers = () => [page].concat(Array.from(document.querySelectorAll('body,body *')).filter(el => el !== page &&
+    el.scrollHeight > el.clientHeight + 4 && el.clientHeight * 2 >= innerHeight && el.clientWidth * 2 >= innerWidth && el.localName !== 'textarea' &&
+    /auto|scroll/.test(getComputedStyle(el).overflowY) && visible(el) &&
+    (el !== document.body || getComputedStyle(document.documentElement).overflowY !== 'visible')));
   // Is everything on this page in the answer? Text beside the main part, menus, footers, frames, pictures and elements that
   // keep their content to themselves are not read, and a page that is not at its end may load more.
   const whole = () => {
-    const page = document.scrollingElement || document.documentElement;
     const unread = el => el.localName.includes('-') || ['iframe','frame','object','embed','canvas','video','nav','footer'].includes(el.localName) ||
       ['img','svg','picture'].includes(el.localName) && el.getBoundingClientRect().width >= 80 && el.getBoundingClientRect().height >= 40;
-    return root === document.body && text.length < 16000 && nodes.length < 250 && scrollY + innerHeight >= page.scrollHeight - 4 &&
+    return root === document.body && text.length < 16000 && nodes.length < 250 && movers().every(el => below(el) <= 4) &&
       !Array.from(root.querySelectorAll('*')).some(el => unread(el) && visible(el));
   };
+  const words = () => [text, ...controls.map(c => c.label)].join('\n');
   if (request.op === 'page') {
+    if (request.forModel) registry.read = words();
     const tables = Array.from(root.querySelectorAll('table')).filter(visible).slice(0,12).map(table => {
       const rows = Array.from(table.rows).filter(visible).slice(0,80);
       const cells = row => Array.from(row.cells).slice(0,24).map(cell => textOf(cell, 200));
@@ -176,7 +186,14 @@
   }
   if (request.url !== location.href || request.documentId !== registry.documentId) return {error:'BROWSER_STALE_DOCUMENT'};
   if (loginWall || captcha) return {error:'BROWSER_HANDOFF_REQUIRED'};
-  if (request.op==='scroll') { window.scrollBy(0,request.up ? -innerHeight : innerHeight); return {ok:true}; }
+  // 'place' only looks: a list that loads more at its end needs a moment.
+  if (request.op==='scroll' || request.op==='place') {
+    if (request.op === 'scroll') registry.scrolled = words();
+    const el = request.op === 'scroll' && movers().find(el => (request.up ? above(el) : below(el)) > 4);
+    if (el) el.scrollBy({top:request.up ? -screen(el) : screen(el), behavior:'instant'});
+    const left = Math.max(...movers().map(el => below(el) > 4 ? below(el) / screen(el) : 0)), newText = words() !== registry.read;
+    return {ok:true, atEnd:!left, screensBelow:Math.ceil(left * 10) / 10, newText, grew:words() !== registry.scrolled, ...(!newText && whole() ? {whole:true} : {})};
+  }
   const index = controls.findIndex(c=>c.ref===request.ref);
   const control = controls[index], el=nodes[index];
   if (!el || !el.isConnected || el.disabled || Object.keys(control).some(k=>control[k]!==request.identity[k])) return {error:'BROWSER_STALE_CONTROL'};

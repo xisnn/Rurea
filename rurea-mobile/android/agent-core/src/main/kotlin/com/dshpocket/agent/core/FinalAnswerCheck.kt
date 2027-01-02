@@ -85,7 +85,8 @@ class FinalAnswerCheck(
         fun word(name: String) = (answer?.get(name) as? JsonPrimitive)?.contentOrNull
         val tab = (call.arguments["tabId"] as? String ?: word("tabId"))?.let { "tab $it" } ?: lastTab
         lastTab = tab
-        if (call.name == "browser_read_page" && word("whole") == "true") readInPart -= tab else readInPart += tab
+        // A scroll says so too when nothing has come since the page was read.
+        if (call.name in setOf("browser_read_page", "browser_scroll") && word("whole") == "true") readInPart -= tab else readInPart += tab
     }
 
     /** What the model has to look at again before its answer is taken. Asked at most once for each reason. */

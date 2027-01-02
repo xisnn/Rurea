@@ -15,6 +15,9 @@ class AnswerClaimsTest {
         "自营没有。",
         "店里没有符合条件的商品",
         "这款电脑京东不卖了",
+        "这家店不出售仙人掌。",
+        "你问店里卖不卖仙人掌，店里不卖。",
+        "京东没在卖这款。",
         "淘宝上没有同款。",
         "这个型号不存在。",
         "JD's own store does not have the 16GB model.",
@@ -59,6 +62,10 @@ class AnswerClaimsTest {
         "There is no need to log in, and I do not have access to your orders.",
         "其余结果都来自第三方店铺或二手店，因此不算京东自营。",
         "自营的卖完了，卖不出去的会降价。",
+        "店里卖不卖仙人掌，这个页面没有提到，整页只有一则搬家通知，没有商品信息，所以我看不出有没有仙人掌。",
+        "这款出售不出售，要问店家。",
+        "他们卖没卖这款，我看不出来。",
+        "这个型号存不存在，要问店家。",
     )
 
     @Test fun `a page that is said not to have been opened`() {

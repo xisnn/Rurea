@@ -191,6 +191,9 @@ class FinalAnswerCheckTest {
         assertTrue("the shop is more than this page", rejected("店里没有玫瑰。", open, read("a", true)))
         assertTrue("another page came up after it", rejected(claim, open, read("a", true), Triple("browser_click", "a", "{}")))
         assertFalse("and was read too", rejected(claim, open, read("a", true), Triple("browser_type", "a", "{}"), read("a", true)))
+        fun scrolled(whole: Boolean) = Triple("browser_scroll", "a", """{"ok":true,"atEnd":true,"newText":${!whole}${if (whole) ""","whole":true""" else ""}}""")
+        assertFalse("the rest was scrolled through and held nothing new", rejected(claim, open, read("a", false), scrolled(true)))
+        assertTrue("more came on the way", rejected(claim, open, read("a", true), scrolled(false)))
         assertTrue("one of two tabs", rejected(claim, open, read("a", true), read("b", false)))
         assertTrue("a phone is never read whole", rejected(claim, open, read("a", true), Triple("phone_screen", "", "{}")))
     }
