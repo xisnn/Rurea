@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.webkit.*
@@ -182,6 +183,7 @@ class RureaBrowserManager(
             configureArtifact(web, artifact)
             return@ui attach(t)
         }
+        giveSize(web)
         WebViewCompat.addDocumentStartJavaScript(web, expression(JSONObject().put("op", "guard")), setOf("*"))
         web.webViewClient =
             object : WebViewClient() {
@@ -229,6 +231,18 @@ class RureaBrowserManager(
             }
         web.webChromeClient = WebChromeClient()
         attach(t)
+    }
+
+    /**
+     * Nobody looks at the page while she works in it, and a view outside a window has no size: nothing was further down,
+     * scrolling moved nothing and what a page loads on the way never came. As large as the screen until someone opens it.
+     */
+    private fun giveSize(web: WebView) {
+        if (web.parent != null || web.width > 0 && web.height > 0) return
+        val screen = app.resources.displayMetrics
+        val (width, height) = minOf(screen.widthPixels, screen.heightPixels) to maxOf(screen.widthPixels, screen.heightPixels)
+        web.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        web.layout(0, 0, width, height)
     }
 
     private fun attach(t: Tab): Tab {

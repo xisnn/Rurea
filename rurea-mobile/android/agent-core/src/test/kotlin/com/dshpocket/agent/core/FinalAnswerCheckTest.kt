@@ -173,6 +173,28 @@ class FinalAnswerCheckTest {
         assertEquals("nothing was looked at in parts", 2, run(listOf(ok), listOf(claim), tool = "calendar_read", risk = ToolRisk.READ, goal = shop).requests.size)
     }
 
+    /** Found on a phone: a page of one line was read to its end, and the answer was taken back and put together anew. */
+    @Test fun `a page that was read whole needs no second look`() {
+        val claim = "页面上没有其他按钮，也没有下单入口。"
+        fun rejected(answer: String, vararg steps: Triple<String, String, String>): Boolean {
+            val check = FinalAnswerCheck(request = "看看这页") { _, _ -> "" }
+            steps.forEachIndexed { i, (tool, tab, content) ->
+                check.record(ToolCall("c$i", tool, if (tab.isEmpty()) emptyMap() else mapOf("tabId" to tab)), ToolRisk.READ, ToolResult("c$i", tool, ToolStatus.OK, content, ""))
+            }
+            return check.notice(answer) != null
+        }
+        val open = Triple("browser_open", "", """{"tabs":[],"tabId":"a"}""")
+        fun read(tab: String, whole: Boolean) = Triple("browser_read_page", tab, """{"text":"\"whole\":true"${if (whole) ""","whole":true""" else ""}}""")
+        assertFalse(rejected(claim, open, read("a", true)))
+        assertFalse("without a tab it is the one just opened", rejected(claim, open, read("", true)))
+        assertTrue("only a part", rejected(claim, open, read("a", false)))
+        assertTrue("the shop is more than this page", rejected("店里没有玫瑰。", open, read("a", true)))
+        assertTrue("another page came up after it", rejected(claim, open, read("a", true), Triple("browser_click", "a", "{}")))
+        assertFalse("and was read too", rejected(claim, open, read("a", true), Triple("browser_type", "a", "{}"), read("a", true)))
+        assertTrue("one of two tabs", rejected(claim, open, read("a", true), read("b", false)))
+        assertTrue("a phone is never read whole", rejected(claim, open, read("a", true), Triple("phone_screen", "", "{}")))
+    }
+
     /** Found on a phone: a product page had been opened, and the answer said that none was. */
     @Test fun `what was done is not denied`() {
         val claim = "价格都来自列表，我没有点进商品页。"

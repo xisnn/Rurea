@@ -169,6 +169,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         }
 
         internal const val MAX_ELEMENTS = 120
+        private const val WEB_VIEW = "android.webkit.WebView"
         internal const val MAX_DEPTH = 40
         /** Every node counts here, not only controls. JD's front page has 920 for 116 controls: 480 ended halfway down. */
         private const val MAX_NODES = 2_000
@@ -448,6 +449,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         fun visit(
             node: AccessibilityNodeInfo?, depth: Int, clickableParent: Boolean = false, path: String = rootPath,
             parentRegion: ChatHeaderContactExtractor.Region = ChatHeaderContactExtractor.Region.UNKNOWN,
+            insidePage: Boolean = false, parentFillBar: Boolean = false,
         ) {
             if (node == null || ++visited > maxNodes || elements.size >= maxElements || depth > maxDepth ||
                 whole && android.os.SystemClock.elapsedRealtime() > deadline
@@ -477,6 +479,8 @@ class OutpostAccessibilityService : AccessibilityService() {
                     else -> "long text"
                 }
             }
+            val page = insidePage || node.className?.toString() == WEB_VIEW
+            val fillBar = parentFillBar || ScreenSensitivity.isFillBar(foreground, node.viewIdResourceName, page)
             val interesting = text.isNotEmpty() || description.isNotEmpty() ||
                 node.isClickable || node.isEditable || node.isScrollable || node.isPassword || sensitiveData
             if (interesting && node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0) {
@@ -504,12 +508,13 @@ class OutpostAccessibilityService : AccessibilityService() {
                     uniqueId = if (forCapsule && Build.VERSION.SDK_INT >= 33) node.uniqueId else null,
                     chatRegion = region,
                     heading = forCapsule && Build.VERSION.SDK_INT >= 28 && node.isHeading,
+                    fillBar = fillBar,
                 )
             }
             for (index in 0 until node.childCount) {
                 if (truncated) break
                 val child = node.getChild(index)
-                try { visit(child, depth + 1, node.isClickable || clickableParent, path + "/" + index, region) } finally { if (Build.VERSION.SDK_INT < 33) child?.recycle() }
+                try { visit(child, depth + 1, node.isClickable || clickableParent, path + "/" + index, region, page, fillBar) } finally { if (Build.VERSION.SDK_INT < 33) child?.recycle() }
             }
         }
         visit(root, 0)
@@ -532,6 +537,7 @@ class OutpostAccessibilityService : AccessibilityService() {
                     editable = it.editable,
                     clickable = it.clickable,
                     isPassword = it.isPassword,
+                    fillBar = it.fillBar,
                 )
             },
         )

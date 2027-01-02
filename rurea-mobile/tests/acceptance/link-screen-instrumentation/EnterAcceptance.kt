@@ -52,6 +52,8 @@ class EnterAcceptance {
     private val script = CopyOnWriteArrayList<Pair<String, JSONObject>>()
     /** What happens on the phone just before the model's call with this number. */
     private val meanwhile = java.util.concurrent.ConcurrentHashMap<Int, () -> Unit>()
+    /** What the model says, word by word, to the request with this number, whatever the script has next. */
+    private val words = java.util.concurrent.ConcurrentHashMap<Int, String>()
 
     private fun shell(command: String) =
         ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
@@ -90,6 +92,16 @@ class EnterAcceptance {
             val request = JSONObject(String(body)).also(asked::add)
             val done = request.getJSONArray("messages").let { rows -> (0 until rows.length()).count { i -> rows.getJSONObject(i).optString("role") == "tool" } }
             meanwhile.remove(done)?.invoke()
+            words[asked.size - 1]?.let { text ->
+                it.getOutputStream().apply {
+                    write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
+                    fun piece(delta: JSONObject, end: Any) { write(("data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
+                        .put("delta", delta).put("finish_reason", end))) + "\n\n").toByteArray()); flush() }
+                    text.chunked(5).forEach { part -> piece(JSONObject().put("content", part), JSONObject.NULL); SystemClock.sleep(60) }
+                    piece(JSONObject(), "stop"); write("data: [DONE]\n\n".toByteArray()); flush()
+                }
+                return@use
+            }
             val next = script.getOrNull(done)?.let { (tool, arguments) -> tool to arguments.named(request) }
             val delta = if (next == null) JSONObject().put("content", "做完了。") else JSONObject().put("tool_calls", JSONArray().put(JSONObject()
                 .put("index", 0).put("id", "call-$done").put("type", "function")
@@ -100,7 +112,11 @@ class EnterAcceptance {
             visited += path
             "text/html; charset=utf-8" to "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
                 "<form action=/found><input type=search name=q id=search_box placeholder=搜索 style='font-size:24px'></form>" +
-                "<form action=/sent><input name=t id=chat_box placeholder=发消息 style='font-size:24px'></form>"
+                "<form action=/sent><input name=t id=chat_box placeholder=发消息 style='font-size:24px'></form>" +
+                (if (path == "/prices") "<p>玫瑰 · 一束 38 元<p>百合 · 一束 41 元" else "") +
+                (if (path != "/long") "" else (1..60).joinToString("") { "<p>第 $it 行</p>" } + "<p id=more></p><script>let n=0;addEventListener('scroll',()=>{" +
+                    "if(scrollY+innerHeight>=document.documentElement.scrollHeight-20&&n<1){n++;more.textContent='又来了一行'}});" +
+                    "setInterval(()=>{search_box.placeholder='看到 '+innerWidth+'x'+innerHeight+' 在 '+Math.round(scrollY)},50)</script>")
         }
         val bytes = answer.toByteArray()
         it.getOutputStream().apply {
@@ -382,6 +398,92 @@ class EnterAcceptance {
         until("sent") { visited.any { it.startsWith("/sent?t=") } }
         until("the end", 40_000) { !runtime.hasActiveRun() }
         assertEquals("sent once", 1, visited.count { it.startsWith("/sent") })
+    }
+
+    /** Seen in Edge on the K70: a price list with the keyboard open was taken for a payment page. */
+    @Test fun aPriceListWithTheKeyboardOpenIsNoPayment() {
+        BackgroundModeStore(app).setEnabled(false)
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        shell("am start -W -a android.intent.action.VIEW -d http://$host/prices -p $chrome")
+        until("the page") { PhoneBridge.snapshot().elements.any { it.editable && "chat_box" in it.resourceId } }
+        SystemClock.sleep(1_000)
+        val service = requireNotNull(OutpostAccessibilityService.instance)
+        val field = PhoneBridge.snapshot().elements.first { it.editable && "chat_box" in it.resourceId }
+        shell("input tap ${field.bounds.centerX()} ${field.bounds.centerY()}")
+        until("keyboard") { service.keyboardUp() }
+        SystemClock.sleep(2_500)
+        val screen = PhoneBridge.stableSnapshot()
+        val bar = screen.elements.filter { it.fillBar }
+        say("bar ${bar.map { "${it.resourceId}|${it.description}|${it.actionablePayment}" }} reason ${screen.sensitiveReason}")
+        keep("prices.jpg", java.io.ByteArrayOutputStream().also { ui.takeScreenshot().compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray())
+        assertTrue("the prices are on the screen", screen.elements.any { "38 元" in it.text })
+        assertEquals(null, screen.sensitiveReason)
+        // The same screen as it was judged before the repair, to see that this check would notice.
+        val before = com.dshpocket.agent.core.ScreenSensitivity.classify(chrome, app.packageName, false, screen.elements.map {
+            com.dshpocket.agent.core.ScreenSensitivity.Node(it.text, if (it.actionablePayment) "显示已保存的付款方式" else it.description, clickable = it.clickable) })
+        say("before the repair: ${before.sensitiveReason}")
+        assertTrue("nothing in the page is the bar", bar.none { "元" in it.text || it.editable })
+        org.junit.Assume.assumeTrue("this browser shows no payment button there", bar.any { it.actionablePayment })
+        assertEquals("the button itself stays closed", ToolStatus.DENIED, tool("phone_tap", "element" to bar.first { it.actionablePayment }.id).status)
+    }
+
+    /** Seen on the K70: the answer was there, was gone at once, and came back some steps later. The pictures are for the eye. */
+    @Test fun anAnswerThatIsCheckedStaysInPlace() {
+        BackgroundModeStore(app).setEnabled(false)
+        val claim = "绣球一束 68 元，还有 7 束。页面上写着本周营业到周日，周一休息，要买的话周日之前去比较稳妥。店里没有别的花。"
+        val last = "绣球一束 68 元，还有 7 束。页面上写着本周营业到周日。我只看了这一页，别的花没看到，不等于店里没有。"
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/start")
+        script += "browser_read_page" to JSONObject()
+        repeat(2) { script += "browser_read_page" to JSONObject() }
+        fun picture(name: String) = keep(name, java.io.ByteArrayOutputStream().also { ui.takeScreenshot().compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray())
+        words[3] = claim
+        meanwhile[3] = { SystemClock.sleep(1_500); picture("check-1.jpg"); SystemClock.sleep(1_500) }
+        meanwhile[4] = { SystemClock.sleep(1_000); picture("check-2.jpg") }
+        words[6] = last
+        val runtime = AgentRuntime.get(app, AgentRuntime.get(app).createSession("enter").getString("activeSessionId"))
+        shell("am start -W -n ${app.packageName}/com.dshpocket.SplashActivity")
+        SystemClock.sleep(7_000)
+        val film = thread { shell("screenrecord --bit-rate 8000000 --time-limit 25 /data/local/tmp/check.mp4") }
+        SystemClock.sleep(1_000)
+        asked.clear() // The app itself asked a few things while it opened.
+        runtime.startCloud("看看这家花店有什么")
+        until("the end", 40_000) { asked.size == 7 && !runtime.hasActiveRun() }
+        SystemClock.sleep(1_500); picture("check-3.jpg")
+        film.join()
+        assertEquals(1, runtime.snapshot().optInt("repliesRejected"))
+    }
+
+    /** Nobody looks at the browser while she works in it. The page had no height then, and scrolling moved nothing. */
+    @Test fun aPageNobodyLooksAtCanBeScrolled() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/long")
+        script += "browser_read_page" to JSONObject()
+        repeat(8) { script += "browser_scroll" to JSONObject().put("direction", "down") }
+        script += "browser_read_page" to JSONObject()
+        val runtime = run("看看这一页有什么")
+        until("the end", 40_000) { asked.size >= 13 && !runtime.hasActiveRun() }
+        val pages = receipts().filter { "\"controls\"" in it }.map(::JSONObject)
+        val seen = pages.map { it.getJSONArray("controls").getJSONObject(0).getString("label") }
+        say("seen $seen whole ${pages.map { it.optBoolean("whole") }} more ${pages.map { "又来了一行" in it.getString("text") }}")
+        assertTrue(seen.toString(), !seen[0].startsWith("看到 0x") && "x0 " !in seen[0] && seen[0] != seen[1])
+        assertEquals(listOf(false, true), pages.map { it.optBoolean("whole") })
+        assertTrue("what comes late was loaded", "又来了一行" in pages[1].getString("text"))
+    }
+
+    /** The same page, read whole: what is said about the page itself is not taken back. */
+    @Test fun aPageReadWholeNeedsNoSecondLook() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/start")
+        script += "browser_read_page" to JSONObject()
+        words[3] = "这页有两个输入框。页面上没有其他按钮或链接，也没有下单入口。"
+        val runtime = run("看看这一页有什么")
+        until("the end", 40_000) { asked.size >= 4 && !runtime.hasActiveRun() }
+        assertTrue(receipts().last(), "\"whole\":true" in receipts().last())
+        assertEquals("answered at once", 4, asked.size)
+        assertEquals(0, runtime.snapshot().optInt("repliesRejected"))
     }
 
     @Test fun theBackgroundScreenTheUserNamedIsUsed() {

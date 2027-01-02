@@ -296,6 +296,7 @@ object BrowserPageExtractor {
             put("text", page.text("text", 16000))
             put("loginWall", page.flag("loginWall"))
             put("captcha", page.flag("captcha"))
+            if (page.flag("whole")) put("whole", true)
             putJsonArray("tables") {
                 for (entry in page["tables"]!!.jsonArray.take(12)) addJsonObject {
                     val table = entry.jsonObject
@@ -382,7 +383,8 @@ private val browserToolDefinitions =
         Triple(
             "browser_read_page",
             BrowserAction.READ_PAGE,
-            "Read clean page text, tables and stable interactive control refs.",
+            "Read clean page text, tables and stable interactive control refs. whole=true: nothing on this page was left out. " +
+                "Otherwise there may be more further down, in a menu, a footer, a frame or a picture.",
         ),
         Triple("browser_click", BrowserAction.CLICK, "Click a browser control by stable ref."),
         Triple(

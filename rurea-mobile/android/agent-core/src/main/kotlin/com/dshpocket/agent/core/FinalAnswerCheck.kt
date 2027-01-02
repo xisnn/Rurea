@@ -1,5 +1,10 @@
 package com.dshpocket.agent.core
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+
 /**
  * "It is done" is only the model's word. Actions of the running task that never came back with a success receipt are
  * kept here: the last answer is sent back once with the list, and if it still does not mention them the app adds a
@@ -34,6 +39,10 @@ class FinalAnswerCheck(
     private var acted = false
     /** A screen, a page or search results were read: always a part, and it is not known how much is missing. */
     private var looked = false
+    /** What was not read to its end since it last changed: tabs of Rurea's own browser, and always a phone or a search. */
+    private val readInPart = mutableSetOf<String>()
+    /** A call without a tab means the one used last. */
+    private var lastTab = ""
     private var claimsAsked = false
     private val aboutEarlier = ASKS_ABOUT_EARLIER.containsMatchIn(request)
     /** “帮我记着” with a day in it. Without a day it is a note for the memory, which needs no tool. */
@@ -45,7 +54,7 @@ class FinalAnswerCheck(
 
     fun record(call: ToolCall, risk: ToolRisk, result: ToolResult) {
         acted = true
-        if (call.name in LOOKS && result.status == ToolStatus.OK) looked = true
+        if (result.status == ToolStatus.OK) noteLook(call, result)
         if (call.name == RememberDayTool.NAME && result.status == ToolStatus.OK && result.content.startsWith("NOT_")) cardMade = true
         if (call.name.startsWith("miniapp")) miniApp = true
         val app = call.arguments["miniappId"] as? String
@@ -63,6 +72,20 @@ class FinalAnswerCheck(
             result.content == HalfSaid.REFUSED -> State.TO_ASK
             else -> State.FAILED
         }
+    }
+
+    private fun noteLook(call: ToolCall, result: ToolResult) {
+        if (call.name in LOOKS) looked = true
+        if (!call.name.startsWith("browser_")) {
+            if (call.name in LOOKS) readInPart += call.name
+            return
+        }
+        if (call.name == "browser_list_tabs" || call.name == "browser_close_tab") return
+        val answer = runCatching { Json.parseToJsonElement(result.content).jsonObject }.getOrNull()
+        fun word(name: String) = (answer?.get(name) as? JsonPrimitive)?.contentOrNull
+        val tab = (call.arguments["tabId"] as? String ?: word("tabId"))?.let { "tab $it" } ?: lastTab
+        lastTab = tab
+        if (call.name == "browser_read_page" && word("whole") == "true") readInPart -= tab else readInPart += tab
     }
 
     /** What the model has to look at again before its answer is taken. Asked at most once for each reason. */
@@ -94,7 +117,7 @@ class FinalAnswerCheck(
     }
 
     private fun claims(answer: String, last: Boolean): List<Claim> = listOfNotNull(
-        Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer) },
+        Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer, wholePage = readInPart.isEmpty()) },
         Claim.NOT_OPENED.takeIf { !trail?.openings.isNullOrEmpty() && AnswerClaims.deniesOpening(answer) && !AnswerClaims.tellsOfOpening(answer) },
         Claim.NOT_IN_CART.takeIf { hides(answer, BrowsingTrail.Button.CART) },
         Claim.NOT_ORDERED.takeIf { hides(answer, BrowsingTrail.Button.ORDER) },

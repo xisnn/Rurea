@@ -63,7 +63,7 @@ const EXPECTED = {
   'TcpKeepalivePolicyTest.kt': 7,
   'ScrollFallbackPolicyTest.kt': 10,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
-  'BrowserCoreTest.kt': 15,
+  'BrowserCoreTest.kt': 16,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 21,
@@ -139,7 +139,7 @@ const EXPECTED = {
   'AgentTouchFeedbackTest.kt': 3,
   // R16：敏感边界重构（单节点脱敏 vs 真敏感分级）/敏感页逃离/元素微变重定位/
   // 三层点击兜底决策/完全访问三档自主（支付·密码·自身写操作铁律恒硬拒）。
-  'ScreenSensitivityTest.kt': 11,
+  'ScreenSensitivityTest.kt': 12,
   'SensitiveEscapePolicyTest.kt': 4,
   'ElementRelocatorTest.kt': 5,
   'TapFallbackDecisionTest.kt': 4,
@@ -191,9 +191,9 @@ const EXPECTED = {
   'DuplexVoiceTest.kt': 9,
   'ToolPacksAndHistoryTest.kt': 16,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 16,
+  'FinalAnswerCheckTest.kt': 17,
   'BrowsingTrailTest.kt': 8,
-  'AnswerClaimsTest.kt': 6,
+  'AnswerClaimsTest.kt': 7,
   'OutgoingPrivacyTest.kt': 5,
   'ProductNamesTest.kt': 3,
   'RecallResultTest.kt': 11,

@@ -28,6 +28,8 @@ data class PhoneElement(
     val uniqueId: String? = null,
     val chatRegion: ChatHeaderContactExtractor.Region = ChatHeaderContactExtractor.Region.UNKNOWN,
     val heading: Boolean = false,
+    /** On the bar a browser puts above the keyboard. Its buttons are not part of the page. */
+    val fillBar: Boolean = false,
 ) {
     val masked get() = ScreenSensitivity.MASK in listOf(text, description, hintText)
 }

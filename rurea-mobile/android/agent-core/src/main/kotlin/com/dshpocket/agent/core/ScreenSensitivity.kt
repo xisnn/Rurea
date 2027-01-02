@@ -25,6 +25,8 @@ object ScreenSensitivity {
         val editable: Boolean = false,
         val clickable: Boolean = false,
         val isPassword: Boolean = false,
+        /** On the bar a browser puts above the keyboard, see [isFillBar]. */
+        val fillBar: Boolean = false,
     )
 
     data class Verdict(
@@ -58,6 +60,14 @@ object ScreenSensitivity {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Chrome, Edge and their relatives put a bar with "show saved payment methods" above the keyboard, whatever page is open.
+     * With a price on that page it looked like a payment (seen in Edge on a phone, on a price list). Only the browser itself
+     * counts: a page can give its own elements any name, so nothing inside the page is ever [Node.fillBar].
+     */
+    fun isFillBar(packageName: String?, viewId: String?, insidePage: Boolean): Boolean =
+        !insidePage && packageName != null && viewId == "$packageName:id/keyboard_accessory"
+
     /** Sales counts on product cards are not payment wording. */
     private fun visibleText(node: Node): String =
         "${SalesCountText.strip(node.text)} ${SalesCountText.strip(node.description)}"
@@ -83,7 +93,7 @@ object ScreenSensitivity {
         val paymentInteraction = nodes.any { node ->
             node.clickable && !node.editable && (
                 SensitiveWordMatch.anySensitive(visibleText(node), PAYMENT_CONFIRM_KEYWORDS) ||
-                    (amountPresent && SensitiveWordMatch.anySensitive(visibleText(node), PAYMENT_CLICK_KEYWORDS))
+                    (amountPresent && !node.fillBar && SensitiveWordMatch.anySensitive(visibleText(node), PAYMENT_CLICK_KEYWORDS))
                 )
         }
         if (paymentInteraction) return Verdict("payment confirmation", emptySet())

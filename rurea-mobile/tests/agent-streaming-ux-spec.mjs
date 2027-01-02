@@ -620,10 +620,74 @@ test('what was said last stays on screen until the next words come', async () =>
 
   // A message sent in between is saved together with what was said before it: a new bubble, or it would be there twice.
   const screen = fs.readFileSync(new URL('../src/screens/AgentButlerScreen.tsx', import.meta.url), 'utf8');
-  // An answer that did not pass the check is void. Seen on the K70: "I opened the page" stayed there for the whole run.
-  assert.match(screen, /const streamScope = `\$\{snapshot\?\.runId \?\? ''\}:\$\{userMessageCount\}:\$\{snapshot\?\.repliesRejected \?\? 0\}`/);
+  assert.match(screen, /const streamScope = `\$\{snapshot\?\.runId \?\? ''\}:\$\{userMessageCount\}`/);
   const feed = fs.readFileSync(new URL('../src/screens/AgentButlerFeed.tsx', import.meta.url), 'utf8');
   assert.match(feed, /<AgentStreamingReply\s+key=\{streamScope\}/);
+});
+
+// Seen on the K70: an answer was there, was gone at once, and came back after some more steps. Left as it was it would be
+// taken for the final word, so it stays where it is, faded, and the line above says that it is being checked.
+test('an answer that is being checked stays in place, faded, until other words come', async () => {
+  const bubble = (mode, targetText, rejected) => ({ visible: true, mode, statusLabel: '执行中 · 第 9 步', targetText, showCursor: mode === 'streaming', canStop: true, rejected });
+  const props = (...state) => ({
+    bubble: bubble(...state), latestEventSummary: '读取网页', active: true, stopDisabled: false, reduceMotion: false, settledLabel: 'Rurea', onStop() {}, onAdvance() {},
+  });
+  const start = async () => {
+    const made = componentHarness('components/AgentStreamingReply.tsx', 'AgentStreamingReply', props('working', '', 0), {
+      './AgentStreamingBubble': { AgentStreamingBubble: 'AgentStreamingBubble' },
+      'react-native': { AppState: { currentState: 'active' } },
+    });
+    await watch(made, 'working', '', 0);
+    return made;
+  };
+  const watch = async (h, ...state) => {
+    const frames = [];
+    for (let still = 0; still < 3;) {
+      h.render(props(...state));
+      const cleanups = h.effects.map((run) => run());
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      cleanups.forEach((cleanup) => cleanup?.());
+      const shown = h.nodes().find((node) => node.type === 'AgentStreamingBubble')?.props;
+      const frame = shown ? { text: shown.text, checking: shown.checking, label: shown.statusLabel, cursor: shown.showCursor } : null;
+      still = JSON.stringify(frame) === JSON.stringify(frames.at(-1)) ? still + 1 : 0;
+      if (!still) frames.push(frame);
+    }
+    return frames;
+  };
+  const claim = '绣球一束 68 元。页面上没有别的按钮。', label = '下面这段还在核对，可能会改';
+  const waiting = { text: claim, checking: true, label, cursor: false };
+
+  const h = await start();
+  assert.equal((await watch(h, 'streaming', claim, 0)).at(-1).text, claim);
+  assert.deepEqual(await watch(h, 'working', '', 1), [waiting], 'the same words in the same place');
+  assert.deepEqual(await watch(h, 'working', '', 1), [waiting], 'also through the next steps');
+  const other = '绣球一束 68 元。我只看了这一页。';
+  const typed = await watch(h, 'streaming', other, 1);
+  assert.ok(typed.every((frame) => !frame.checking && other.startsWith(frame.text)), 'other words take over');
+  assert.equal(typed.at(-1).text, other);
+  assert.deepEqual((await watch(h, 'working', '', 1)).map((frame) => [frame.text, frame.checking]), [[other, false]], 'an ordinary step fades nothing');
+
+  // Sent again unchanged: it does not shrink to one letter to be typed a second time.
+  const again = await start();
+  await watch(again, 'streaming', claim, 0);
+  await watch(again, 'working', '', 1);
+  for (const part of [claim.slice(0, 1), claim.slice(0, 9), claim]) assert.deepEqual(await watch(again, 'streaming', part, 1), [waiting], part);
+  const longer = `${claim}这页我读到底了。`;
+  const grown = await watch(again, 'streaming', longer, 1);
+  assert.ok(grown.every((frame) => frame.text.startsWith(claim) && !frame.checking), 'goes on from where it stood');
+  assert.equal(grown.at(-1).text, longer);
+
+  // Over or stopped: what was not confirmed is not left behind as an answer.
+  for (const mode of ['settling', 'stopping']) {
+    const end = await start();
+    await watch(end, 'streaming', claim, 0);
+    await watch(end, 'working', '', 1);
+    assert.ok(!(await watch(end, mode, '', 1)).at(-1)?.text, mode);
+  }
+  const bubbleSource = fs.readFileSync(new URL('../src/components/AgentStreamingBubble.tsx', import.meta.url), 'utf8');
+  assert.match(bubbleSource, /accessibilityLiveRegion="polite" style=\{checking \? styles\.muted : null\}/);
+  const running = makeSnapshot({ runId: 'run-1', phase: 'running', streamText: null, repliesRejected: 2 });
+  assert.equal(resolveStreamingBubble({ snapshot: running, thread: [], backgroundPermissionMissing: false }).rejected, 2);
 });
 
 test('a rejected answer changes the count on its way to the screen, an ordinary step does not', () => {

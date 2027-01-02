@@ -23,6 +23,16 @@ class AnswerClaimsTest {
         "公式ストアでは16GBモデルは販売されていません。",
     )
 
+    /** The words of a real answer on a phone, after the whole page had been read. */
+    @Test fun `a page read to its end may be said to lack something`() {
+        for (answer in listOf("页面上没有其他按钮或链接，也没有下单入口。", "网页里没有价格。", "There is no order button on this page.")) {
+            assertEquals(answer, true, AnswerClaims.saysAbsent(answer))
+            assertEquals(answer, false, AnswerClaims.saysAbsent(answer, wholePage = true))
+        }
+        for (answer in listOf("店里没有玫瑰。", "页面上没有玫瑰，店里也没有这个款。", "这个型号不存在。", "There are no roses in the shop."))
+            assertEquals(answer, true, AnswerClaims.saysAbsent(answer, wholePage = true))
+    }
+
     @Test fun `what was not seen, and what the page says itself`() = absent(
         false,
         "在三屏之内，我没有看到 Apple 京东自营的 16GB+256GB Mac mini M6。",

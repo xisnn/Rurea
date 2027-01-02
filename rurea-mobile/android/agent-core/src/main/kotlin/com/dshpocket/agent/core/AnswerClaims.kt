@@ -5,8 +5,15 @@ package com.dshpocket.agent.core
  * [FinalAnswerCheck] compares it with the [BrowsingTrail] before it says anything.
  */
 internal object AnswerClaims {
-    /** "The shop does not have it", without a word about how far the list was read. */
-    fun saysAbsent(answer: String): Boolean = sentences(answer).any { ABSENT.containsMatchIn(it) && !AS_FAR_AS_SEEN.containsMatchIn(it) }
+    /**
+     * "The shop does not have it", without a word about how far the list was read.
+     * [wholePage]: every page was read to its end. Then "there is no such button on the page" is simply true, but
+     * what a shop has is still more than one page can tell.
+     */
+    fun saysAbsent(answer: String, wholePage: Boolean = false): Boolean = sentences(answer).any { sentence ->
+        !AS_FAR_AS_SEEN.containsMatchIn(sentence) &&
+            ABSENT.findAll(sentence).any { !wholePage || !ABOUT_THE_PAGE.containsMatchIn(sentence.substring(it.range.first)) }
+    }
 
     /** "I did not open a product page." Not "I did not open every one": that one may well be true. */
     fun deniesOpening(answer: String): Boolean = sentences(answer).any(::deniesOpeningHere)
@@ -42,6 +49,9 @@ internal object AnswerClaims {
             "(?:取り扱い|販売|出品|掲載)(?:は|が)?(?:ありません|していません|されていません)|売っていません|存在しません|" +
             "(?:商品|モデル|構成|選択肢|製品)(?:は|が)(?:ありません|ないです)",
     )
+
+    /** Read from the words that say "not there": the page itself is meant, and not the shop behind it. */
+    private val ABOUT_THE_PAGE = Regex("^(?:网页|页面|(?i:there\\b[^.!?\\n]{0,60}\\bon (?:the|this) (?:web ?)?page\\b))")
 
     /** Words that already say it is about what was seen, or that the page itself says so. */
     private val AS_FAR_AS_SEEN = Regex(

@@ -4741,5 +4741,6 @@
 ["这里不是搜索框，打完字按回车要先问你：{0}", "This is not a search box, so pressing Enter after typing needs your OK: {0}", "検索欄ではないので、入力後の Enter は先に確認します：{0}"],
 ["一个没有名字的输入框", "An input field without a name", "名前のない入力欄"],
 ["框里已经写着", "Already in it", "すでに入っている文字"],
-["这里不是搜索框，打完字按回车要先问你", "This is not a search box, so pressing Enter after typing needs your OK", "検索欄ではないので、入力後の Enter は先に確認します"]
+["这里不是搜索框，打完字按回车要先问你", "This is not a search box, so pressing Enter after typing needs your OK", "検索欄ではないので、入力後の Enter は先に確認します"],
+["下面这段还在核对，可能会改", "Still checking the text below, it may change", "下の文はまだ確認中で、変わることがあります"]
 ]

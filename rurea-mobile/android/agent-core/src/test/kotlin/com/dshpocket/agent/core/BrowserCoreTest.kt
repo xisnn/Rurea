@@ -272,6 +272,14 @@ class BrowserCoreTest {
     }
 
     @Test
+    fun onlyAPageThatWasReadWholeSaysSo() {
+        fun read(extra: String) = BrowserPageExtractor.project(
+            """{"url":"https://example.com/","documentId":"d","title":"t","text":"x","tables":[],"controls":[]$extra}""").toString()
+        assertTrue("\"whole\":true" in read(""","whole":true"""))
+        for (extra in listOf("", ""","whole":false""")) assertFalse(extra, "whole" in read(extra))
+    }
+
+    @Test
     fun enterIsFreeInASearchBoxOnly() {
         fun enter(mode: BrowserMode, search: Boolean, text: String = "绣球", label: String = "搜索花名") = BrowserSecurityPolicy.decide(
             mode, BrowserAction.TYPE, control = BrowserControl("r1", "input", label, type = "text", search = search), outgoing = text, enter = true)

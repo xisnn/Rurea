@@ -709,9 +709,8 @@ export function AgentButlerScreen({
     [snapshot, thread, backgroundPermissionMissing],
   );
   // 一条用户消息（含插话）换一个新气泡；同一条消息里的各步共用一个，上一句才留得住。
-  // 没通过核查的回答也换新气泡：那段话已经作废，不能留在屏幕上。
   const userMessageCount = useMemo(() => thread.filter((message) => message.role === 'user').length, [thread]);
-  const streamScope = `${snapshot?.runId ?? ''}:${userMessageCount}:${snapshot?.repliesRejected ?? 0}`;
+  const streamScope = `${snapshot?.runId ?? ''}:${userMessageCount}`;
   const liveDeliverableCount = streamingBubble.deliverables?.length ?? 0;
 
   const showWelcome =

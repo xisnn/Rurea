@@ -155,6 +155,15 @@
   const loginWall = login.test(document.title+' '+text) && (controls.some(c=>c.kind==='input') || login.test(document.title));
   const captcha = challenge.test(document.title+' '+text) || nodes.some(el => el.autocomplete === 'one-time-code') ||
     Array.from(document.querySelectorAll('iframe')).some(el => visible(el) && challenge.test(el.title+' '+el.src));
+  // Is everything on this page in the answer? Text beside the main part, menus, footers, frames, pictures and elements that
+  // keep their content to themselves are not read, and a page that is not at its end may load more.
+  const whole = () => {
+    const page = document.scrollingElement || document.documentElement;
+    const unread = el => el.localName.includes('-') || ['iframe','frame','object','embed','canvas','video','nav','footer'].includes(el.localName) ||
+      ['img','svg','picture'].includes(el.localName) && el.getBoundingClientRect().width >= 80 && el.getBoundingClientRect().height >= 40;
+    return root === document.body && text.length < 16000 && nodes.length < 250 && scrollY + innerHeight >= page.scrollHeight - 4 &&
+      !Array.from(root.querySelectorAll('*')).some(el => unread(el) && visible(el));
+  };
   if (request.op === 'page') {
     const tables = Array.from(root.querySelectorAll('table')).filter(visible).slice(0,12).map(table => {
       const rows = Array.from(table.rows).filter(visible).slice(0,80);
@@ -163,7 +172,7 @@
       const hasHeader = first && Array.from(first.cells).every(cell => cell.tagName==='TH');
       return {headers:hasHeader ? cells(first) : [], rows:(hasHeader ? rows.slice(1) : rows).map(cells)};
     });
-    return {documentId:registry.documentId,url:location.href, title:compact(document.title), text, controls, tables, loginWall, captcha};
+    return {documentId:registry.documentId,url:location.href, title:compact(document.title), text, controls, tables, loginWall, captcha, whole:whole()};
   }
   if (request.url !== location.href || request.documentId !== registry.documentId) return {error:'BROWSER_STALE_DOCUMENT'};
   if (loginWall || captcha) return {error:'BROWSER_HANDOFF_REQUIRED'};
