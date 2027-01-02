@@ -271,6 +271,10 @@ object BrowserSecurityPolicy {
 
 /** Parse only the bounded DOM projection. Form values never enter a tool response. */
 object BrowserPageExtractor {
+    /** One more than the page script names: the one that is meant may come on top. */
+    private const val MAX_CONTROLS = 1501
+    private val UNREAD = listOf("folded section", "further down", "beside the main part", "menu", "footer", "picture", "video", "frame", "more than can be listed", "other")
+
     private fun JsonObject.text(key: String, limit: Int) =
         (get(key) as? JsonPrimitive)?.contentOrNull.orEmpty().take(limit)
 
@@ -298,9 +302,11 @@ object BrowserPageExtractor {
             put("text", page.text("text", 200_000))
             put("loginWall", page.flag("loginWall"))
             put("captcha", page.flag("captcha"))
-            for (name in listOf("whole", "textCut")) if (page.flag(name)) put(name, true)
+            if (page.flag("textCut")) put("textCut", true)
+            // Only words that are known: the page itself must not be able to say something here.
+            (page["unread"] as? JsonArray)?.let { kinds -> put("unread", JsonArray(UNREAD.filter { JsonPrimitive(it) in kinds }.map(::JsonPrimitive))) }
             page.number("moreControls")?.let { put("moreControls", it) }
-            (page["places"] as? JsonArray)?.let { places -> put("places", JsonArray(places.take(250).map { JsonPrimitive((it as? JsonPrimitive)?.intOrNull ?: 0) })) }
+            (page["places"] as? JsonArray)?.let { places -> put("places", JsonArray(places.take(MAX_CONTROLS).map { JsonPrimitive((it as? JsonPrimitive)?.intOrNull ?: 0) })) }
             putJsonArray("tables") {
                 for (entry in page["tables"]!!.jsonArray.take(12)) addJsonObject {
                     val table = entry.jsonObject
@@ -310,7 +316,7 @@ object BrowserPageExtractor {
                 }
             }
             putJsonArray("controls") {
-                for (entry in page["controls"]!!.jsonArray.take(250)) addJsonObject {
+                for (entry in page["controls"]!!.jsonArray.take(MAX_CONTROLS)) addJsonObject {
                     val c = entry.jsonObject
                     val secret =
                         c.flag("isPassword") ||
@@ -328,7 +334,7 @@ object BrowserPageExtractor {
                     put("filled", if (secret || filled == null) JsonNull else JsonPrimitive(filled))
                     put("submit", c.flag("submit"))
                     put("payment", c.flag("payment"))
-                    if (c.flag("search")) put("search", true)
+                    for (name in listOf("search", "folded")) if (c.flag(name)) put(name, true)
                     for (field in listOf("href", "destination")) {
                         val address = c.text(field, 4096)
                         put(field, if (address.isEmpty()) JsonNull else JsonPrimitive(address))
@@ -378,6 +384,9 @@ interface BrowserToolHost {
     fun call(action: BrowserAction, call: ToolCall, approved: Boolean = false): ToolOutput
 }
 
+/** Seen on a phone: "(whole: true, atEnd: true)" in an answer to the user. */
+private const val IN_PLAIN_WORDS = "These names are for you: tell the user in plain words."
+
 private val browserToolDefinitions =
     listOf(
         Triple(
@@ -389,9 +398,10 @@ private val browserToolDefinitions =
             "browser_read_page",
             BrowserAction.READ_PAGE,
             "Read clean page text, tables and stable interactive control refs, wherever the page is scrolled to. A long page comes in parts, " +
-                "each with the controls that stand in its text, menus and footers last: nextPart is the part to ask for next if you need more. " +
-                "A flag that is missing is false. An address that ends in … is shortened: click its ref instead. whole=true: you have read all " +
-                "parts and nothing was left out. Otherwise there may be more in a menu, a footer, a frame or a picture, or it loads further down.",
+                "each with the controls that stand in its text, menus and footers last. nextPart is the part to ask for next if you need more. " +
+                "folded=true: a closed section, its words are not in the text; click it and read again. A flag that is missing is false. An address that ends in … is shortened: click its ref instead. whole=true: you have read all " +
+                "parts and nothing was left out. Otherwise unread names where there may be more; \"further down\" only means that the page was " +
+                "not scrolled to its end, where some pages load more. $IN_PLAIN_WORDS",
         ),
         Triple("browser_click", BrowserAction.CLICK, "Click a browser control by stable ref."),
         Triple(
@@ -403,9 +413,10 @@ private val browserToolDefinitions =
         Triple(
             "browser_scroll",
             BrowserAction.SCROLL,
-            "Scroll the controlled browser page by one screen. Only needed when a page loads more on the way: browser_read_page also reads what " +
-                "is not on the screen. newText=true: there are words you have not read, read the page again. atEnd=true: this is the end and " +
-                "nothing more came, so stop scrolling.",
+            "Scroll the controlled browser page up or down by one screen, or with direction=end to its end in one call. browser_read_page also " +
+                "reads what is not on the screen, so this is only needed where a page loads more: direction=end shows whether it does. " +
+                "newText=true: there are words you have not read, read the page again. atEnd=true: this is the end and nothing more came, " +
+                "so stop scrolling. $IN_PLAIN_WORDS",
         ),
         Triple(
             "browser_download_to_workspace",
@@ -446,7 +457,7 @@ private fun Triple<String, BrowserAction, String>.toolSpec(): ToolSpec {
     if (second == BrowserAction.READ_PAGE)
         properties["part"] = mapOf("type" to "integer", "minimum" to 1, "description" to "Part of a long page, from nextPart of the last answer. Left out: the first.")
     if (second == BrowserAction.SCROLL)
-        properties["direction"] = mapOf("type" to "string", "enum" to listOf("up", "down"))
+        properties["direction"] = mapOf("type" to "string", "enum" to listOf("down", "up", "end"))
     if (second == BrowserAction.DOWNLOAD) {
         input("ref", "Download link reference from browser_read_page.", false)
         input("url", "HTTP or HTTPS file URL, when supplied in place of a link reference.", false)

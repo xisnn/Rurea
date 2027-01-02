@@ -198,6 +198,20 @@ class FinalAnswerCheckTest {
         assertTrue("a phone is never read whole", rejected(claim, open, read("a", true), Triple("phone_screen", "", "{}")))
     }
 
+    /** The words of a real answer on a phone. */
+    @Test fun `names of the program do not reach the user`() {
+        fun said(answer: String, tool: String = "browser_read_page") = FinalAnswerCheck(request = "看看这页") { _, _ -> "" }.apply {
+            record(ToolCall("c", tool, mapOf("tabId" to "a")), ToolRisk.READ, ToolResult("c", tool, ToolStatus.OK, """{"text":"x","whole":true}""", ""))
+        }.close(answer)
+        assertEquals("页面显示的内容已全部读完。", said("页面显示的内容已全部读完（`whole: true`，`atEnd: true`）。"))
+        assertEquals("读到底了，共 60 条。", said("读到底了 (atEnd=true, \"screensBelow\": 0)，共 60 条。"))
+        assertEquals("It is all read.", said("It is all read (whole: true and newText: false)."))
+        for (kept in listOf("第 57 条（暗号：蓝风铃）。", "价格是 38 元（一束）。", "He told the whole (true) story.", "（whole: true 的意思是读完了）", "```\nread(whole: true)\n```"))
+            assertEquals(kept, said(kept))
+        assertEquals("code stays, words do not", "读完了。\n```\n(whole: true)\n```\n好了。", said("读完了（whole: true）。\n```\n(whole: true)\n```\n好了（atEnd: true）。"))
+        assertEquals("nobody looked at a page", "参数（whole: true）", said("参数（whole: true）", "workspace_read"))
+    }
+
     /** Found on a phone: a product page had been opened, and the answer said that none was. */
     @Test fun `what was done is not denied`() {
         val claim = "价格都来自列表，我没有点进商品页。"

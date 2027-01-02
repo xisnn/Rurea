@@ -59,6 +59,16 @@ class PhaseR5HarnessHardeningTest {
         assertTrue(report.tokensAfter < report.tokensBefore)
     }
 
+    /** Seen on a phone: "DENIED … do not repeat the denied call" for a button that was only numbered anew. */
+    @Test
+    fun `a page that changed is to be read again and is no refusal`() {
+        fun hint(tool: String, content: String) = ToolRecoveryPolicy.formatToolFeedback(ToolCall("c", tool, emptyMap()), null, ToolResult("c", tool, ToolStatus.DENIED, content, ""), emptyList(), 1)
+        for (code in listOf("BROWSER_CONTROL_NOT_FOUND: 浏览器拒绝此操作", "BROWSER_STALE_DOCUMENT", "BROWSER_STALE_CONTROL", "BROWSER_PAGE_CHANGED_READ_AGAIN"))
+            hint("browser_click", code).let { assertTrue(it, "browser_read_page" in it && "Do not repeat" !in it) }
+        for (code in listOf("PAYMENT_HARD_DENIED", "PASSWORD_FIELD_DENIED", "BROWSER_URL_DENIED", "approval rejected: BROWSER_STALE_CONTROL"))
+            hint("browser_click", code).let { assertTrue(it, "browser_read_page" !in it) }
+    }
+
     /** Found with a long page read in parts: with a small window the part that had just come was cut before the model read it. */
     @Test
     fun `a result the model has not read yet is only cut when nothing else helps`() {

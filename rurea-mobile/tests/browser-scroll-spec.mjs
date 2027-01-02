@@ -20,6 +20,10 @@ const cases = {
   'unread, but nothing came since': [rows, [...Array(9).fill('down'), 'place'], {atEnd: true, newText: true, grew: false}],
   'unread, and more came since': [rows, [...Array(9).fill('down'), 'more', 'place'], {atEnd: false, newText: true, grew: true}],
   'looking does not scroll': [rows, ['read', 'place'], {atEnd: false, moved: false}],
+  'two screens in one step': [rows, ['read', 'down', 'up', 'two'], {moved: true, screens: 2}],
+  'a picture that came late is nothing to read': ['<p>花</p><a href="/a"><img width="20" height="20"></a>' + rows, ['read', 'picture', 'down'], {newText: false}],
+  'a button back to the top is nothing to read': [rows, ['read', 'top', 'down'], {newText: false}],
+  'a new link is': ['<p>花</p><a href="/a">一</a>' + rows, ['read', 'link', 'down'], {newText: true}],
   'up again': [rows, ['read', 'down', 'up'], {atEnd: false, moved: false}],
   'a page that glides': ['<style>html{scroll-behavior:smooth}</style>' + rows, ['read', 'down'], {moved: true}],
   'a menu is never read, so not whole': ['<nav>首页</nav><p>花</p>', ['read', 'down'], {atEnd: true, newText: false, whole: undefined}],
@@ -45,10 +49,13 @@ const seen = ${JSON.stringify(Object.values(cases))}.map(([html, steps], i) => {
   let page = run(key, {op: 'page'}), answer = {};
   for (const step of steps) {
     if (step === 'read') page = run(key, {op: 'page', forModel: true});
+    else if (step === 'picture') document.querySelector('img').alt = '牡丹';
+    else if (step === 'top') document.body.insertAdjacentHTML('beforeend', '<a href="#" role="button" aria-label="回到顶部" style="position:fixed;bottom:0"><svg width="20" height="20"></svg></a>');
+    else if (step === 'link') document.querySelector('a').insertAdjacentHTML('afterend', '<a href="/b"><svg width="20" height="20"></svg></a>');
     else if (step === 'more') document.body.insertAdjacentHTML('beforeend', '<p style="height:900px">又来了一行</p>');
-    else answer = run(key, {op: step === 'place' ? 'place' : 'scroll', up: step === 'up', url: location.href, documentId: page.documentId});
+    else answer = run(key, {op: step === 'place' ? 'place' : 'scroll', up: step === 'up', screens: step === 'two' ? 2 : undefined, url: location.href, documentId: page.documentId});
   }
-  return {...answer, moved: scrollY > 0, boxMoved: (document.getElementById('box')?.scrollTop || 0) > 0, bodyMoved: document.body !== document.scrollingElement && document.body.scrollTop > 0};
+  return {...answer, screens: Math.round(scrollY / innerHeight), moved: scrollY > 0, boxMoved: (document.getElementById('box')?.scrollTop || 0) > 0, bodyMoved: document.body !== document.scrollingElement && document.body.scrollTop > 0};
 });
 document.body.innerHTML = '';
 document.body.append(Object.assign(document.createElement('pre'), {textContent: 'OUT' + JSON.stringify(seen) + 'END'}));

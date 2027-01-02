@@ -60,6 +60,9 @@ class RureaBrowserManager(
         private const val OPERATION_FAILED = "BROWSER_OPERATION_FAILED"
         private const val LOADING_LOOKS = 8
         private const val LOADING_LOOK_MS = 200L
+        private const val TO_THE_END_MS = 8_000L
+        private const val STEP_MS = 80L
+        private const val MAX_STEPS = 12
         private const val ARTIFACT_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
             "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; " +
             "worker-src 'none'; base-uri 'none'; form-action 'none'"
@@ -354,10 +357,10 @@ class RureaBrowserManager(
     }
 
     /** [forModel]: the page keeps in mind what was read, and can tell after a scroll whether there is anything new. */
-    private fun snapshot(t: Tab, forModel: Boolean = false, beforeRead: () -> Unit = {}): JSONObject {
+    private fun snapshot(t: Tab, forModel: Boolean = false, ref: String? = null, beforeRead: () -> Unit = {}): JSONObject {
         ui { t.ready }.get(20, TimeUnit.SECONDS)
         ui { t.error }?.let(::fail)
-        val page = dom(t, JSONObject().put("op", "page").put("forModel", forModel), beforeRead)
+        val page = dom(t, JSONObject().put("op", "page").put("forModel", forModel).put("ref", ref), beforeRead)
         return JSONObject(BrowserPageExtractor.project(page.toString()).toString())
     }
 
@@ -507,8 +510,8 @@ class RureaBrowserManager(
                     BrowserSecurityPolicy.validateWorkspacePath(args["path"] as? String)
                 else null
             val t = webTab(args["tabId"] as? String)
-            val page = snapshot(t)
             val ref = args["ref"] as? String
+            val page = snapshot(t, ref = ref)
             val raw = ref?.let { findControl(page, it) }
             if (
                 action in setOf(BrowserAction.UPLOAD, BrowserAction.TYPE, BrowserAction.CLICK) &&
@@ -713,7 +716,11 @@ class RureaBrowserManager(
             sends.unclear(send)
             return try {
                 val done = dom(t, request)
-                val place = if (action == BrowserAction.SCROLL && args["direction"] != "up") afterLoading(t, request, done) else done
+                val place = when {
+                    action != BrowserAction.SCROLL || args["direction"] == "up" -> done
+                    args["direction"] == "end" -> toTheEnd(t, request, done)
+                    else -> afterLoading(t, request, done)
+                }
                 place.remove("grew")
                 // The page knows that nothing came since the last reading, but not that only the first of its parts was read.
                 if (!t.reading.complete) place.remove("whole")
@@ -736,6 +743,22 @@ class RureaBrowserManager(
             Thread.sleep(LOADING_LOOK_MS)
             // The scroll itself is done: a page that changes meanwhile does not undo it.
             place = runCatching { dom(t, request.put("op", "place")) }.getOrElse { return JSONObject().put("ok", true).put("newText", true) }
+        }
+        return place
+    }
+
+    /**
+     * In steps, so that what loads on the way comes too, and on through what loads at the end. She scrolled eight screens one by one to
+     * see whether there was more. A page that never ends is left after a while, and the answer says that it goes on.
+     */
+    private fun toTheEnd(t: Tab, request: JSONObject, scrolled: JSONObject): JSONObject {
+        val until = android.os.SystemClock.elapsedRealtime() + TO_THE_END_MS
+        var place = afterLoading(t, request, scrolled)
+        while (!place.optBoolean("atEnd", true) && android.os.SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(STEP_MS)
+            val screens = kotlin.math.ceil(place.optDouble("screensBelow", 1.0) / MAX_STEPS).coerceAtLeast(1.0)
+            place = runCatching { dom(t, request.put("op", "scroll").put("screens", screens)) }.getOrElse { return place }
+            place = afterLoading(t, request, place)
         }
         return place
     }

@@ -168,7 +168,8 @@ class FinalAnswerCheck(
         if (QUESTION.containsMatchIn(answer) && !KEPT.containsMatchIn(answer)) open.values.removeAll { it == State.TO_ASK }
     }
 
-    fun close(answer: String): String {
+    fun close(reply: String): String {
+        val answer = if (lastTab.isEmpty()) reply else withoutFlags(reply)
         settle(answer)
         if (invented(answer)) return answer.trimEnd() + "\n\n" + note(emptyList(), false)
         val failed = titles { it != State.MAY_HAVE_WORKED }
@@ -240,6 +241,23 @@ class FinalAnswerCheck(
                 "(?i:\\b(?:may|might)(?: already)? have\\b|\\b(?:unconfirmed|uncertain|unclear|not (?:certain|sure|confirmed))\\b|" +
                 "\\b(?:can't|cannot|couldn't|could not) (?:tell|confirm|verify|be sure)\\b)|かもしれ|確認でき|不明",
         )
+
+        private const val FLAG = "[`\"']*(?<![A-Za-z])(?:whole|atEnd|newText|nextPart|screensBelow|controlsLeft|textCut|unread|folded)[`\"']*\\s*[:：=]\\s*[`\"']*(?:true|false|\\d+(?:\\.\\d+)?)(?![A-Za-z0-9])[`\"']*"
+        private val FLAGS = Regex("[ \\t]*[（(]\\s*$FLAG(?:\\s*(?:[,，、;；]|和|且|and )*\\s*$FLAG)*\\s*[)）]")
+        private val CODE = Regex("(?s)(```.*?(?:```|$))")
+
+        /** Seen on a phone: "the page was read to its end (`whole: true`, `atEnd: true`)". Says nothing to the user. Code stays as it is. */
+        internal fun withoutFlags(answer: String): String {
+            if (!FLAGS.containsMatchIn(answer)) return answer
+            var from = 0
+            return buildString {
+                for (code in CODE.findAll(answer)) {
+                    append(FLAGS.replace(answer.substring(from, code.range.first), "")).append(code.value)
+                    from = code.range.last + 1
+                }
+                append(FLAGS.replace(answer.substring(from), ""))
+            }
+        }
 
         private fun admits(answer: String): Boolean = ADMISSION.containsMatchIn(plain(answer))
         private fun plain(answer: String): String = answer.replace('’', '\'')

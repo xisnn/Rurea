@@ -74,6 +74,11 @@
       !/搜|查找|检索|検索|\b(?:search|find|look up)\b/i.test(label)) return false;
     return !el.form || el.form.method === 'get' && Array.from(el.form.elements).every(other => other === el || !typed(other) || !other.value);
   }
+  // A section that is closed: its words are not in the text, and nothing else on the page says that it holds any. What a closed
+  // <details> holds has a place on the page in newer browsers, and then it is read like the rest.
+  const folded = el => el.localName === 'summary' ? el.parentElement?.localName === 'details' && !el.parentElement.open &&
+      Array.from(el.parentElement.children).every(other => other === el || !other.getClientRects().length) :
+    el.getAttribute('aria-expanded') === 'false' && !el.matches('input,select,textarea');
   function describe(el) {
     const kind = el.localName, type = String(el.type || '').toLowerCase();
     const secret = type === 'password' || /password|one-time-code/i.test(el.autocomplete || '');
@@ -91,7 +96,7 @@
     const destination = el.form ? (el.hasAttribute('formaction') ? el.formAction : el.form.action) : null;
     return {ref, kind, type, label, name: el.name || '', filled: textBox ? !!el.value : null, isPassword:secret, submit,
       payment:pays(label, seen, closed(label), closed(seen), el.name, el.title, el.getAttribute('aria-label'), submit && destination, submit && el.form && textOf(el.form, 600)), href, destination,
-      ...(textBox && searches(el, label) ? {search:true} : {})};
+      ...(textBox && searches(el, label) ? {search:true} : {}), ...(folded(el) ? {folded:true} : {})};
   }
   if (!registry.guarded) {
     const guard = event => {
@@ -159,8 +164,13 @@
   // Menus and footers come last. Before the page's own links they took all the places.
   const beside = el => !el.matches('input,select,textarea') && !el.closest('dialog,[role="dialog"],[aria-modal="true"]') &&
     (!root.contains(el) || !!el.closest('nav,footer'));
-  const found = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')).filter(visible);
-  const nodes = found.filter(el => !beside(el)).concat(found.filter(beside)).slice(0,250);
+  const found = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,summary,[role="button"]')).filter(visible);
+  const ordered = found.filter(el => !beside(el)).concat(found.filter(beside));
+  // To describe one takes time, so before a click or a scroll it is the first ones, and always the one that is meant. Of an article
+  // with 314 links, the two buttons after the 250th could neither be seen nor pressed.
+  const nodes = ordered.slice(0, request.forModel ? 1500 : 250);
+  const meant = request.ref && ordered.find(el => registry.nodes.get(el) === request.ref);
+  if (meant && !nodes.includes(meant)) nodes.push(meant);
   const controls = nodes.map(describe);
   // All of a long text is only gathered where it is read or compared, not before every click.
   const reach = request.forModel || ['scroll','place'].includes(request.op) ? 200000 : 16000;
@@ -177,15 +187,24 @@
     el.scrollHeight > el.clientHeight + 4 && el.clientHeight * 2 >= innerHeight && el.clientWidth * 2 >= innerWidth && el.localName !== 'textarea' &&
     /auto|scroll/.test(getComputedStyle(el).overflowY) && visible(el) &&
     (el !== document.body || getComputedStyle(document.documentElement).overflowY !== 'visible')));
-  // Is everything on this page in the answer? Text beside the main part, menus, footers, frames, pictures and elements that
-  // keep their content to themselves are not read, and a page that is not at its end may load more.
-  const whole = () => {
-    const unread = el => el.localName.includes('-') || ['iframe','frame','object','embed','canvas','video','nav','footer'].includes(el.localName) ||
-      ['img','svg','picture'].includes(el.localName) && el.getBoundingClientRect().width >= 80 && el.getBoundingClientRect().height >= 40;
-    return root === document.body && text.length < reach && found.length <= nodes.length && movers().every(el => below(el) <= 4) &&
-      !Array.from(root.querySelectorAll('*')).some(el => unread(el) && visible(el));
+  // What of this page is not in the answer: text beside the main part, menus, footers, frames, pictures and elements that keep
+  // their content to themselves. And a page that is not at its end may load more.
+  const holders = {iframe:'frame', frame:'frame', object:'frame', embed:'frame', canvas:'picture', video:'video', nav:'menu', footer:'footer'};
+  const unread = () => {
+    const kinds = new Set();
+    if (movers().some(el => below(el) > 4)) kinds.add('further down');
+    if (root !== document.body) kinds.add('beside the main part');
+    if (found.some(el => folded(el) && !beside(el))) kinds.add('folded section');
+    if (text.length >= reach || found.length > 1500) kinds.add('more than can be listed');
+    for (const el of root.querySelectorAll('*')) {
+      const kind = holders[el.localName] || (el.localName.includes('-') ? 'other' : '') ||
+        (['img','svg','picture'].includes(el.localName) && el.getBoundingClientRect().width >= 80 && el.getBoundingClientRect().height >= 40 ? 'picture' : '');
+      if (kind && !kinds.has(kind) && visible(el)) kinds.add(kind);
+    }
+    return Array.from(kinds);
   };
-  const words = () => [text, ...controls.map(c => c.label)].join('\n');
+  // What is new after a scroll: other words, or more places to go. Not the name of a picture that came late.
+  const words = () => text + '\n' + found.filter(el => el.localName === 'a' && root.contains(el) && !/^#|^$/.test(el.getAttribute('href') || '')).length;
   if (request.op === 'page') {
     if (request.forModel) registry.read = words();
     // Where in the text each one stands. Both are in the order of the page, so one walk finds all. What is outside the main part,
@@ -208,7 +227,7 @@
       return {headers:hasHeader ? cells(first) : [], rows:(hasHeader ? rows.slice(1) : rows).map(cells), at:starts[i], rowsLeft:all.length - rows.length};
     });
     return {documentId:registry.documentId,url:location.href, title:compact(document.title), text, controls, places:placesOf(nodes), moreControls:found.length - nodes.length,
-      textCut:text.length >= reach, tables, loginWall, captcha, whole:whole()};
+      textCut:text.length >= reach, tables, loginWall, captcha, unread:unread()};
   }
   if (request.url !== location.href || request.documentId !== registry.documentId) return {error:'BROWSER_STALE_DOCUMENT'};
   if (loginWall || captcha) return {error:'BROWSER_HANDOFF_REQUIRED'};
@@ -216,9 +235,9 @@
   if (request.op==='scroll' || request.op==='place') {
     if (request.op === 'scroll') registry.scrolled = words();
     const el = request.op === 'scroll' && movers().find(el => (request.up ? above(el) : below(el)) > 4);
-    if (el) el.scrollBy({top:request.up ? -screen(el) : screen(el), behavior:'instant'});
+    if (el) el.scrollBy({top:(request.up ? -1 : request.screens || 1) * screen(el), behavior:'instant'});
     const left = Math.max(...movers().map(el => below(el) > 4 ? below(el) / screen(el) : 0)), newText = words() !== registry.read;
-    return {ok:true, atEnd:!left, screensBelow:Math.ceil(left * 10) / 10, newText, grew:words() !== registry.scrolled, ...(!newText && whole() ? {whole:true} : {})};
+    return {ok:true, atEnd:!left, screensBelow:Math.ceil(left * 10) / 10, newText, grew:words() !== registry.scrolled, ...(!newText && !unread().length ? {whole:true} : {})};
   }
   const index = controls.findIndex(c=>c.ref===request.ref);
   const control = controls[index], el=nodes[index];

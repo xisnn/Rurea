@@ -111,7 +111,7 @@ class EnterAcceptance {
                 .put("finish_reason", if (next == null) "stop" else "tool_calls"))) + "\n\ndata: [DONE]\n\n"
         } else {
             visited += path
-            "text/html; charset=utf-8" to if (path == "/batches") BATCHES else if (path == "/novel") NOVEL else "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
+            "text/html; charset=utf-8" to if (path == "/batches") BATCHES else if (path == "/novel") NOVEL else if (path == "/garden") GARDEN else "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
                 "<form action=/found><input type=search name=q id=search_box placeholder=搜索 style='font-size:24px'></form>" +
                 "<form action=/sent><input name=t id=chat_box placeholder=发消息 style='font-size:24px'></form>" +
                 (if (path == "/prices") "<p>玫瑰 · 一束 38 元<p>百合 · 一束 41 元" else "") +
@@ -512,6 +512,46 @@ class EnterAcceptance {
         assertTrue(steps.toString(), steps.count { it == "browser_read_page" } <= 5)
     }
 
+    /** More links than were ever named before, and behind them a section that is folded up: it can be seen and opened. */
+    @Test fun aSectionBehindManyLinksCanBeOpened() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/garden")
+        script += "browser_read_page" to JSONObject().put("part", 99)
+        script += "browser_click" to JSONObject().put("ref", "{外部链接}")
+        script += "browser_read_page" to JSONObject().put("part", 99)
+        script += "browser_scroll" to JSONObject().put("direction", "end")
+        script += "browser_open" to JSONObject().put("url", "http://$host/batches")
+        script += "browser_scroll" to JSONObject().put("direction", "end")
+        script += "browser_read_page" to JSONObject()
+        val runtime = run("看看这一页有什么")
+        until("the end", 60_000) { asked.size >= 10 && !runtime.hasActiveRun() }
+        val said = receipts()
+        val before = JSONObject(said[2]); val after = JSONObject(said[4])
+        say("garden ${before.getInt("parts")} parts, unread ${before.optJSONArray("unread")}, end ${said[5]}, rows ${said[7]}")
+        assertTrue(said[3], said[3] == "{\"ok\":true}")
+        assertFalse("深蓝色的灯" in before.getString("text"))
+        assertTrue("the section is open", "深蓝色的灯" in after.getString("text"))
+        assertTrue("further down" in before.getJSONArray("unread").toString() && "picture" in before.getJSONArray("unread").toString())
+        JSONObject(said[5]).let { assertTrue("one call to the end, and a picture that came late is nothing new: $it", it.getBoolean("atEnd")) }
+        JSONObject(said[7]).let { assertTrue("one call through all that loads: $it", it.getBoolean("atEnd") && it.getBoolean("newText")) }
+        assertTrue("第 60 条" in said[8])
+    }
+
+    /** Only with "-e real": it scrolled eight screens after all was read, and could not open the last section. */
+    @Test fun aRealModelReadsAnArticleWithSections() {
+        val address = InstrumentationRegistry.getArguments().getString("real")
+        org.junit.Assume.assumeTrue("no real model", address != null)
+        AgentSettingsStore(app).save("openai_compat", address!!, InstrumentationRegistry.getArguments().getString("model")!!, "none")
+        BackgroundModeStore(app).setEnabled(false)
+        val runtime = run("用你自带的浏览器打开 http://$host/garden ，把文章读完，用两句话说说主要内容，再告诉我最后一节讲什么。")
+        until("the end", 110_000) { !runtime.hasActiveRun() }
+        val events = runtime.snapshot().optJSONArray("events") ?: JSONArray()
+        val steps = (0 until events.length()).map(events::getJSONObject).filter { it.optString("type") == "tool_finished" }.map { it.optString("toolName") }
+        say("steps scrolled ${steps.count { it == "browser_scroll" }} read ${steps.count { it == "browser_read_page" }} $steps")
+        assertTrue(steps.toString(), steps.count { it == "browser_scroll" } <= 3)
+    }
+
     /** An article of about 50000 characters: it is read to its end, and the link down there can be pressed. */
     @Test fun aLongArticleIsReadToItsEnd() {
         BackgroundModeStore(app).setEnabled(false)
@@ -651,6 +691,11 @@ class EnterAcceptance {
     }
 
     private companion object {
+        val GARDEN = "<!doctype html><meta name=viewport content='width=device-width'><title>牡丹</title><nav><a href=/m1>首页</a> <a href=/m2>随机</a></nav><main><h1>牡丹</h1>" +
+            "<p>牡丹原产中国，栽培已有一千五百多年，洛阳和菏泽种得最多。</p>" + (1..8).joinToString("") { s -> "<h2>第 $s 节</h2><p>" +
+            (1..50).joinToString("") { i -> "这一节说到<a href=/t$s-$i>品种 $s-$i</a>，花色深浅不同，喜欢干燥的土。" } + "</p><p><a href=/p$s><img width=300 height=120 loading=lazy data-n=$s></a></p>" } +
+            "<h2 role=button aria-expanded=false onclick=\"more.hidden=!more.hidden;this.setAttribute('aria-expanded',!more.hidden)\">外部链接</h2><div id=more hidden><p>花会的官网有一盏深蓝色的灯，每年四月点亮。</p></div></main><footer><a href=/about>关于</a></footer>" +
+            "<script>addEventListener('scroll',()=>document.querySelectorAll('img').forEach(i=>{if(i.getBoundingClientRect().top<innerHeight)i.alt='牡丹图 '+i.dataset.n}))</script>"
         val NOVEL = "<!doctype html><meta name=viewport content='width=device-width'><title>养花日记</title><h1>养花日记</h1><p>" +
             (1..3000).joinToString("") { "第 $it 天，浇水看盆土，干了再浇。" + if (it % 20 == 0) "</p><p>" else "" } + "结尾的暗号是“蓝风铃”。</p><a href=/next>下一篇</a>"
         val BATCHES = """<!doctype html><meta name=viewport content="width=device-width"><title>花期手册</title><h1>花期手册</h1><div id=a></div><script>

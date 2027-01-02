@@ -33,9 +33,23 @@ for (const [name, html] of Object.entries(${JSON.stringify(pages)})) {
   document.body.innerHTML = html;
   const some = run('k', {op: 'page'}), all = run('k', {op: 'page', forModel: true});
   out[name] = {before: some.text.length, length: all.text.length, cut: all.textCut, more: all.moreControls, login: all.loginWall, count: all.controls.length, documentId: all.documentId,
-    refs: all.controls.slice(0, 2).map(c => c.ref), same: JSON.stringify(some.controls) === JSON.stringify(all.controls), tables: all.tables.map(t => [t.at, t.rows.length, t.rowsLeft]),
+    refs: all.controls.slice(0, 2).map(c => c.ref), same: JSON.stringify(some.controls) === JSON.stringify(all.controls.slice(0, 250)), tables: all.tables.map(t => [t.at, t.rows.length, t.rowsLeft]),
     placed: all.controls.slice(0, 12).map((c, i) => [c.label, all.text.slice(0, all.places[i]).trim().slice(-6)])};
 }
+// Of 1600 buttons 1500 are named, and the last of them can be pressed although it is far beyond the first 250.
+document.body.innerHTML = '<button>按</button>'.repeat(1600);
+const named = run('k', {op: 'page', forModel: true}), last = named.controls.at(-1), pressed = [];
+document.querySelectorAll('button').forEach((el, i) => el.addEventListener('click', () => pressed.push(i)));
+const ahead = run('k', {op: 'page', ref: last.ref}), control = ahead.controls.find(c => c.ref === last.ref);
+const act = {op: 'click', url: named.url, documentId: named.documentId};
+out.far = {named: named.controls.length, more: named.moreControls, listed: ahead.controls.length, answer: run('k', {...act, ref: last.ref, identity: control}), pressed,
+  gone: run('k', {...act, ref: 'none-1', identity: control}), payment: (() => {
+    document.querySelectorAll('button')[1499].textContent = '立即付款';
+    return run('k', {...act, ref: last.ref, identity: run('k', {op: 'page', ref: last.ref}).controls.at(-1)});
+  })()};
+document.body.innerHTML = '<h2 role="button" aria-expanded="false" onclick="this.nextSibling.hidden=false">更多</h2><p hidden>深蓝色的灯</p><button aria-expanded="true">已展开</button>';
+const shut = run('k', {op: 'page', forModel: true}), more = shut.controls[0];
+out.folded = {flags: shut.controls.map(c => [c.label, c.folded]), before: shut.text, answer: run('k', {...act, url: shut.url, documentId: shut.documentId, ref: more.ref, identity: more}), after: run('k', {op: 'page', forModel: true}).text};
 document.body.innerHTML = '';
 document.body.append(Object.assign(document.createElement('pre'), {textContent: 'OUT' + btoa(unescape(encodeURIComponent(JSON.stringify(out)))) + 'END'}));
 </script>`);
@@ -43,13 +57,16 @@ document.body.append(Object.assign(document.createElement('pre'), {textContent: 
     // What stands before each one in the text. Box and dialog first, menu and footer last.
     assert.deepEqual(seen.order.placed, [['搜索', ''], ['目录', '养花'], ['收藏', '水仙喜欢冷。'], ['下一篇', '腊梅先开花。'], ['接受', ''],
       ...['首页', '分类', '店名', '关于'].map(label => [label, '花。 下一篇'])]);
-    assert.deepEqual([seen.many.placed[0][0], seen.many.count, seen.many.more], ['自己的链接', 250, 51], 'a big menu does not take the places');
+    assert.deepEqual([seen.many.placed[0][0], seen.many.count, seen.many.more], ['自己的链接', 301, 0], 'a big menu comes after the page itself');
     assert.deepEqual([seen.long.before, seen.long.length, seen.long.cut, seen.long.placed[0][0]], [16000, 33004, false, '下一篇']);
     assert.equal(seen['a word far down is no login page'].login, false);
     assert.equal(seen['a login page'].login, true);
     assert.deepEqual([seen['longer than is ever read'].length, seen['longer than is ever read'].cut], [200000, true]);
     assert.deepEqual(seen.table.tables, [[4, 80, 5]]);
-    for (const [name, page] of Object.entries(seen)) assert.ok(page.same, 'a click finds the same controls: ' + name);
+    const {far, folded, ...read} = seen;
+    assert.deepEqual(folded, {flags: [['更多', true], ['已展开', null]], before: '更多 已展开', answer: {ok: true}, after: '更多 深蓝色的灯 已展开'});
+    assert.deepEqual(far, {named: 1500, more: 100, listed: 251, answer: {ok: true}, pressed: [1499], gone: {error: 'BROWSER_STALE_CONTROL'}, payment: {error: 'PAYMENT_HARD_DENIED'}});
+    for (const [name, page] of Object.entries(read)) assert.ok(page.same, 'a click finds the same controls: ' + name);
     const [prefix] = seen.order.refs[0].split('-');
     assert.equal(parseInt(prefix, 36), Number(seen.order.documentId.split('-')[0]), 'a ref belongs to one document');
   } finally {
