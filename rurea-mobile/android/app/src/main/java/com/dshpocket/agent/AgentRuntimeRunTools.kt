@@ -29,19 +29,23 @@ internal fun AgentRuntime.workspaceTools(
     targetSessionId: String?,
     unattended: Boolean,
     ledger: CheckpointLedger,
+    // A document of this chat may be corrected in place. One of another chat, or one the user gave, may not.
+    own: com.dshpocket.agent.core.OwnDocuments = com.dshpocket.agent.core.OwnDocuments { path ->
+        lock.withLock { runId == id && liveDeliverables.any { it.relativePath == path } } || targetSessionId != null && thread.hasDeliverable(targetSessionId, path)
+    },
 ): MutableList<AgentTool> = mutableListOf<AgentTool>(
     WorkspaceReadTool(workspace, attachmentStore.workspaceRichReader()),
     WorkspaceWriteTool(workspace),
     WorkspaceAppendTool(workspace),
     WorkspaceListTool(workspace),
-    DocCreateWordTool(workspace, ledger),
-    DocCreateExcelTool(workspace),
-    DocCreatePptTool(workspace),
-    DocEditWordTool(workspace),
-    DocEditExcelTool(workspace),
-    DocEditPptTool(workspace),
+    DocCreateWordTool(workspace, ledger, own),
+    DocCreateExcelTool(workspace, own),
+    DocCreatePptTool(workspace, own),
+    DocEditWordTool(workspace, own),
+    DocEditExcelTool(workspace, own),
+    DocEditPptTool(workspace, own),
     com.dshpocket.agent.core.OfficePreviewTool(workspace),
-    DocCreatePdfTool(workspace, AndroidPdfRendererEngine()),
+    DocCreatePdfTool(workspace, AndroidPdfRendererEngine(), own),
     SandboxStatusTool(sandbox.manager, sandbox::isNetworkAllowed, sandbox::timeoutProfile, sandbox::executionAvailable),
     SandboxExecTool(
         executor = sandbox.executor(sessionId = targetSessionId ?: id, buddyWorkspace = files?.workspace?.root, publishedRoot = files?.published?.root ?: workspace.root, additionalPaused = ::isRunStopped,
@@ -61,10 +65,17 @@ internal fun AgentRuntime.workspaceTools(
     ),
 )
 
+/** What was said in [session] in the last quarter of an hour. What lies further back does not explain a half sentence. */
+private fun AgentRuntime.recentTalk(session: String): com.dshpocket.agent.core.HalfSaid.Talk? {
+    val turns = thread.safeTurns(buddyId, System.currentTimeMillis() - 15 * 60_000, 8, session)
+    val last = turns.indexOfLast { it.role == "user" }
+    return if (last < 0) null else com.dshpocket.agent.core.HalfSaid.Talk(turns[last].text, turns.subList(maxOf(0, last - 4), last).map { it.text })
+}
+
 /** What the phone itself offers without its screen. */
-internal fun AgentRuntime.deviceTools(memoryProject: String?): List<AgentTool> {
+internal fun AgentRuntime.deviceTools(memoryProject: String?, session: String? = null): List<AgentTool> {
     val toolList = mutableListOf<AgentTool>()
-    val localUtilityTools = LocalUtilityTools(app, memory, reminders, memoryProject)
+    val localUtilityTools = LocalUtilityTools(app, memory, reminders, memoryProject) { session?.let(::recentTalk) }
     toolList += localUtilityTools.all()
     toolList += phoneDataTools(AndroidPhoneData(app), workspace)
     toolList += SystemControlTools(app).tools()

@@ -47,9 +47,9 @@ class StopSummaryBuilder {
             "phone_share_file", "phone_share" -> "打开分享界面"
             "phone_clipboard_write" -> "写入剪贴板"
             "workspace_export_public", "workspace_export_media" -> "导出文件"
-            "workspace_write", "workspace_append" -> "写入工作区"
+            "workspace_write", "workspace_append" -> "写文件"
             "web_search", "web_fetch" -> "查阅网页"
-            "workspace_read", "workspace_list" -> "查看工作区"
+            "workspace_read", "workspace_list" -> "查看文件"
             else -> if (name.startsWith("doc_")) "整理文档" else "调用工具"
         }
     }

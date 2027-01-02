@@ -81,6 +81,32 @@ class VoiceCallTest {
         short.remember("！", 5); assertFalse(short.rejects("早上好", 6, false))
         short.remember("好", 7); assertFalse(short.rejects("准备好了", 8, false))
     }
+    @Test fun aSentenceSaidIntoTheReplyIsKeptWithoutTheReplysOwnWords() {
+        val guard = VoiceCallEchoGuard()
+        assertEquals("换个话题", guard.withoutEcho(" 换个话题 "))
+        guard.remember("今天多云，最高 21 度，傍晚可能有小雨。", 0)
+        assertEquals("", guard.withoutEcho("今天多云最高21度"))
+        assertEquals("那明天呢？", guard.withoutEcho("今天多云，最高 21 度，那明天呢？"))
+        assertEquals("the same word at the start of a question stays", "今天几号", guard.withoutEcho("今天几号"))
+        assertEquals("别说天气了，讲个笑话", guard.withoutEcho("别说天气了，讲个笑话"))
+        assertTrue("numbers are written differently", guard.rejects("今天多云最高二十一度傍晚", 1, true))
+        assertTrue(guard.rejects("今天多云最高二十一度傍晚可能有小雨", 1, true))
+        assertFalse("somebody talks into it", guard.rejects("今天多云最高二十一度等等我想问明天", 1, true))
+        assertEquals("等等我想问明天", guard.withoutEcho("今天多云最高二十一度傍晚可能有小雨等等我想问明天"))
+        assertEquals("你说今天多云，最高是多少", guard.withoutEcho("你说今天多云，最高是多少"))
+    }
+    @Test fun aWordThatOnlyAsksForQuietStartsNothing() {
+        for (word in listOf("停", "等一下！", "好了好了", "Stop.", "  ")) assertTrue(word, VoiceTurnPolicy.onlyStops(word))
+        for (word in listOf("停车场在哪", "等一下，帮我查天气", "好了没有", "换个话题")) assertFalse(word, VoiceTurnPolicy.onlyStops(word))
+    }
+    @Test fun aLongSilenceIsBrokenOnceAndOnlyBeforeTheFirstWords() {
+        val silence = VoiceSilence(6_000)
+        assertNull(silence.line(100_000, true)); silence.asked(0)
+        assertNull(silence.line(5_999, true)); assertEquals("我查一下，稍等。", silence.line(6_000, true)); assertNull(silence.line(60_000, true))
+        silence.asked(100_000); assertEquals("嗯，我想一下。", silence.line(107_000, false))
+        silence.asked(200_000); silence.spoke(); assertNull(silence.line(300_000, true))
+        assertTrue("the model is told how to talk", listOf("read aloud", "one to three short sentences", "without any tool").all { it in VoiceTalk.NOTE })
+    }
     @Test fun onlyOneCurrentFinalCanExecute() {
         val gate = VoiceExecutionGate(); val old = gate.listen(); val turn = gate.listen()
         assertFalse(gate.accept(old, true, "过期", false)); assertFalse(gate.accept(turn, false, "草稿", false))

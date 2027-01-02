@@ -11,6 +11,7 @@ import com.dshpocket.agent.core.DayPlan
 import com.dshpocket.agent.core.InkPen
 import com.dshpocket.agent.core.JournalMood
 import com.dshpocket.agent.core.JournalPage
+import com.dshpocket.agent.core.KeptDay
 import com.dshpocket.agent.core.MonthPlan
 import com.dshpocket.agent.core.UiText
 import java.io.File
@@ -72,7 +73,6 @@ internal class MonthPainter(private val app: Context, private val name: String, 
             for (day in 1..content.month.lengthOfMonth()) day(content.month.atDay(day))
             if (content.pages.isNotEmpty()) legend()
             if (own || content.next.isEmpty()) caption() else strip()
-            ink.say(uiText(if (content.pages.isEmpty()) "日期由程序算" else "AI 写的手账，数字和日期由程序算"), 56f, 1424f, 21f, c.soft, 0f)
         }
 
         private fun branches() = ink.run {
@@ -379,7 +379,7 @@ internal class MonthPainter(private val app: Context, private val name: String, 
             line += 76f
             for (item in shown) {
                 ink.glyph(item.day.icon, left + 28f, line - 12f, 0.86f)
-                val money = item.day.money?.let { DayWording.money(it) }
+                val money = listOfNotNull(item.day.at?.let(KeptDay::clock), item.day.money?.let { DayWording.money(it) }).joinToString(" · ").ifEmpty { null }
                 val room = right - left - 76f - (money?.let { ink.width(it, 38f) + 24f } ?: 40f)
                 tell(ink, item.day.name, left + 76f, line, 40f, room, 28f, bold = 1f)
                 if (money != null) tell(ink, money, right, line, 38f, 260f, 26f, bold = 0.7f, align = Paint.Align.RIGHT)
@@ -401,7 +401,7 @@ internal class MonthPainter(private val app: Context, private val name: String, 
     companion object {
         const val SCALE = 1.5f
         /** Raise it when the drawing changes. */
-        const val DRAWN = 1
+        const val DRAWN = 2
         /** How many days "接下来" shows, and where each begins. */
         const val STRIP = 3
         fun stripLeft(i: Int) = 196f + i * 284f

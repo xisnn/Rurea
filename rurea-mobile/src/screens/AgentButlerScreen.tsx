@@ -54,6 +54,7 @@ import {
   classifyAgentFailure,
   extractAgentError,
   formatTimelineEvent,
+  asksForAccessibility,
   hasAccessibilityToolError,
   hasRunSideEffects,
   isBackgroundFailureState,
@@ -119,6 +120,8 @@ interface ButlerActionError {
   code: string | null;
   message: string;
   source: 'read' | 'action';
+  /** 没发出去的那条消息；别的操作出错时没有，免得「重试任务」把旧任务再发一遍 */
+  goal: string | null;
 }
 
 const AndroidChatImeInsets =
@@ -351,10 +354,10 @@ export function AgentButlerScreen({
     phaseRef.current = snapshot?.phase ?? 'idle';
   }, [snapshot?.pendingApproval?.callId, snapshot?.phase]);
 
-  const reportError = useCallback((source: 'read' | 'action', failure: unknown) => {
+  const reportError = useCallback((source: 'read' | 'action', failure: unknown, goal?: string) => {
     const parsed = extractAgentError(failure);
     errorSource.current = source;
-    setErrors((prev) => ({ ...prev, actionError: { code: parsed.code, message: parsed.message, source } }));
+    setErrors((prev) => ({ ...prev, actionError: { code: parsed.code, message: parsed.message, source, goal: goal?.trim() || null } }));
   }, []);
 
   const clearError = useCallback(() => {
@@ -664,6 +667,8 @@ export function AgentButlerScreen({
     () => !running && hasAccessibilityToolError(events),
     [events, running],
   );
+  const offerAccessibility = !running && !showTimelineA11yNotice &&
+    asksForAccessibility(phone?.accessibilityConnected, thread[thread.length - 1]);
   const sideEffects = hasRunSideEffects(events);
   const runFailureKey =
     snapshot &&
@@ -689,12 +694,12 @@ export function AgentButlerScreen({
       raw: errors.actionError.message,
       code: errors.actionError.code,
       source: errors.actionError.source,
-      goal: draft.trim() || snapshot?.goal || null,
+      goal: errors.actionError.goal,
       hasSideEffects: false,
       background,
       autoStartEnabled: uiFlags.autoStartEnabled,
     });
-  }, [errors.actionError, uiFlags.autoStartEnabled, background, draft, snapshot?.goal]);
+  }, [errors.actionError, uiFlags.autoStartEnabled, background]);
 
   const backgroundPermissionMissing = Boolean(
     background && background.shizukuRunning && !background.permissionGranted,
@@ -704,9 +709,8 @@ export function AgentButlerScreen({
     [snapshot, thread, backgroundPermissionMissing],
   );
   // 一条用户消息（含插话）换一个新气泡；同一条消息里的各步共用一个，上一句才留得住。
-  // 没通过核查的回答也换新气泡：那段话已经作废，不能留在屏幕上。
   const userMessageCount = useMemo(() => thread.filter((message) => message.role === 'user').length, [thread]);
-  const streamScope = `${snapshot?.runId ?? ''}:${userMessageCount}:${snapshot?.repliesRejected ?? 0}`;
+  const streamScope = `${snapshot?.runId ?? ''}:${userMessageCount}`;
   const liveDeliverableCount = streamingBubble.deliverables?.length ?? 0;
 
   const showWelcome =
@@ -1291,9 +1295,10 @@ export function AgentButlerScreen({
         latestEventSummary={latestEventSummary}
         liveDeliverableCount={liveDeliverableCount}
         showTimelineA11yNotice={showTimelineA11yNotice}
+        offerAccessibility={offerAccessibility}
         runFailurePlan={runFailurePlan}
         actionErrorPlan={actionErrorPlan}
-        draftTrimmed={actionErrorPlan ? draft.trim() : ''}
+        actionErrorGoal={errors.actionError?.goal ?? null}
         showJumpFab={scrollCtrl.showJumpFab}
         hasNewBelow={scrollCtrl.scrollUi.hasNewBelow}
         jumpFabYield={jumpFabYield}

@@ -110,6 +110,22 @@ class VerifiedPhoneStepsTest {
         assertFalse(ledger.bindDisplay(0))
     }
 
+    /** A taught skill was replayed with the wait fields the tool itself offers, and ended in a bare "Failed requirement." */
+    @Test fun aStepWithARuleMayCarryTheWaitFieldsAndEveryRefusalSaysWhy() {
+        val rule = mapOf("name" to "open", "startCondition" to "开始", "target" to "开始", "postCheck" to "暂停")
+        fun parse(step: Any?, route: Map<String, Any?> = mapOf("package" to "org.example.clock", "item" to "秒表")) =
+            VerifiedPhoneSteps.parse(mapOf("route" to route, "steps" to listOf(step))) { _, name -> PlaybookRule.parse(rule).takeIf { name == "open" } }
+        val step = mapOf("tool" to "phone_tap", "rule" to "open", "arguments" to mapOf("element" to "n7"), "expect" to "暂停", "timeoutSeconds" to 5, "wait_stable" to true)
+        val action = parse(step).actions.single()
+        assertEquals("the live page decides which control it is", emptyMap<String, Any?>(), action.args); assertEquals("开始", action.rule.target)
+        val refused = listOf<() -> Any>({ parse("tap") }, { parse(step + ("x" to 1)) }, { parse(step + ("tool" to "phone_open")) },
+            { parse(step + ("arguments" to "n7")) }, { parse(step + ("rule" to "other")) }, { parse(step, mapOf("package" to "org.example.clock", "item" to " ")) })
+        for (attempt in refused) {
+            val message = runCatching(attempt).exceptionOrNull()!!.message.orEmpty()
+            assertTrue(message, message.any { it in '\u4e00'..'\u9fff' } && "Failed requirement" !in message)
+        }
+    }
+
     @Test fun failedDispatchedBatchChildStopsBeforeTheNextItemAndRetainsIntent() {
         val ledger = CheckpointLedger(tmp.newFolder().toPath(), "batch"); var calls = 0
         val tool = DoEachTool({ false }, {}, ledger) { _, mark -> mark(); calls++; ToolStatus.ERROR }

@@ -222,7 +222,8 @@ class PromptCacheTest {
             if (report.applied) changed += step else assertEquals(history, next.take(history.size))
             history = next
         }
-        assertEquals(listOf(4, 8), changed)
+        // Four at a time, once the model has seen them.
+        assertEquals(listOf(5, 9), changed)
     }
 
     @Test fun endOfTurnReminderPreservesCurrentUserImageAtSoftPressure() {

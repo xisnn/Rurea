@@ -77,6 +77,19 @@ class ApprovalWordingTest {
     }
 
     @Test
+    fun `a drag is described in words, not in fromX and durationMs`() {
+        val arguments = mapOf("action" to "drag", "durationMs" to 300, "fromX" to 0.5, "fromY" to 0.7, "toX" to 0.5, "toY" to 0.55)
+        val wheel = ApprovalTarget.Control("n9", "1", "14 时", "", "", 300, 1500, 780, 1800)
+        val page = listOf(ApprovalTarget.Control("n1", "0", "新建日程", "", "", 0, 0, 1080, 2400), wheel)
+        fun lines(from: GesturePoint, to: GesturePoint, press: Boolean = false, ms: Int = 300) = ApprovalWording.rows("phone_gesture", arguments,
+            ApprovalTarget.gesture(page, TouchGesture(from, to, ms, press), 1080, 2400).copy(app = "日历")).map { "${it.label}：${it.value}" }
+        assertEquals(listOf("手势：向上拖动，约屏幕高度的 15%", "从这里开始：14 时", "屏幕位置：下方", "所在应用：日历"),
+            lines(GesturePoint(540f, 1680f), GesturePoint(540f, 1320f)))
+        assertEquals("手势：向右拖动，约屏幕宽度的 50%", lines(GesturePoint(100f, 1000f), GesturePoint(640f, 1010f)).first())
+        assertEquals("手势：长按约 1.5 秒", lines(GesturePoint(540f, 1680f), GesturePoint(540f, 1680f), press = true, ms = 1500).first())
+    }
+
+    @Test
     fun `a card names the app instead of its package`() {
         fun app(id: String, label: String) = AppCatalog.InstalledApp(id, label)
         val phone = listOf(app("com.android.settings", "设置"), app("com.tencent.mm", "微信"))
@@ -99,4 +112,14 @@ class ApprovalWordingTest {
     }
 
     private fun isChinese(text: String) = Regex("[\\u4e00-\\u9fff]").containsMatchIn(text)
+
+    @Test
+    fun `the card says when Enter follows the typing`() {
+        fun rows(submit: Boolean) = ApprovalWording.rows("phone_type", mapOf("element" to "n3", "text" to "早点到", "submit" to submit), ApprovalTarget("发消息"))
+        assertEquals(listOf("发消息", "早点到", ApprovalWording.PRESSES_ENTER), rows(true).map { it.value })
+        assertTrue("our own words are translated", rows(true).last().ours)
+        assertEquals(listOf("发消息", "早点到"), rows(false).map { it.value })
+        assertTrue(ApprovalWording.lines("phone_type", mapOf("text" to "早点到", "submit" to true)).any { ApprovalWording.PRESSES_ENTER in it })
+        assertTrue(ApprovalWording.lines("phone_type", mapOf("text" to "早点到", "submit" to false)).none { "打完之后" in it })
+    }
 }

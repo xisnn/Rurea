@@ -20,6 +20,12 @@ object LocalActionUrlPolicy {
         val error: String? = null,
     )
 
+    /** Null when [raw] may be opened. Asked before the approval card, so nobody approves what is refused afterwards. */
+    fun refusal(raw: String?): ToolOutput? = validateUrl(raw).let { checked ->
+        if (checked.allowed && checked.normalizedUrl != null) null
+        else ToolOutput(if (checked.isPaymentScheme) ToolStatus.DENIED else ToolStatus.ERROR, checked.error ?: "invalid url")
+    }
+
     fun isPaymentScheme(rawUrl: String?): Boolean {
         val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val colon = trimmed.indexOf(':')
@@ -92,6 +98,7 @@ object ReminderSchedulePolicy {
         body: String?,
         delaySeconds: Long,
         nowMs: Long = System.currentTimeMillis(),
+        at: Long? = null,
     ): ValidatedReminder {
         val cleanTitle = title?.trim() ?: ""
         require(cleanTitle.isNotEmpty()) { "reminder title is required" }
@@ -102,14 +109,17 @@ object ReminderSchedulePolicy {
         require(cleanBody.length <= MAX_BODY_CHARS) {
             "reminder body must be at most $MAX_BODY_CHARS characters"
         }
-        require(delaySeconds in MIN_DELAY_SECONDS..MAX_DELAY_SECONDS) {
+        if (at != null) {
+            require(at - nowMs >= MIN_DELAY_SECONDS * 1000) { "that time has passed: ${LocalMoment.text(at)}, it is ${LocalMoment.text(nowMs)} now" }
+            require(at - nowMs <= MAX_DELAY_SECONDS * 1000) { "a reminder can be at most 7 days ahead" }
+        } else require(delaySeconds in MIN_DELAY_SECONDS..MAX_DELAY_SECONDS) {
             "delaySeconds must be between $MIN_DELAY_SECONDS and $MAX_DELAY_SECONDS"
         }
         return ValidatedReminder(
             title = cleanTitle,
             body = cleanBody,
-            delaySeconds = delaySeconds,
-            triggerAtMs = nowMs + delaySeconds * 1000L,
+            delaySeconds = if (at != null) (at - nowMs) / 1000 else delaySeconds,
+            triggerAtMs = at ?: (nowMs + delaySeconds * 1000L),
         )
     }
 }

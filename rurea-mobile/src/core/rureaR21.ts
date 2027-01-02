@@ -4,7 +4,7 @@ import { getOutpostAgentNative } from './outpostBridge';
 export type TeachConditions = { startCondition: string; postCheck: string; stopCondition: string };
 export type TeachState =
   | { phase: 'idle' | 'recording' | 'paused' }
-  | { phase: 'review'; id: string; source: 'demonstrated'; goal: string; steps: (TeachConditions & { packageName: string; text: string; tool?: string })[] };
+  | { phase: 'review'; id: string; source: 'demonstrated'; goal: string; steps: (TeachConditions & { packageName: string; app?: string; text: string; tool?: string })[] };
 
 export type OverlayAction =
   | { route: 'teach' | 'attention' | 'compose' | 'voice_settings' | 'voice_permission' | 'people' }

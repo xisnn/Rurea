@@ -502,6 +502,7 @@ for (const dev of [false, true]) test(`Rurea shell routes and demo gate (__DEV__
     '../nav/NavHost': { NavHost: 'NavHost' },
     './RureaSplashOverlay': { RureaSplashOverlay: 'RureaSplashOverlay' },
     './CallBanner': { CallBanner: 'CallBanner' },
+    './ShareArrival': { ShareArrival: 'ShareArrival' },
     './VoiceCallScreen': { VoiceCallScreen: 'VoiceCallScreen' },
     // R26.3：悬浮文档查看器 + 小书架的唯一宿主（挂在 App 根部）。
     '../components/DocumentViewerHost': { DocumentViewerHost: 'DocumentViewerHost' },
@@ -511,7 +512,7 @@ for (const dev of [false, true]) test(`Rurea shell routes and demo gate (__DEV__
   assert.equal(nav.initial.name, 'AgentButler');
   assert.equal(nav.render(nav.initial, true).type, 'AgentButlerScreen');
   assert.equal(nav.render({ name: 'VoiceCall' }, true).type, 'VoiceCallScreen');
-  assert.equal(nav.header.type, 'CallBanner');
+  assert.deepEqual(nav.header.children.map(part => part.type), ['ShareArrival', 'CallBanner']);
   const settings = nav.render({ name: 'AgentSettings' }, true);
   assert.equal(settings.type, 'AgentSettingsScreen');
   assert.equal('showDshEntry' in settings.props, false);

@@ -30,7 +30,7 @@ internal object DayWords {
 
     private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC)
 
-    fun day(words: String, repeat: DayRepeat, today: LocalDate): Spot = plain(words).trim().let { text ->
+    fun day(words: String, repeat: DayRepeat, today: LocalDate): Spot = withoutHours(words).trim().let { text ->
         when (repeat) {
             DayRepeat.ONCE -> once(text, today)
             DayRepeat.WEEK -> weekly(text, today)
@@ -120,6 +120,72 @@ internal object DayWords {
         return whole + part + if (digit < 0) 0 else if (unit > 10 && !gap && text.length > 2) digit * unit / 10 else digit
     }
 
+    // The time of day
+
+    /**
+     * A time in a message. [open]: the words leave open whether it is morning or evening; it is then read as written and shown to be looked at.
+     * [wish]: the time the user wants to be told, “五点提醒我”.
+     */
+    class Hour(val minutes: Int, val open: Boolean, val wish: Boolean, val range: IntRange)
+
+    private val morning = Regex("凌晨|清晨|早上|早晨|上午|今早|明早|每早|半夜|午前|朝|早$|in the morning", RegexOption.IGNORE_CASE)
+    private val noon = Regex("中午|正午|noon", RegexOption.IGNORE_CASE)
+    private val evening = Regex("下午|傍晚|晚上|今晚|明晚|每晚|周[一二三四五六日天]晚|夜里|夜晚|午后|午後|夕方|夜|晚$|in the (?:afternoon|evening)|at night", RegexOption.IGNORE_CASE)
+    private val colon = Regex("(?<![\\d:.])([01]?\\d|2[0-3]):([0-5]\\d)(?![\\d:])(?:\\s?(am|pm|a\\.m\\.|p\\.m\\.))?", RegexOption.IGNORE_CASE)
+    private val english = Regex("(?<![\\d:.])(1[0-2]|[1-9])\\s?(am|pm|a\\.m\\.|p\\.m\\.)(?![a-z])", RegexOption.IGNORE_CASE)
+    private val oclock = Regex("(?<![\\d.:])(?:(2[0-4]|1?\\d)\\s?[点點时時]|($HAN{1,3})\\s?[点點])(?:(半)|([一二三123])刻|(\\d{2}|[零〇]$HAN|[二三四五]?十$HAN?)(?!$HAN)分?|($HAN{1,3}|\\d{1,2})分)?(钟|鐘|整)?")
+    private val noHour = Regex("^\\s?(?:建议|意见|要求|注意|原因|理由|想法|看法|内容|好处|坏处|不同|问题|感受|[儿个])")
+    private val toTell = Regex("^[^，。；,;!！?？\\n]{0,3}(?:提醒|叫我|告诉我|喊我|通知我|跟我说|说一声)")
+
+    fun hours(message: String): List<Hour> {
+        // 周三七点: the weekday is no part of the hour.
+        val text = weekday.replace(plain(message)) { if (it.groupValues[1].isEmpty()) it.value else it.value.dropLast(1) + " " }
+        val late = evening.containsMatchIn(plain(message)) || noon.containsMatchIn(text)
+        val early = morning.containsMatchIn(text)
+        fun hour(match: MatchResult, hour: Int, minute: Int, sure: Boolean, half: String = ""): Hour? {
+            val before = text.substring(0, match.range.first).takeLast(8).split(Regex("[，。；,;!！?？\\n]")).last()
+            // The nearest word counts; without one the only one in the message does.
+            val near = listOf(0 to morning, 1 to noon, 2 to evening).mapNotNull { (part, words) -> words.findAll(before).lastOrNull()?.let { it.range.first to part } }.maxByOrNull { it.first }?.second
+            val part = near ?: when { half.startsWith("a", true) -> 0; half.startsWith("p", true) -> 2; early != late -> if (early) 0 else 2; else -> null }
+            val night = Regex("夜里|半夜|深夜|夜").containsMatchIn(before)
+            val real = when {
+                hour !in 0..24 || minute !in 0..59 -> return null
+                hour > 12 || hour == 0 -> hour % 24
+                part == 0 || night && hour < 5 -> hour % 12
+                part == 2 || part == 1 && hour < 5 -> if (hour == 12) (if (part == 2 && half.isEmpty()) 0 else 12) else hour + 12
+                else -> hour
+            }
+            return Hour(real * 60 + minute, part == null && !sure && hour in 1..12 || part == 2 && hour == 12 && half.isEmpty(), toTell.containsMatchIn(text.substring(match.range.last + 1)), match.range)
+        }
+        val found = colon.findAll(text).mapNotNull { m -> hour(m, m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[1].startsWith("0"), m.groupValues[3]) } +
+            english.findAll(text).mapNotNull { m -> hour(m, m.groupValues[1].toInt(), 0, false, m.groupValues[2]) } +
+            oclock.findAll(text).mapNotNull { m ->
+                val (digits, spoken, half, quarter, minutes, more) = m.destructured
+                val hour = digits.toIntOrNull() ?: han(spoken)?.toInt() ?: return@mapNotNull null
+                val exact = half.isNotEmpty() || quarter.isNotEmpty() || minutes.isNotEmpty() || more.isNotEmpty() || m.groupValues[7].isNotEmpty()
+                val told = Regex("(?:${morning.pattern}|${noon.pattern}|${evening.pattern})[^，。；,;\\n]{0,4}$", RegexOption.IGNORE_CASE).containsMatchIn(text.substring(0, m.range.first))
+                // 早一点, 有两点建议, 差一点: no time.
+                if (digits.isEmpty() && !exact && !told && (hour < 3 || noHour.containsMatchIn(text.substring(m.range.last + 1)) || Regex("[这那前后有以第]$").containsMatchIn(text.substring(0, m.range.first)))) return@mapNotNull null
+                if (spoken == "一" && !exact && Regex("[早晚快慢有差多少好大小]$").containsMatchIn(text.substring(0, m.range.first))) return@mapNotNull null
+                if (digits.isNotEmpty() && !exact && noHour.containsMatchIn(text.substring(m.range.last + 1))) return@mapNotNull null
+                val minute = when {
+                    half.isNotEmpty() -> 30
+                    quarter.isNotEmpty() -> "一二三".indexOf(quarter).let { if (it < 0) quarter.toInt() else it + 1 } * 15
+                    else -> (minutes + more).let { rest -> if (rest.isEmpty()) 0 else rest.toIntOrNull() ?: han(rest.trimStart('零', '〇'))?.toInt() ?: 0 }
+                }
+                hour(m, hour, minute, false)
+            }
+        return found.sortedBy { it.range.first }.toList()
+    }
+
+    /** The words without the times in them: the 3 of “每月5号下午3点” is no day. */
+    fun withoutHours(words: String): String = plain(words).let { text -> hours(text).fold(text) { left, hour -> left.replaceRange(hour.range, " ".repeat(hour.range.count())) } }
+
+    /** The times in the part of a message that is about the day named by [marks], the one of the day itself first. */
+    fun hoursFor(message: String, marks: List<String>): List<Hour> = hours(about(message, marks)).sortedBy { it.wish }
+
+    fun heardHour(minutes: Int, said: List<Said>): Boolean = said.any { message -> hours(message.text).any { it.minutes == minutes || it.open && it.minutes + 12 * 60 == minutes } }
+
     // Money
 
     private val currencies = listOf(
@@ -162,7 +228,7 @@ internal object DayWords {
             DayRepeat.WEEK -> spot.first.dayOfWeek in weekdays(message.text) || found.any { it.dayOfWeek == spot.first.dayOfWeek }
             DayRepeat.YEAR -> if (spot.lunar == null) found.any { it.monthValue == spot.first.monthValue && it.dayOfMonth == spot.dayOfMonth }
                 else lunarWords.containsMatchIn(message.text) && found.any { it == spot.first || LunarCalendar.of(it) == spot.lunar.month to spot.lunar.day }
-            else -> found.any { it.dayOfMonth == spot.dayOfMonth } || spot.dayOfMonth in numbers(message.text) || (spot.dayOfMonth == 31 && monthEnd.containsMatchIn(message.text))
+            else -> found.any { it.dayOfMonth == spot.dayOfMonth } || spot.dayOfMonth in numbers(withoutHours(message.text)) || (spot.dayOfMonth == 31 && monthEnd.containsMatchIn(message.text))
         }
     }
 
@@ -201,4 +267,12 @@ internal object DayWords {
             (match.groupValues[2] + match.groupValues[4]).lowercase(Locale.ROOT).let { if (it.startsWith("周") || it.endsWith("星期") || it.startsWith("week")) 7 else if (it.endsWith("月")) 30 else 1 })
         return days to if (sameDay.containsMatchIn(text)) true else null
     }
+
+    private val justYou = Regex("""(?:只|仅)(?:能|想|准|许|打算)?(?:告诉你(?!们)|(?:跟|和|对)你(?:一个人?)?(?:说|讲|提|聊)|(?:让|给)你(?:一个人?)?(?:知道|看|听)|有你(?:一个人?)?(?:知道|能看|能听))(?!一?[次遍下声])|就你(?:一个人?)?知道|(?<!不用|不必|无需|不需要|别)保密|(?:我们|咱们?)(?:俩|两个?|两人)(?:之间|知道|的?秘密)|(?:别|不要|不许|不准|(?<!能)不能)(?:再)?告诉(?!我)|""" +
+        """(?:别|不要|不许|不准|(?<!能)不能)(?:再)?(?:(?:跟|和|对)(?!我).{1,8}?(?:说|讲|提)|让(?!我).{1,8}?(?:知道|看到|看见))|\bonly (?:tell(?:ing)? |for )?you\b|\bjust (?:tell(?:ing)? you|between (?:us|you and me))\b|\b(?:don't|do not) tell (?!me\b)\w|\bkeep (?:it|this) (?:a )?(?:secret|private|between us)\b|""" +
+        """二人だけ|内緒|(?:あなた|君)だけ|誰にも(?:言わ|教え|話さ)""", RegexOption.IGNORE_CASE)
+    private val anyone = Regex("""(?:不用|不必|无需|不需要|别)保密|(?<!不|别)(?:可以|能)(?:告诉|跟)(?!我|你)|(?:大家|谁|别人)都?(?:可以|能)知道|\b(?:not|isn't) (?:a )?secret\b""", RegexOption.IGNORE_CASE)
+
+    /** “这个只跟你说”: whether the day is for the ears of one companion only. Null when nothing was said about it. */
+    fun only(message: String, marks: List<String> = emptyList()): Boolean? = plain(about(message, marks)).let { if (anyone.containsMatchIn(it)) false else if (justYou.containsMatchIn(it)) true else null }
 }

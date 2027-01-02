@@ -19,8 +19,8 @@ internal class BackupDocuments(private val react: ReactApplicationContext, priva
     fun choose(export: Boolean, password: String, style: String, promise: Promise) = react.runOnUiQueueThread {
         if (closed || pending != null) { promise.reject("BACKUP_BUSY", "文件选择器暂不可用"); return@runOnUiQueueThread }
         try {
-            require(password.length in 1..512) { "请输入备份口令" }
-            val intent = if (export) Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, "Rurea.rurea")
+            require(password.length in (if (export) 8 else 1)..512) { if (export) "口令至少 8 位" else "请输入备份口令" }
+            val intent = if (export) Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, "Rurea-${java.time.LocalDate.now()}.rurea")
                 else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
             pending = Transfer(export, password.toCharArray(), style, promise)
             requireNotNull(react.currentActivity).startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), 19251)

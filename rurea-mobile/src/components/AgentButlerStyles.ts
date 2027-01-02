@@ -641,6 +641,8 @@ export function makeAgentButlerStyles(tv: Theme) {
     },
     usagePill: {
       ...capsuleContainerStyle({ height: 24, kind: 'text-only', fontSize: tv.type.micro }),
+      // 字一多就换行，不顶出屏幕
+      flexShrink: 1,
       backgroundColor: C.fillControl,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.border,

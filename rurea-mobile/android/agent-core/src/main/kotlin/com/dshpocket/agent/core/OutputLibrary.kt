@@ -13,6 +13,8 @@ class OutputLibrary(private val workspace: Workspace, private val index: Path, p
         require(parts.all { it.isNotBlank() && it != "." && it != ".." && !it.startsWith('.') })
         return storageFor(path).resolve(path).also { require(Files.isRegularFile(it, NOFOLLOW_LINKS)) { "文件已移除" } }
     }
+    fun has(path: String): Boolean = runCatching { source(path) }.isSuccess
+
     private fun saved(): MutableMap<String, OfficeDeliverable> {
         val rows = if (Files.notExists(index)) history() else Json.parseToJsonElement(Files.readAllBytes(index).toString(Charsets.UTF_8)).jsonArray.mapNotNull { OfficeDeliverable.fromJson(it.jsonObject) }
         return rows.associateByTo(linkedMapOf()) { it.relativePath }

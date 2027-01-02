@@ -1,6 +1,7 @@
 package com.dshpocket.agent
 
 import com.dshpocket.agent.core.ActionSafetyPolicy
+import com.dshpocket.agent.core.LocalMoment
 import com.dshpocket.agent.core.ScheduledCondition
 import com.dshpocket.agent.core.ScheduledTask
 import com.dshpocket.agent.core.ScheduledTaskJson
@@ -65,6 +66,7 @@ internal fun AgentRuntime.manageScheduledTasks(op: String, args: JSONObject, own
                         require(!rule.has("at") && delay in 5L..604800L) { "choose one future time or a 5–604800 second delay" }
                         rule.put("at", now + delay * 1_000L)
                     }
+                    if (rule.optString("type") == "once" && rule.opt("at") is String) rule.put("at", LocalMoment.parse(rule.getString("at"), "at"))
                     ScheduledTaskJson.decodeSchedule(Json.parseToJsonElement(rule.toString()).jsonObject, now, ZoneId.systemDefault())
                 } ?: requireNotNull(existing?.schedule) { "schedule is required" }
                 if (schedule is TaskSchedule.Once) {

@@ -14,19 +14,27 @@ export interface DayForm {
   onTheDay: boolean;
   teller: string;
   only: boolean;
+  /** 几点，HH:MM；没有就是空的 */
+  at: string;
+  /** 单独跳过的那几次，YYYY-MM-DD */
+  skip: string[];
+  /** 每天几点提醒，HH:MM；只用来说明，不会存 */
+  tell?: string;
 }
 
 export interface DayTeller {id: string; name: string}
 
 export interface DayOfferItem {
   id: string;
-  state: 'open' | 'kept' | 'declined';
+  /** moved：改过了，后面有一张新的 */
+  state: 'open' | 'kept' | 'declined' | 'moved';
   remove: boolean;
   name: string;
   icon: string;
   line: string;
   before: string;
   next: string;
+  skipped: string;
   telling: string;
   teller: string;
   only: boolean;
@@ -96,11 +104,14 @@ export function aheadChoices(repeat: DayRepeat, now: number): number[] {
 export function settleForm(form: DayForm): DayForm {
   const most = DAY_REPEATS.find(item => item.value === form.repeat)?.most ?? 30;
   const ahead = Math.min(form.ahead, most);
-  return {...form, ahead, onTheDay: form.onTheDay || ahead === 0, lunar: form.lunar && form.repeat === 'YEAR'};
+  return {...form, ahead, onTheDay: form.onTheDay || ahead === 0, lunar: form.lunar && form.repeat === 'YEAR', skip: form.repeat === 'ONCE' ? [] : form.skip};
 }
 
-export function blankForm(first: string, teller: string): DayForm {
-  return {id: '', name: '', repeat: 'ONCE', first, lunar: false, amount: '', ahead: 1, onTheDay: true, teller, only: false};
+/** 当天说的时候这件事已经开始了。 */
+export const toldTooLate = (form: DayForm) => Boolean(form.at && form.tell && form.onTheDay && form.at <= form.tell);
+
+export function blankForm(first: string, teller: string, tell: string): DayForm {
+  return {id: '', name: '', repeat: 'ONCE', first, lunar: false, amount: '', ahead: 1, onTheDay: true, teller, only: false, at: '', skip: [], tell};
 }
 
 /** 前后几个月：'2027-01' 加 -1 是 '2026-12'。 */

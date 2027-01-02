@@ -104,6 +104,12 @@ class ActionExecutor(
     private val maxReadToolRetries: Int = 1,
     private val retryDelayMs: Long = 0L,
 ) {
+    /** Pointing tools the user refused in this task. Asking again with slightly other numbers is the same question. */
+    private val refusedPointing = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** A new message from the user may change what they want. */
+    fun userSpoke() = refusedPointing.clear()
+
     fun evaluateSafety(tool: AgentTool, call: ToolCall): ActionSafetyPolicy.Verdict {
         if (safetyPolicy != null) return safetyPolicy.invoke(tool, call)
         return if (tool.risk == ToolRisk.READ) {
@@ -141,6 +147,7 @@ class ActionExecutor(
             }
             ActionSafetyPolicy.Tier.REQUIRE_APPROVAL -> {
                 if (batchGuard != null) return ToolResult(call.id, call.name, ToolStatus.DENIED, "APPROVAL_REQUIRED: " + verdict.code, digest)
+                if (call.name in refusedPointing) return ToolResult(call.id, call.name, ToolStatus.DENIED, REFUSED_ALREADY, digest)
                 val decision = try {
                     if (tool is McpToolAdapter && tool.remoteFilePreview) {
                         val previewDecision = approvals.decide(ApprovalRequest(runId, call, tool.spec, tool.risk, digest,
@@ -170,6 +177,7 @@ class ActionExecutor(
                     return ToolResult(call.id, call.name, ToolStatus.ERROR, "approval unavailable: ${error.message}", digest)
                 }
                 if (decision != ApprovalDecision.ALLOW_ONCE) {
+                    if (call.name in POINTING) refusedPointing += call.name
                     return ToolResult(call.id, call.name, ToolStatus.DENIED, "approval rejected", digest)
                 }
             }
@@ -229,6 +237,12 @@ class ActionExecutor(
             }
             return attemptResult
         }
+    }
+
+    private companion object {
+        val POINTING = setOf("phone_gesture", "phone_tap_xy")
+        const val REFUSED_ALREADY = "REFUSED_BY_USER: the user has already refused such a gesture in this task and is not asked again until they write. " +
+            "Nothing was done. Use a tool that needs no gesture, or tell them what is missing."
     }
 }
 

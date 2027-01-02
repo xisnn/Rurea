@@ -16,7 +16,7 @@ private const val PPT_2010_NS = "http://schemas.microsoft.com/office/powerpoint/
 private const val STRICT_PPT_NS = "http://purl.oclc.org/ooxml/presentationml/main"
 private const val FIRST_SLIDE_ID = 256
 
-class DocEditPptTool(workspace: Workspace) : OfficeEditTool(
+class DocEditPptTool(workspace: Workspace, own: OwnDocuments = OwnDocuments.NONE) : OfficeEditTool(
     workspace,
     "pptx",
     "doc_edit_ppt",
@@ -43,6 +43,7 @@ class DocEditPptTool(workspace: Workspace) : OfficeEditTool(
             ),
         ), "order"),
     ),
+    own,
 ) {
     internal override fun edit(packageFile: EditableOfficePackage, operations: List<Map<*, *>>, input: OfficeInput): String =
         PptEditor(packageFile, workspace, input).edit(operations)

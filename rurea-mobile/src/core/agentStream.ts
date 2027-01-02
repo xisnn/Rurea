@@ -166,6 +166,8 @@ export interface StreamingBubbleState {
   targetText: string;
   showCursor: boolean;
   canStop: boolean;
+  /** 这次任务里没通过核对的回答数。多了一个，就是刚才那段不算数了。 */
+  rejected?: number;
   deliverables?: readonly AgentDeliverable[];
 }
 
@@ -215,6 +217,7 @@ export function resolveStreamingBubble({
   if (!snapshot || snapshot.pendingApproval || snapshot.pendingHandoff) return hidden;
 
   const streamText = snapshot.streamText ?? '';
+  const rejected = snapshot.repliesRejected ?? 0;
 
   // The reply is saved a moment before the run is reported as over. From then on the saved copy is the one to show.
   if (last?.role === 'assistant' && last.runId && last.runId === snapshot.runId) return hidden;
@@ -239,6 +242,7 @@ export function resolveStreamingBubble({
       targetText: streamText,
       showCursor: streamText.length > 0,
       canStop: true,
+      rejected,
       ...deliveryState,
     };
   }
@@ -251,6 +255,7 @@ export function resolveStreamingBubble({
       targetText: streamText,
       showCursor: false,
       canStop: false,
+      rejected,
       ...deliveryState,
     };
   }
@@ -267,6 +272,7 @@ export function resolveStreamingBubble({
       targetText: snapshot.text?.trim() ? snapshot.text : '',
       showCursor: false,
       canStop: false,
+      rejected,
       ...deliveryState,
     };
   }

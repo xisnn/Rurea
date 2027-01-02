@@ -63,7 +63,8 @@ export function VoiceHoldButton({ enabled, onResult, onInstallPack }: {
       Animated.spring(feedbackTranslateY, { toValue: 0, stiffness: 420, damping: 30, mass: 0.75, overshootClamping: true, useNativeDriver: true }),
       Animated.spring(feedbackScale, { toValue: 1, stiffness: 420, damping: 28, mass: 0.7, useNativeDriver: true }),
       Animated.timing(dragProgress, { toValue: 0, duration: 150, useNativeDriver: true }),
-    ]).start();
+      // 取消时提示条马上就没了，它的动画跟着停；默认会把按钮的也一起停掉，按钮就悬在半空
+    ], { stopTogether: false }).start();
   };
 
   useEffect(() => {
@@ -169,6 +170,8 @@ export function VoiceHoldButton({ enabled, onResult, onInstallPack }: {
       voice.cancel(current.id);
       setZone('idle');
       setTranscript('');
+      // 「正在使用离线语音包」说的是刚才那次录音，取消了就不该留着
+      if (current.started) setNotice('');
       if (action === 'cancel') haptic('reject');
       return;
     }

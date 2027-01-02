@@ -18,6 +18,7 @@ import com.dshpocket.agent.background.BackgroundPairingNotification
 import com.dshpocket.agent.background.BackgroundPairingSettings
 import com.dshpocket.agent.core.DisplayRefreshPolicy
 import com.dshpocket.agent.openAttention
+import com.dshpocket.agent.openChat
 import com.dshpocket.agent.switchSession
 
 class MainActivity : ReactActivity() {
@@ -42,6 +43,7 @@ class MainActivity : ReactActivity() {
     com.dshpocket.agent.RunWindowPower.resume(this)
     // Overlay delivery follows the resumed activity.
     AppForegroundTracker.isForeground = true
+    com.dshpocket.agent.RunNotices.resumed(this)
     PhoneBridge.notifyCapabilitiesChanged("activity_resume")
     reconnectAccessibility()
     // Unlocking resumes the activity shortly before the keyguard is reported gone, and nothing is
@@ -105,6 +107,10 @@ class MainActivity : ReactActivity() {
   private fun captureSkillLaunch(incoming: Intent?) {
     incoming?.data?.takeIf { it.scheme == "rurea-attention" }?.schemeSpecificPart?.let {
       AgentRuntime.get(this).openAttention(it)
+      incoming.data = null
+    }
+    incoming?.data?.takeIf { it.scheme == com.dshpocket.agent.RunNotices.CHAT_SCHEME }?.schemeSpecificPart?.let {
+      AgentRuntime.get(this).openChat(it)
       incoming.data = null
     }
     incoming?.getStringExtra("buddy_mainline")?.let { id ->

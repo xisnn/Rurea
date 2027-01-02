@@ -164,7 +164,10 @@ export function parseInline(src: string): Inline[] {
       const end = src.indexOf('**', i + 2);
       if (end > i + 1) {
         flush();
-        out.push({ kind: 'bold', text: src.slice(i + 2, end) });
+        // **`报价.xlsx`**：粗体里的反引号、链接照样要认，不然记号会原样露出来
+        for (const part of parseInline(src.slice(i + 2, end))) {
+          out.push(part.kind === 'text' || part.kind === 'italic' ? { kind: 'bold', text: part.text } : part);
+        }
         i = end + 2;
         continue;
       }

@@ -1,6 +1,6 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import { AppState, NativeModules, ScrollView, StyleSheet, View } from 'react-native';
-import { Text } from '../i18n/native';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import { AppState, NativeModules, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Text, tr } from '../i18n/native';
 import {Header} from '../components/Header';
 import {MotionPressable} from '../components/MotionPressable';
 import {OpticalCapsule} from '../components/OpticalCapsule';
@@ -20,10 +20,10 @@ type Profile = {
 };
 type ReusableModel = {id: string; name: string; protocol: string; baseUrl: string};
 type Snapshot = {
-  selected: string; policy: string; profiles: Profile[]; preset: string;
+  selected: string; policy: string; profiles: Profile[]; preset: string; presetDownload?: number;
   systemAsrAvailable?: boolean;
   reusableModels?: ReusableModel[];
-  pack: {busy: boolean; installed: string; bytes: number; progress: number; total: number};
+  pack: {busy: boolean; installed: string; bytes: number; progress: number; total: number; waiting?: boolean};
 };
 
 const api = NativeModules.RureaSpeechSettings as {
@@ -108,6 +108,9 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
   const [manifest, setManifest] = useState('');
   const [installing, setInstalling] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const showing = useRef(active);
+  showing.current = active;
+  useEffect(() => () => { showing.current = false; }, []);
 
   async function refresh() {
     const next = JSON.parse(await api.snapshot()) as Snapshot;
@@ -313,12 +316,21 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
   function install(local: boolean) {
     if (!state) return;
     setInstalling(true);
-    setStatus(local ? '请选择本地离线中文语音包文件' : '正在下载离线中文语音包…');
-    void perform(async () =>
-      (await api.installPack(customManifestOpen ? manifest : state.preset, local))
-        ? '离线中文语音包已安装'
-        : '已取消安装',
-    ).finally(() => setInstalling(false));
+    setStatus(local ? '请选择本地离线中文语音包文件' : '正在下载离线中文语音包。可以先去别的页面，好了会告诉你。');
+    // 下载要几分钟，人多半已经离开这一页；回到桌面时由系统通知来说
+    const ended = (message: string) => {
+      if (!showing.current && AppState.currentState === 'active') ToastAndroid.show(tr(message), ToastAndroid.LONG);
+    };
+    void perform(async () => {
+      try {
+        const done = await api.installPack(customManifestOpen ? manifest : state.preset, local);
+        if (done) ended('离线中文语音包已安装');
+        return done ? '离线中文语音包已安装' : '已取消安装';
+      } catch (failure) {
+        ended(failure instanceof Error ? failure.message : '语音包没有装好');
+        throw failure;
+      }
+    }).finally(() => setInstalling(false));
   }
 
   const button = (
@@ -442,7 +454,7 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
     <View style={[s.subPanel, {backgroundColor: colors.bgRaised, borderColor: colors.border}]}>
       <View style={s.packHeader}>
         <Text style={[s.subTitle, {color: colors.text}]}>
-          {state?.systemAsrAvailable ? '离线中文语音包' : '检测到手机缺少系统语音识别'}
+          离线中文语音包
         </Text>
         <View style={[s.badge, {backgroundColor: pack?.installed ? colors.successWash : colors.fillControl}]}>
           <Text style={[s.badgeText, {color: pack?.installed ? colors.success : colors.textSecondary}]}>
@@ -451,12 +463,12 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
         </View>
       </View>
       <Text style={[s.hint, {color: colors.textSecondary}]}>
-        下载约 42 MiB 离线中文语音包，无网也能顺畅语音输入与通话。
+        {pack?.installed ? '不联网也能语音输入和通话。' : `要下载约 ${size(state?.presetDownload ?? 0)}。装好后不联网也能语音输入和通话。`}
       </Text>
       {pack?.busy || installing ? (
         <View style={s.progressWrap}>
           <Text style={[s.hint, {color: colors.text, fontVariant: ['tabular-nums']}]}>
-            正在下载：{size(pack?.progress || 0)} / {size(pack?.total || 0)}
+            {pack?.waiting ? '网络断了，正在重试：' : '正在下载：'}{size(pack?.progress || 0)} / {size(pack?.total || 0)}
           </Text>
           <View style={[s.track, {backgroundColor: colors.fillControl}]}>
             <View style={[s.fill, {width: `${packRatio}%`, backgroundColor: colors.brand}]} />
@@ -550,7 +562,11 @@ export function SpeechSettingsScreen({active}: {active: boolean}) {
                 </View>
               </View>
               <Text style={[s.hint, {color: colors.textSecondary}]}>
-                零配置开箱即用，直接用手机自带语音听写与播报，无需额外费用。
+                {!state || state.systemAsrAvailable
+                  ? '零配置开箱即用，直接用手机自带语音听写与播报，无需额外费用。'
+                  : pack?.installed
+                    ? '这台手机没有自带的语音识别，听写用已装好的离线语音包，播报用手机自带的声音，都不另外花钱。'
+                    : '这台手机没有自带的语音识别。先装好下面的离线语音包，就能免费听写和通话。'}
               </Text>
             </View>
           </MotionPressable>

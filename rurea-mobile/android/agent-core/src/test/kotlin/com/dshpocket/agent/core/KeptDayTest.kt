@@ -174,6 +174,30 @@ class KeptDayTest {
         assertEquals("a lead of a month is no day", 30 to null, one("5月2号签证到期，提前一个月告诉我；6号体检", "5月2号", "签证到期"))
     }
 
+    @Test fun `the time of day is read as it was meant`() {
+        fun clocks(text: String) = DayWords.hours(text).joinToString(" ") { KeptDay.clock(it.minutes) + (if (it.open) "?" else "") + if (it.wish) "!" else "" }
+        for ((text, clock) in listOf("对了，每周三晚上七点我要去学吉他" to "19:00", "下周三下午三点半开会" to "15:30", "周三七点" to "07:00?", "明早八点一刻的飞机" to "08:15", "20号晚上8点30分" to "20:30",
+            "每周五19:30健身" to "19:30", "every Friday at 7pm" to "19:00", "Friday at 7:30 p.m." to "19:30", "中午十二点吃饭" to "12:00", "中午一点" to "13:00", "凌晨两点的球" to "02:00", "夜里两点" to "02:00",
+            "每周三晚上七点到九点上课" to "19:00 21:00", "每周三晚上七点学吉他，下午五点提醒我" to "19:00 17:00!", "午後7時半に歯医者" to "19:30", "今晚十点二十" to "22:20", "早八点开会" to "08:00", "周三晚7点" to "19:00", "15点交稿" to "15:00"))
+            assertEquals(text, clock, clocks(text))
+        for (text in listOf("早一点提醒我", "有两点建议，周三说", "快点记一下", "今晚早一点睡", "每月5号扣25块", "1月30号周六带猫打疫苗", "三点要求", "一点也不想去", "10:00:30", "比分是3:60")) assertEquals(text, "", clocks(text))
+        // The 3 is no day of the month.
+        assertEquals(DayWords.Spot(date("2027-02-05")), read("每月5号下午3点", DayRepeat.MONTH))
+        assertEquals(DayWords.Spot(date("2027-01-27")), read("下周三下午三点", DayRepeat.ONCE))
+        assertEquals("only the one that belongs to it", 15 * 60, DayWords.hoursFor("周四下午三点看牙；周五晚上八点聚餐", listOf("周四", "看牙")).single().minutes)
+        assertEquals(20 * 60, DayWords.hoursFor("周四下午三点看牙；周五晚上八点聚餐", listOf("周五", "聚餐")).single().minutes)
+    }
+
+    @Test fun `a single time falls out and the rest stays`() {
+        val lesson = day("吉他课", DayRepeat.WEEK, "2027-01-20").copy(at = 19 * 60, skip = setOf(date("2027-01-27")))
+        assertEquals(listOf("2027-01-20", "2027-02-03", "2027-02-10"), lesson.between(today, date("2027-02-10")).map { it.toString() })
+        assertEquals(lesson, KeptDay.parse(lesson.toJson().toString()))
+        assertEquals("from before there were times", lesson.copy(at = null, skip = emptySet()), KeptDay.parse(lesson.toJson().toString().replace(Regex(",\"at\":1140|,\"skip\":\\[[^]]*]"), "")))
+        assertEquals("nobody is told about it", setOf(date("2027-01-20"), date("2027-02-03")), live(listOf(lesson), today, date("2027-02-08")).keys)
+        assertThrows(IllegalArgumentException::class.java) { day("x", DayRepeat.ONCE, "2027-01-24").copy(skip = setOf(date("2027-01-24"))) }
+        assertThrows(IllegalArgumentException::class.java) { lesson.copy(at = 1440) }
+    }
+
     // When the user is told
 
     /** Lets days pass and writes down what is told, checking the alarm on the way. */
@@ -329,9 +353,9 @@ class KeptDayTest {
 
     // The tool
 
-    private inner class Desk(vararg val kept: KeptDay, val said: List<String>) {
+    private inner class Desk(vararg val kept: KeptDay, val said: List<String>, val waiting: List<KeptDay> = emptyList()) {
         val offers = mutableListOf<DayOffer>()
-        private val tool = RememberDayTool({ today }, "rurea", DayMoney.Currency.CNY, { said.map { it to today } }, { kept.toList() }, { "密码" !in it }, { "new" }, offers::add)
+        val tool = RememberDayTool({ today }, "rurea", DayMoney.Currency.CNY, { said.map { it to today } }, { kept.toList() }, { "密码" !in it }, { "new" }, offers::add, { waiting })
         fun call(vararg input: Pair<String, String>) = tool.execute(ToolCall("1", RememberDayTool.NAME, mapOf(*input)))
     }
 
@@ -343,6 +367,43 @@ class KeptDayTest {
         val offer = desk.offers.single()
         assertEquals(KeptDay("new", "视频会员", DayRepeat.MONTH, date("2027-01-22"), 22, null, null, DayMoney(2500, DayMoney.Currency.CNY), 3, false, "rurea", false, today), offer.day)
         assertTrue(offer.unheard.isEmpty() && offer.before == null)
+    }
+
+    @Test fun `the time is on the card even when the model leaves it out`() {
+        val said = listOf("对了，每周三晚上七点我要去学吉他")
+        for (time in listOf("晚上七点", "")) {
+            val desk = Desk(said = said)
+            val answer = desk.call("op" to "add", "name" to "吉他课", "when" to "每周三", "repeat" to "weekly", "time" to time)
+            assertTrue(answer.content, "吉他课, weekly, next 2027-01-20 (in 1 days), at 19:00" in answer.content)
+            desk.offers.single().let { assertEquals(listOf<Any?>(19 * 60, emptySet<String>(), 0, true), listOf(it.day.at, it.unheard, it.day.ahead, it.day.onTheDay)) }
+        }
+        assertEquals("said by nobody", setOf("time"), Desk(said = listOf("每周三学吉他")).apply { call("op" to "add", "name" to "吉他课", "when" to "每周三", "repeat" to "weekly", "time" to "晚上八点") }.offers.single().unheard)
+        assertEquals("morning or evening?", setOf("half"), Desk(said = listOf("每周三七点学吉他")).apply { call("op" to "add", "name" to "吉他课", "when" to "每周三七点", "repeat" to "weekly") }.offers.single().unheard)
+        assertEquals(ToolStatus.ERROR, Desk(said = listOf("每周三晚上学吉他")).call("op" to "add", "name" to "吉他课", "when" to "每周三", "repeat" to "weekly", "time" to "晚上").status)
+        // Told at ten on the day is too late for what begins at seven in the morning.
+        val swim = Desk(said = listOf("每周三早上七点游泳")).apply { call("op" to "add", "name" to "游泳", "when" to "每周三", "repeat" to "weekly") }.offers.single().day
+        assertEquals(listOf<Any?>(7 * 60, 1, false), listOf(swim.at, swim.ahead, swim.onTheDay))
+        val five = Desk(said = listOf("每周三晚上七点学吉他，下午五点提醒我")).call("op" to "add", "name" to "吉他课", "when" to "每周三", "repeat" to "weekly", "time" to "下午五点")
+        assertTrue(five.content, "at 19:00" in five.content && "wants to be told at 17:00, but days are only told about at 10:00" in five.content)
+    }
+
+    @Test fun `one round is left out, on a kept day and on a card that still waits`() {
+        val lesson = day("吉他课", DayRepeat.WEEK, "2027-01-20", teller = "rurea").copy(at = 19 * 60)
+        val desk = Desk(lesson, said = listOf("下周三出差，那次去不了"))
+        val answer = desk.call("op" to "skip", "name" to "吉他课", "when" to "下周三")
+        assertTrue(answer.content, answer.content.startsWith("NOT_SAVED_YET") && "without 2027-01-27" in answer.content)
+        assertEquals(DayOffer(lesson.copy(skip = setOf(date("2027-01-27"))), before = lesson), desk.offers.single())
+        assertEquals(setOf(date("2027-01-20")), Desk(lesson, said = listOf("这次去不了")).apply { call("op" to "skip", "name" to "吉他课", "when" to "这次") }.offers.single().day.skip)
+        assertTrue(desk.call("op" to "skip", "name" to "吉他课", "when" to "下周四").content.startsWith("NOT_THEN"))
+        assertTrue(Desk(lesson.copy(skip = setOf(date("2027-01-27"))), said = listOf("下周三去不了")).call("op" to "skip", "name" to "吉他课", "when" to "下周三").content.startsWith("ALREADY_SKIPPED"))
+        assertTrue(Desk(day("体检", DayRepeat.ONCE, "2027-01-30", teller = "rurea"), said = listOf("去不了")).call("op" to "skip", "name" to "体检", "when" to "30号").content.startsWith("ONCE"))
+
+        val open = Desk(said = listOf("下周三出差，那次去不了"), waiting = listOf(lesson))
+        open.call("op" to "skip", "name" to "吉他课", "when" to "下周三")
+        open.offers.single().let { assertEquals("the same day, so its first card is replaced", lesson.id to null, it.day.id to it.before) }
+        val other = Desk(said = listOf("不对，是每周四"), waiting = listOf(lesson))
+        other.call("op" to "add", "name" to "吉他课", "when" to "每周四", "repeat" to "weekly")
+        other.offers.single().day.let { assertEquals(listOf<Any?>(lesson.id, DayOfWeek.THURSDAY, 19 * 60), listOf(it.id, it.first.dayOfWeek, it.at)) }
     }
 
     @Test fun `birthdays, wishes and years are understood`() {
@@ -376,6 +437,31 @@ class KeptDayTest {
         assertTrue(desk.call("op" to "remove", "name" to "视频").content.startsWith("NOT_REMOVED_YET"))
         assertTrue(desk.offers.last().remove)
         assertEquals(ToolStatus.ERROR, desk.call("op" to "remove", "name" to "健身房").status)
+    }
+
+    @Test fun `what is said to one companion only stays with that companion`() {
+        for ((words, only) in listOf("这个只跟你说" to true, "先别告诉流云" to true, "别跟她们说" to true, "帮我保密" to true, "这是我们俩的秘密" to true, "don't tell anyone" to true, "内緒にしてね" to true,
+            "不用保密" to false, "大家都可以知道" to false, "就跟你说一声" to null, "到时候别让我忘了" to null, "去看《秘密花园》" to null, "别告诉我价格" to null, "只有周二去" to null, "只有你能帮我记" to null, "我只跟你说一次" to null, "能不能告诉她们" to null, "只让你提醒一次" to null, "只让你知道" to true, "不能告诉她们" to true, "提前一天跟我说" to null))
+            assertEquals(words, only, DayWords.only("我每周二晚上八点半去游泳，$words", listOf("每周二", "游泳")))
+        fun desk(vararg kept: KeptDay, said: String) = Desk(*kept, said = listOf(said))
+        val swim = desk(said = "我每周二晚上八点半去游泳，帮我记着，这个只跟你说")
+        val told = swim.call("op" to "add", "name" to "游泳", "when" to "每周二", "repeat" to "weekly", "time" to "晚上八点半")
+        assertTrue(told.content, swim.offers.single().day.only && "known to you only" in told.content)
+        // Of two days in one message only the one that was meant.
+        val two = desk(said = "4号取快递，别告诉流云；7号交稿")
+        two.call("op" to "add", "name" to "取快递", "when" to "4号", "repeat" to "once"); two.call("op" to "add", "name" to "交稿", "when" to "7号", "repeat" to "once")
+        assertEquals(listOf(true, false), two.offers.map { it.day.only })
+        // A day another companion speaks of changes hands, and it can be opened up again.
+        val moved = desk(day("惊喜", DayRepeat.ONCE, "2027-01-25", teller = "hotaru"), said = "惊喜那件事以后只有你知道")
+        moved.call("op" to "add", "name" to "惊喜", "repeat" to "once")
+        assertTrue(moved.offers.single().day.let { it.only && it.teller == "rurea" })
+        val open = desk(day("惊喜", DayRepeat.ONCE, "2027-01-25", teller = "rurea", only = true), said = "惊喜不用保密了")
+        open.call("op" to "add", "name" to "惊喜", "repeat" to "once")
+        assertFalse(open.offers.single().day.only)
+        // Words the rules do not know: the companion may say so, and the card shows it.
+        val quiet = Desk(said = listOf("25号有个惊喜，你懂的"))
+        quiet.tool.execute(ToolCall("1", RememberDayTool.NAME, mapOf("op" to "add", "name" to "惊喜", "when" to "25号", "repeat" to "once", "only" to true)))
+        assertTrue(quiet.offers.single().day.only)
     }
 
     @Test fun `the list adds up and hides what is only for another companion`() {

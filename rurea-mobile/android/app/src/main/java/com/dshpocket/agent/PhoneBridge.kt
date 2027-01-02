@@ -78,6 +78,7 @@ object PhoneBridge {
 
     @Volatile
     private var backgroundTapHandler: ((Int, Int, Int) -> String)? = null
+    private var backgroundFocusHandler: ((Int) -> String)? = null
 
     @Volatile
     private var runActive = false
@@ -202,6 +203,9 @@ object PhoneBridge {
         clearSpillWindow()
     }
 
+    /** The user changed their mind in the middle of the task and wants the background screen after all. */
+    @Synchronized fun leaveMain() { selectedMain = false }
+
     fun runDisplayId(): Int = if (runUsesBackground()) backgroundTarget(activeDisplayId) else Display.DEFAULT_DISPLAY
 
     fun runBackgroundLost(): Boolean = runUsesBackground() && activeDisplayId == Display.DEFAULT_DISPLAY
@@ -260,6 +264,7 @@ object PhoneBridge {
         gestureHandler: (Int, TouchGesture) -> String,
         shareHandler: ((Int, String, String, String, String) -> String)? = null,
         tapHandler: ((Int, Int, Int) -> String)? = null,
+        focusHandler: ((Int) -> String)? = null,
     ) {
         activeDisplayId = displayId
         backgroundLauncher = launcher
@@ -268,6 +273,7 @@ object PhoneBridge {
         backgroundGestureHandler = gestureHandler
         backgroundShareHandler = shareHandler
         backgroundTapHandler = tapHandler
+        backgroundFocusHandler = focusHandler
     }
 
     fun clearBackgroundDisplay() {
@@ -278,6 +284,7 @@ object PhoneBridge {
         backgroundGestureHandler = null
         backgroundShareHandler = null
         backgroundTapHandler = null
+        backgroundFocusHandler = null
         clearLastShot()
     }
 
@@ -308,6 +315,14 @@ object PhoneBridge {
         if (isCancelled()) return "CANCELLED"
         if (displayId <= Display.DEFAULT_DISPLAY || displayId != activeDisplayId) return "BACKGROUND_DISPLAY_LOST"
         return backgroundTapHandler?.invoke(displayId, x, y) ?: "BACKGROUND_TAP_UNAVAILABLE"
+    }
+
+    /** Needed before Enter on Android 12 and 13, see BackgroundDisplayUserService.takeFocus. */
+    internal fun backgroundFocus(displayId: Int): String {
+        if (isCancelled()) return "CANCELLED"
+        if (displayId <= Display.DEFAULT_DISPLAY || displayId != activeDisplayId) return "BACKGROUND_DISPLAY_LOST"
+        if (OutpostAccessibilityService.instance?.mainKeyboardShown() == true) return "USER_IS_TYPING"
+        return backgroundFocusHandler?.invoke(displayId) ?: "BACKGROUND_FOCUS_UNAVAILABLE"
     }
 
     fun backgroundText(text: String): String =

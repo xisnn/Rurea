@@ -92,6 +92,29 @@ class ScreenSensitivityTest {
         }
     }
 
+    /** Seen in Edge on a phone: its bar above the keyboard turned a price list into a payment page. */
+    @Test
+    fun theBrowsersOwnBarAboveTheKeyboardIsNoPayment() {
+        val edge = "com.microsoft.emmx"
+        fun reason(vararg nodes: ScreenSensitivity.Node) = ScreenSensitivity.classify(edge, "com.dshpocket", false, nodes.toList()).sensitiveReason
+        val price = node(text = "玫瑰 · 一束 38 元")
+        for (words in listOf("显示已保存的付款方式", "Show saved payment methods")) {
+            val button = node(description = words, clickable = true)
+            assertNull(words, reason(price, button.copy(fillBar = true)))
+            assertEquals("the button itself stays covered", setOf(1),
+                ScreenSensitivity.classify(edge, "com.dshpocket", false, listOf(price, button.copy(fillBar = true))).maskedIndexes)
+            assertEquals("the same words in the page", "payment confirmation", reason(price, button))
+        }
+        assertEquals("a real button beside the bar", "payment confirmation",
+            reason(price, node(description = "显示已保存的付款方式", clickable = true).copy(fillBar = true), node(text = "付款", clickable = true)))
+        assertEquals("payment confirmation", reason(node(text = "立即支付", clickable = true).copy(fillBar = true)))
+
+        assertTrue(ScreenSensitivity.isFillBar(edge, "$edge:id/keyboard_accessory", insidePage = false))
+        assertEquals("a page may use any name", false, ScreenSensitivity.isFillBar(edge, "$edge:id/keyboard_accessory", insidePage = true))
+        for (other in listOf(null, "keyboard_accessory", "com.other.app:id/keyboard_accessory", "$edge:id/keyboard_accessory_sheet"))
+            assertEquals(other.toString(), false, ScreenSensitivity.isFillBar(edge, other, insidePage = false))
+    }
+
     @Test
     fun realPaymentButtonsNextToSalesCountsStillLock() {
         val card = node(text = "¥15.9 4000+人付款", clickable = true)

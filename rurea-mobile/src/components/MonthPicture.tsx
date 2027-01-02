@@ -28,6 +28,8 @@ export function MonthPicture({data, opened, busy, onCell, onTouch, onClose}: {
   // 收回去的时候还要用到刚才那一天。
   const [shown, setShown] = useState<DayOpened | null>(opened);
   const loaded = useRef(0);
+  const wanted = useRef(opened);
+  wanted.current = opened;
 
   const start = useCallback(() => {
     if (reduceMotion) return grow.setValue(1);
@@ -46,14 +48,15 @@ export function MonthPicture({data, opened, busy, onCell, onTouch, onClose}: {
       return undefined;
     }
     const closing = Animated.timing(grow, {toValue: 0, duration: 190, easing: continuity, useNativeDriver: true});
-    closing.start(({finished}) => finished && setShown(null));
+    // 被打断也要收干净：纸条留在上面的话，整张月历都点不动。
+    closing.start(() => { if (!wanted.current) setShown(null); });
     return () => closing.stop();
   }, [grow, opened, reduceMotion]);
 
-  // 两张图都到了才开始，免得先长出一张空白的。
+  // 两张图都到了才开始，免得先长出一张空白的。已经在收了就不再长：长出来会把收的那一下打断。
   const ready = () => {
     loaded.current += 1;
-    if (loaded.current === 2) start();
+    if (loaded.current === 2 && wanted.current) start();
   };
   const share = (range: number[], out: number[]) => grow.interpolate({inputRange: range, outputRange: out, extrapolateLeft: 'clamp', extrapolateRight: range[range.length - 1] === 1 && out[out.length - 1] === 1 ? 'extend' : 'clamp'});
   // 纸条从圆圈的中心长出来。写成数组：写成一句话的话，带小数的百分比会被读错。

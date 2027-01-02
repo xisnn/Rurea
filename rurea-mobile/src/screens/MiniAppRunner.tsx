@@ -331,6 +331,7 @@ export function MiniAppRunner({
           ) : null}
         </View>
       ) : null}
+      <View style={{flex: 1}}>
       <Runner
         page={page}
         onProblem={handleProblem}
@@ -338,9 +339,9 @@ export function MiniAppRunner({
         onPermissionRequest={handlePermissionRequest}
         style={{flex: 1}}
       />
-      {/* Below the page: above it, everything would move away under the finger. */}
+      {/* 盖在页面顶上，不占位置：挤在上面或下面，页面里的按钮都会在手指底下挪开。 */}
       {problem === 'shown' ? (
-        <View style={[styles.runnerBanner, {backgroundColor: colors.dangerWash, borderColor: colors.border}]}>
+        <View style={[styles.runnerBanner, styles.runnerProblem, {backgroundColor: colors.surfaceElevated, borderColor: colors.danger}]}>
           <Text accessibilityLiveRegion="polite" style={[styles.runnerBannerText, {color: colors.text}]}>
             小工具出了点错，有的地方可能没反应
           </Text>
@@ -366,6 +367,7 @@ export function MiniAppRunner({
           </View>
         </View>
       ) : null}
+      </View>
 
       {/* 运行页顶栏权限设置抽屉（仅非纯离线小工具） */}
       <MotionModal

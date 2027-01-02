@@ -85,6 +85,7 @@ export const SETTINGS_STRINGS = {
   // 状态卡
   'status.title': '需要处理',
   'status.ready': '一切就绪',
+  'status.readyOptional': '可以用了，还有一项选填的设置',
   'status.fix': '去处理',
   'status.checking': '检查中',
 

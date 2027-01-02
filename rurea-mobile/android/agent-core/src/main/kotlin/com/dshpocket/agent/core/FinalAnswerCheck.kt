@@ -1,5 +1,10 @@
 package com.dshpocket.agent.core
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+
 /**
  * "It is done" is only the model's word. Actions of the running task that never came back with a success receipt are
  * kept here: the last answer is sent back once with the list, and if it still does not mention them the app adds a
@@ -13,8 +18,8 @@ class FinalAnswerCheck(
     /** The user's own words, without the memory and date the app adds: "save" in a memory is not a request. */
     request: String = "",
     private val trail: BrowsingTrail? = null,
-    /** Whether cards of earlier answers still wait for a tap. Null where days cannot be kept at all. */
-    private val cardsWait: (() -> Boolean)? = null,
+    /** The names on cards of earlier answers that still wait for a tap. Null where days cannot be kept at all. */
+    private val cardsWait: (() -> List<String>)? = null,
     /** Words the line for an answer that still says more than was seen, or less than was done. */
     private val claimNote: (Claim) -> String = { "" },
     /**
@@ -24,7 +29,7 @@ class FinalAnswerCheck(
     private val note: (List<String>, Boolean) -> String,
 ) {
     enum class Claim { ABSENT, NOT_OPENED, NOT_IN_CART, NOT_ORDERED, NO_CARD }
-    private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED }
+    private enum class State { REFUSED, FAILED, MAY_HAVE_WORKED, TO_ASK }
 
     private val open = linkedMapOf<String, State>()
     /** Mini apps that were saved although their check still finds errors. */
@@ -34,6 +39,10 @@ class FinalAnswerCheck(
     private var acted = false
     /** A screen, a page or search results were read: always a part, and it is not known how much is missing. */
     private var looked = false
+    /** What was not read to its end since it last changed: tabs of Rurea's own browser, and always a phone or a search. */
+    private val readInPart = mutableSetOf<String>()
+    /** A call without a tab means the one used last. */
+    private var lastTab = ""
     private var claimsAsked = false
     private val aboutEarlier = ASKS_ABOUT_EARLIER.containsMatchIn(request)
     /** “帮我记着” with a day in it. Without a day it is a note for the memory, which needs no tool. */
@@ -45,7 +54,7 @@ class FinalAnswerCheck(
 
     fun record(call: ToolCall, risk: ToolRisk, result: ToolResult) {
         acted = true
-        if (call.name in LOOKS && result.status == ToolStatus.OK) looked = true
+        if (result.status == ToolStatus.OK) noteLook(call, result)
         if (call.name == RememberDayTool.NAME && result.status == ToolStatus.OK && result.content.startsWith("NOT_")) cardMade = true
         if (call.name.startsWith("miniapp")) miniApp = true
         val app = call.arguments["miniappId"] as? String
@@ -60,12 +69,29 @@ class FinalAnswerCheck(
         open[call.name] = when {
             UncertainSends.mayHaveWorked(result.status, result.content) -> State.MAY_HAVE_WORKED
             result.status == ToolStatus.DENIED -> State.REFUSED
+            result.content == HalfSaid.REFUSED -> State.TO_ASK
             else -> State.FAILED
         }
     }
 
+    private fun noteLook(call: ToolCall, result: ToolResult) {
+        if (call.name in LOOKS) looked = true
+        if (!call.name.startsWith("browser_")) {
+            if (call.name in LOOKS) readInPart += call.name
+            return
+        }
+        if (call.name == "browser_list_tabs" || call.name == "browser_close_tab") return
+        val answer = runCatching { Json.parseToJsonElement(result.content).jsonObject }.getOrNull()
+        fun word(name: String) = (answer?.get(name) as? JsonPrimitive)?.contentOrNull
+        val tab = (call.arguments["tabId"] as? String ?: word("tabId"))?.let { "tab $it" } ?: lastTab
+        lastTab = tab
+        // A scroll says so too when nothing has come since the page was read.
+        if (call.name in setOf("browser_read_page", "browser_scroll") && word("whole") == "true") readInPart -= tab else readInPart += tab
+    }
+
     /** What the model has to look at again before its answer is taken. Asked at most once for each reason. */
     fun notice(answer: String): String? {
+        settle(answer)
         // Judged by the receipts and not by the wording: the model also said "I can do it if you like" or "I have no browser
         // tools in this turn" while the tools were there. Asking once costs one short call when the reply was right after all.
         if (askAgain && !askedToAct && !acted && wantsAction) {
@@ -92,7 +118,7 @@ class FinalAnswerCheck(
     }
 
     private fun claims(answer: String, last: Boolean): List<Claim> = listOfNotNull(
-        Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer) },
+        Claim.ABSENT.takeIf { looked && AnswerClaims.saysAbsent(answer, wholePage = readInPart.isEmpty()) },
         Claim.NOT_OPENED.takeIf { !trail?.openings.isNullOrEmpty() && AnswerClaims.deniesOpening(answer) && !AnswerClaims.tellsOfOpening(answer) },
         Claim.NOT_IN_CART.takeIf { hides(answer, BrowsingTrail.Button.CART) },
         Claim.NOT_ORDERED.takeIf { hides(answer, BrowsingTrail.Button.ORDER) },
@@ -101,13 +127,16 @@ class FinalAnswerCheck(
 
     /**
      * Seen on a phone: after three answers with "the card is below", the fourth said so too, but no tool had run and there was no card.
-     * With cards still waiting from before, an answer about them is right; then it is only asked once and never marked.
+     * With cards still waiting from before, an answer about them is right; then it is only asked once and never marked. An answer that
+     * names one of them is not even asked about, unless the user wants another day kept: asked all the same, a model made a card nobody wanted.
      */
     private fun inventsCard(answer: String, last: Boolean): Boolean {
-        val wait = cardsWait ?: return false
+        val waiting = (cardsWait ?: return false)()
         if (cardMade || miniApp) return false
         val button = CARD_BUTTON.containsMatchIn(answer) && (wantsDay || CARD.containsMatchIn(answer)) || wantsDay && !acted && KEPT.containsMatchIn(answer)
-        return if (last) button && !wait() else (button || !acted && CARD_BELOW.containsMatchIn(answer)) && !(aboutEarlier && wait())
+        if (last) return button && waiting.isEmpty()
+        val meant = aboutEarlier && waiting.isNotEmpty() || !wantsDay && waiting.any { it in answer }
+        return (button || !acted && CARD_BELOW.containsMatchIn(answer)) && !meant
     }
 
     private fun hides(answer: String, button: BrowsingTrail.Button) = button in trail?.buttons.orEmpty() && AnswerClaims.denies(answer, button)
@@ -134,7 +163,14 @@ class FinalAnswerCheck(
         } + "Correct only this and write the whole answer again. $UNSEEN If your answer is right as it is, send it again unchanged.]"
     }
 
-    fun close(answer: String): String {
+    /** Nothing was to be saved before the user is asked, so asking is all there is to do. “Noted” would still be wrong. */
+    private fun settle(answer: String) {
+        if (QUESTION.containsMatchIn(answer) && !KEPT.containsMatchIn(answer)) open.values.removeAll { it == State.TO_ASK }
+    }
+
+    fun close(reply: String): String {
+        val answer = if (lastTab.isEmpty()) reply else withoutFlags(reply)
+        settle(answer)
         if (invented(answer)) return answer.trimEnd() + "\n\n" + note(emptyList(), false)
         val failed = titles { it != State.MAY_HAVE_WORKED }
         val pressed = sends?.labels().orEmpty().map { it.take(MAX_LABEL) }
@@ -193,6 +229,7 @@ class FinalAnswerCheck(
 
         private val KEEP = Regex("(?:帮|幫|给|給|替)我(?:也|都|再)?(?:记|記)|(?:记|記)(?:着|著|一下|下来|下來|得提醒)|提醒我|(?i:\\b(?:remember|remind|note|keep track)\\b)|覚えて|リマインド|記録して")
         private val KEPT = Regex("(?:记|記)(?:下|住|好|上)(?:来|來)?了|(?i:\\b(?:noted|saved it|kept it)\\b|\\bI(?:'ve| have)? (?:noted|saved|kept|added)\\b)|記録しました|覚えました")
+        private val QUESTION = Regex("[?？]")
         private val CARD = Regex("卡片|(?i:\\bcards?\\b)|カード")
         /** The buttons on the card of a day, in the three languages of the app. */
         private val CARD_BUTTON = Regex("[「『“\"'\\[【]\\s*(?:记下|删掉|記録する)\\s*[」』”\"'\\]】]|(?:点|按)[^。！？\\n]{0,12}(?:记下|删掉)|(?i:\\b(?:tap|press)\\b[^.!?\\n]{0,16}[“\"']?Save\\b[^.!?\\n]{0,24}\\bcard\\b)")
@@ -204,6 +241,23 @@ class FinalAnswerCheck(
                 "(?i:\\b(?:may|might)(?: already)? have\\b|\\b(?:unconfirmed|uncertain|unclear|not (?:certain|sure|confirmed))\\b|" +
                 "\\b(?:can't|cannot|couldn't|could not) (?:tell|confirm|verify|be sure)\\b)|かもしれ|確認でき|不明",
         )
+
+        private const val FLAG = "[`\"']*(?<![A-Za-z])(?:whole|atEnd|newText|nextPart|screensBelow|controlsLeft|textCut|unread|folded)[`\"']*\\s*[:：=]\\s*[`\"']*(?:true|false|\\d+(?:\\.\\d+)?)(?![A-Za-z0-9])[`\"']*"
+        private val FLAGS = Regex("[ \\t]*[（(]\\s*$FLAG(?:\\s*(?:[,，、;；]|和|且|and )*\\s*$FLAG)*\\s*[)）]")
+        private val CODE = Regex("(?s)(```.*?(?:```|$))")
+
+        /** Seen on a phone: "the page was read to its end (`whole: true`, `atEnd: true`)". Says nothing to the user. Code stays as it is. */
+        internal fun withoutFlags(answer: String): String {
+            if (!FLAGS.containsMatchIn(answer)) return answer
+            var from = 0
+            return buildString {
+                for (code in CODE.findAll(answer)) {
+                    append(FLAGS.replace(answer.substring(from, code.range.first), "")).append(code.value)
+                    from = code.range.last + 1
+                }
+                append(FLAGS.replace(answer.substring(from), ""))
+            }
+        }
 
         private fun admits(answer: String): Boolean = ADMISSION.containsMatchIn(plain(answer))
         private fun plain(answer: String): String = answer.replace('’', '\'')

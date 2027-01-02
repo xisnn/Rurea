@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.speech.SpeechRecognizer
+import com.dshpocket.agent.core.PackDownload
 import com.dshpocket.agent.core.SpeechPackManifest
 import com.facebook.react.bridge.*
 import org.json.JSONArray
@@ -41,10 +41,12 @@ class SpeechSettingsModule(private val react: ReactApplicationContext) : ReactCo
     }
 
     @ReactMethod fun snapshot(p: Promise) = action(p) {
-        val systemAsr = runCatching { SpeechRecognizer.isRecognitionAvailable(react) }.getOrDefault(false)
+        // Android also counts the service Rurea offers itself, which only passes speech on to the phone's own one.
+        val systemAsr = runCatching { CallRecognizer(react).available() }.getOrDefault(false)
         profiles.snapshot()
             .put("pack", packs.state())
             .put("preset", SpeechPacks.preset.json())
+            .put("presetDownload", SpeechPacks.presetDownload)
             .put("systemAsrAvailable", systemAsr)
             .put("reusableModels", reusableModelProfiles())
             .toString()
@@ -69,10 +71,15 @@ class SpeechSettingsModule(private val react: ReactApplicationContext) : ReactCo
     @ReactMethod fun uninstall(p: Promise) { worker.execute { action(p) { packs.uninstall(); true } } }
     private fun install(manifest: SpeechPackManifest, uri: android.net.Uri?, p: Promise) {
         submitInstall(p) {
-            try { packs.install(manifest, uri?.let { { requireNotNull(react.contentResolver.openInputStream(react.externalDocument(it))) } }); p.resolve(true) }
-            catch (e: Exception) {
-                val message = e.message?.takeIf { it in setOf("SHA-256 或文件大小校验失败", "安装已取消", "解码组件签名校验失败", "语音包模型不可用", "语音包超过大小上限") }
-                p.reject("VOICE_PACK", message ?: "安装失败，请检查清单、文件和网络后重试")
+            try {
+                packs.install(manifest, uri?.let { { requireNotNull(react.contentResolver.openInputStream(react.externalDocument(it))) } })
+                RunNotices.packEnded(react, null); p.resolve(true)
+            } catch (e: Exception) {
+                // Cancelling closes the connection, which throws something of its own.
+                if (packs.cancelled) { p.resolve(false); return@submitInstall }
+                val message = e.message?.takeIf { it in setOf("SHA-256 或文件大小校验失败", "解码组件签名校验失败", "语音包模型不可用", "语音包超过大小上限",
+                    PackDownload.INTERRUPTED, PackDownload.REFUSED) } ?: "安装失败，请检查清单、文件和网络后重试"
+                RunNotices.packEnded(react, message); p.reject("VOICE_PACK", message)
             } finally { packs.finishInstall() }
         }
     }

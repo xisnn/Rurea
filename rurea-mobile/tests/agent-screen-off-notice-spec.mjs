@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { componentHarness } from './support/component-harness.mjs';
 
-const SEMANTICS = '息屏后，对话和文档任务可继续。操作主屏时息屏会安全停止，亮屏后可重新发起。';
+const SEMANTICS = '息屏后，只要系统允许 Rurea 后台耗电，对话和文档任务就能继续。操作主屏时息屏会安全停止，亮屏后可重新发起。';
 
 test('AgentScreenOffNotice renders the screen-off semantics verbatim', () => {
   const h = componentHarness('components/AgentScreenOffNotice.tsx', 'AgentScreenOffNotice', {});

@@ -20,6 +20,7 @@ import com.dshpocket.agent.core.CapsuleSource
 import com.dshpocket.agent.core.CapsuleSourceGuard
 import com.dshpocket.agent.core.CapsuleWindow
 import com.dshpocket.agent.core.CollectedScreen
+import com.dshpocket.agent.core.FloatingReplyPrompt
 import com.dshpocket.agent.core.FloatingReplyResult
 import com.dshpocket.agent.core.PeopleContextPolicy
 import com.dshpocket.agent.core.PersonContextRecord
@@ -481,6 +482,19 @@ internal class FloatingReplyOverlay(
     private fun addResultsSection(content: LinearLayout) {
         val current = result ?: return
         val availableEditor = replyEditor?.takeUnless { adopting }
+        FloatingReplyPrompt.caution(current, screens.map { it.summary })?.let { caution ->
+            val said = when (caution) {
+                is FloatingReplyPrompt.Caution.Unknown -> uiText(
+                    if (caution.blanks) "对方在问「${caution.question}」，她不知道你的答案。空格要你自己填，填好再发。"
+                    else "对方在问「${caution.question}」，她不知道你的答案，三条说法不同，挑对的那条。")
+                FloatingReplyPrompt.Caution.Blank -> uiText("空格要你自己填，填好再发。")
+                FloatingReplyPrompt.Caution.Check -> uiText("对方像是在问你的事，发之前看看答得对不对。")
+            }
+            content.addView(ui.label(said, 12.5f, raw = true).apply {
+                setTextColor(ui.amber)
+                setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(8) })
+        }
         for ((index, candidate) in current.candidates.withIndex()) {
             val itemCard = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
@@ -550,16 +564,17 @@ internal class FloatingReplyOverlay(
                 isEnabled = !adopting
                 contentDescription = uiText("换一批候选回复")
             },
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
+            LinearLayout.LayoutParams(-2, -2),
         )
         footer.addView(View(service), LinearLayout.LayoutParams(0, 1, 1f))
         footer.addView(
             actionPill("收起", primary = false) { dismiss() }.apply {
                 contentDescription = uiText("收起候选回复")
             },
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(10) },
+            LinearLayout.LayoutParams(-2, -2),
         )
-        content.addView(footer)
+        // The space belongs to the row: a centred row pushes a button with its own top margin out at the bottom.
+        content.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(10) })
     }
 
     private fun actionPill(label: String, primary: Boolean, onClick: () -> Unit): TextView {

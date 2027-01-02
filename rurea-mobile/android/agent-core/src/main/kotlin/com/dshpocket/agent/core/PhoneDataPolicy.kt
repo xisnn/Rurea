@@ -4,14 +4,16 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Provider inputs use epoch milliseconds and numeric row IDs, never caller-supplied URIs. */
+/** Times come as local text and are worked out here; row IDs are numbers, never caller-supplied URIs. */
 object PhoneDataPolicy {
     const val DAY = 86_400_000L
     const val MAX_BYTES = 20L * 1024 * 1024
+    private const val MAX_REMIND = 28 * 24 * 60L
     private const val LAST_MS = 253402300799999L // 9999-12-31 UTC
 
     data class Window(val start: Long, val end: Long, val limit: Int)
-    data class Event(val title: String, val start: Long, val end: Long, val location: String)
+    /** [remind]: minutes before the start, null without a reminder. */
+    data class Event(val title: String, val start: Long, val end: Long, val location: String, val remind: Int? = null)
     data class Search(val keyword: String, val limit: Int)
     data class Gallery(val since: Long, val album: String, val limit: Int)
 
@@ -23,6 +25,20 @@ object PhoneDataPolicy {
 
     private fun time(args: Map<String, Any?>, key: String, default: Long? = null) =
         integer(args, key, default).also { require(it in 0..LAST_MS) { "$key must be epoch milliseconds" } }
+
+    /** [key] as local text, or the older [key]Ms in milliseconds. Never both, the card shows only one. */
+    private fun moment(args: Map<String, Any?>, key: String, default: Long? = null, dateOnly: Boolean = false): Long {
+        val ms = key + "Ms"
+        require(key !in args || ms !in args) { "give either $key or $ms" }
+        val value = when {
+            key in args -> LocalMoment.of(args[key], key, dateOnly = dateOnly)
+            ms in args -> LocalMoment.milliseconds(integer(args, ms), ms)
+            default != null -> default
+            else -> throw IllegalArgumentException("$key is missing: local time as ${LocalMoment.FORMAT}")
+        }
+        require(value in 0..LAST_MS) { "$key is out of range" }
+        return value
+    }
 
     private fun limit(args: Map<String, Any?>, max: Int) = integer(args, "limit", max.toLong()).also {
         require(it in 1..max.toLong()) { "limit must be in 1..$max" }
@@ -37,17 +53,20 @@ object PhoneDataPolicy {
     }
 
     fun window(args: Map<String, Any?>, now: Long): Window {
-        val start = time(args, "startMs", now)
-        val end = time(args, "endMs", start + 7 * DAY)
+        val start = moment(args, "start", now, dateOnly = true)
+        val end = moment(args, "end", start + 7 * DAY, dateOnly = true)
         require(end - start in 1..90 * DAY) { "calendar window must be positive and at most 90 days" }
         return Window(start, end, limit(args, 50))
     }
 
     fun event(args: Map<String, Any?>): Event {
-        val start = time(args, "startMs")
-        val end = time(args, "endMs")
+        val start = moment(args, "start")
+        val end = moment(args, "end")
         require(end - start in 1..90 * DAY) { "event duration must be positive and at most 90 days" }
-        return Event(field(args, "title", 200), start, end, field(args, "location", 500, true))
+        val remind = if ("remindMinutes" in args) integer(args, "remindMinutes").also {
+            require(it in 0..MAX_REMIND) { "remindMinutes must be in 0..$MAX_REMIND" }
+        }.toInt() else null
+        return Event(field(args, "title", 200), start, end, field(args, "location", 500, true), remind)
     }
 
     fun search(args: Map<String, Any?>) = Search(field(args, "keyword", 128), limit(args, 15))

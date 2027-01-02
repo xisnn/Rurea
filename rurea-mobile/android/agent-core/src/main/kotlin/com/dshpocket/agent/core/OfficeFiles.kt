@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.GregorianCalendar
 import java.util.zip.ZipEntry
@@ -68,6 +69,17 @@ data class OfficeDeliverable(
     }
 }
 
+/** Which finished documents the model may write over: only its own, made in the chat it is working in. */
+fun interface OwnDocuments {
+    fun made(relativePath: String): Boolean
+    companion object { val NONE = OwnDocuments { false } }
+}
+
+internal class OfficeReplace(val asked: Boolean, val own: OwnDocuments)
+internal fun officeReplace(call: ToolCall, own: OwnDocuments) = OfficeReplace(officeBoolean(call.arguments["replace"], "replace"), own)
+internal val OFFICE_REPLACE_SCHEMA = mapOf("type" to "boolean", "default" to false,
+    "description" to "True to put the corrected version in the place of a file you made yourself in this conversation, with the same path. The version before is kept.")
+
 object OfficeFiles {
     const val MAX_FILE_BYTES = 16L * 1024 * 1024
     private val documentExtensions = setOf("docx", "xlsx", "pptx", "pdf")
@@ -121,9 +133,10 @@ object OfficeFiles {
         requestedPath: String,
         extension: String,
         summary: String,
+        over: OfficeReplace? = null,
         beforePublish: ((Path) -> Unit)? = null,
         write: (OfficePackage) -> Unit,
-    ): ToolOutput = publish(workspace, requestedPath, extension, beforePublish = beforePublish) { output ->
+    ): ToolOutput = publish(workspace, requestedPath, extension, over = over, beforePublish = beforePublish) { output ->
         ZipOutputStream(output).use { write(OfficePackage(it)) }
         DocumentSummary(summary)
     }
@@ -133,12 +146,20 @@ object OfficeFiles {
         requestedPath: String,
         extension: String,
         link: (Path, Path) -> Path = Files::createLink,
+        over: OfficeReplace? = null,
         beforePublish: ((Path) -> Unit)? = null,
         write: (OutputStream) -> DocumentSummary,
     ): ToolOutput = synchronized(workspace) {
         val parts = outputParts(requestedPath, extension)
         val path = checkedPath(workspace, parts, createParents = true)
-        require(attributes(path) == null) { "destination already exists; choose another path" }
+        val relative = parts.joinToString("/")
+        val replacing = attributes(path) != null
+        if (replacing) {
+            require(over?.asked == true) {
+                "destination already exists. To correct a file you made yourself in this conversation, call again with the same path and replace: true. Otherwise choose another path"
+            }
+            require(over!!.own.made(relative)) { "replace works only for a file you made in this conversation; choose another path" }
+        }
         val temporary = Files.createTempFile(path.parent, ".office-", ".tmp")
         try {
             val metadata = Files.newOutputStream(temporary).use { write(LimitedDocumentOutput(it)) }
@@ -147,7 +168,10 @@ object OfficeFiles {
             require(checkedPath(workspace, parts) == path) { "workspace changed while creating document" }
             val check = if (extension in setOf("docx", "pptx", "xlsx")) workspace.officeRenderer?.check(workspace, temporary, extension, 1) else null
             beforePublish?.invoke(temporary)
-            try {
+            if (replacing) {
+                keepPrevious(workspace, path, extension)
+                Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } else try {
                 // Publish complete bytes in one operation that fails if the destination exists.
                 try {
                     link(path, temporary)
@@ -161,13 +185,29 @@ object OfficeFiles {
                 throw IllegalArgumentException("destination already exists; choose another path")
             }
             val deliverable = OfficeDeliverable(
-                parts.joinToString("/"), parts.last(), extension, size, listOfNotNull(metadata.summary, check?.detail()).joinToString(" · "), check?.pages ?: metadata.pageCount, metadata.pageSize,
+                relative, parts.last(), extension, size, listOfNotNull(metadata.summary, "已更新原文件".takeIf { replacing }, check?.detail()).joinToString(" · "), check?.pages ?: metadata.pageCount, metadata.pageSize,
             )
             ToolOutput(ToolStatus.OK, deliverable.toJsonString(), images = check?.images.orEmpty(), deliverable = deliverable)
         } finally {
             Files.deleteIfExists(temporary)
         }
     }
+
+    /** The user may like the version before better. Called with the workspace locked. */
+    private fun keepPrevious(workspace: Workspace, path: Path, extension: String) {
+        val name = path.fileName.toString().substringBeforeLast('.').take(120)
+        val numbers = Regex(Regex.escape(name) + "-([0-9]{1,6})\\." + extension, RegexOption.IGNORE_CASE)
+        val directory = checkedPath(workspace, listOf(PREVIOUS_VERSIONS, "$name-1.$extension"), createParents = true).parent
+        val kept = Files.list(directory).use { files -> files.iterator().asSequence().mapNotNull { file ->
+            numbers.matchEntire(file.fileName.toString())?.let { it.groupValues[1].toInt() to file }
+        }.toList() }.sortedBy { it.first }
+        val next = (kept.lastOrNull()?.first ?: 0) + 1
+        Files.copy(path, checkedPath(workspace, listOf(PREVIOUS_VERSIONS, "$name-$next.$extension")))
+        kept.dropLast(KEPT_VERSIONS - 1).forEach { Files.deleteIfExists(it.second) }
+    }
+
+    const val PREVIOUS_VERSIONS = "previous-versions"
+    private const val KEPT_VERSIONS = 10
 
     internal fun outputParts(requestedPath: String, extension: String): List<String> {
         val requestedParts = officePathParts(requestedPath)

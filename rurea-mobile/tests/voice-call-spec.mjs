@@ -19,6 +19,18 @@ test('only live states keep the collapsed call available', () => {
   assert.deepEqual(Object.keys(callLabels).filter(callActive), ['Connecting','Listening','Thinking','Speaking']);
 });
 
+test('a call goes on in another app and keeps the sentence that breaks into a reply', () => {
+  const native = name => fs.readFileSync(new URL(`../android/app/src/main/java/com/dshpocket/agent/${name}.kt`, import.meta.url), 'utf8');
+  const module = native('VoiceCallModule');
+  assert.match(module, /override fun onHostPause\(\) \{ main\.removeCallbacks\(meter\) \}/, 'leaving Rurea must not hang up');
+  assert.match(module, /override fun onHostDestroy\(\) \{ onHostPause\(\); VoiceCallController\.get\(react\)\.finish\(\) \}/);
+  const call = native('VoiceCallController');
+  assert.match(call, /interrupt\(keepListening = true\)[\s\S]*?return recognized\(turn, text, final\)/);
+  assert.match(call, /"RUN_ACTIVE" && now - since < WIND_DOWN_MS\) \{ waiting = text to since; return \}/);
+  assert.match(call, /away\?\.let \{ RunNotices\.callEnded\(app, origin, it\) \}/);
+  assert.match(native('VoiceCallAudio'), /change != AudioManager\.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK/);
+});
+
 test('the collapsed call paints the active theme behind its translucent button', () => {
   const {darkPalette, warmPalette} = loadSource('design/tokens.ts');
   for (const colors of [darkPalette, warmPalette]) {

@@ -19,7 +19,7 @@ class FinalAnswerCheckTest {
         maxSteps: Int = 12,
         goal: String = "帮我发消息",
         trail: BrowsingTrail? = null,
-        cardsWait: (() -> Boolean)? = null,
+        cardsWait: (() -> List<String>)? = null,
     ): Outcome {
         val requests = mutableListOf<ModelRequest>()
         var rejected = 0
@@ -173,6 +173,45 @@ class FinalAnswerCheckTest {
         assertEquals("nothing was looked at in parts", 2, run(listOf(ok), listOf(claim), tool = "calendar_read", risk = ToolRisk.READ, goal = shop).requests.size)
     }
 
+    /** Found on a phone: a page of one line was read to its end, and the answer was taken back and put together anew. */
+    @Test fun `a page that was read whole needs no second look`() {
+        val claim = "页面上没有其他按钮，也没有下单入口。"
+        fun rejected(answer: String, vararg steps: Triple<String, String, String>): Boolean {
+            val check = FinalAnswerCheck(request = "看看这页") { _, _ -> "" }
+            steps.forEachIndexed { i, (tool, tab, content) ->
+                check.record(ToolCall("c$i", tool, if (tab.isEmpty()) emptyMap() else mapOf("tabId" to tab)), ToolRisk.READ, ToolResult("c$i", tool, ToolStatus.OK, content, ""))
+            }
+            return check.notice(answer) != null
+        }
+        val open = Triple("browser_open", "", """{"tabs":[],"tabId":"a"}""")
+        fun read(tab: String, whole: Boolean) = Triple("browser_read_page", tab, """{"text":"\"whole\":true"${if (whole) ""","whole":true""" else ""}}""")
+        assertFalse(rejected(claim, open, read("a", true)))
+        assertFalse("without a tab it is the one just opened", rejected(claim, open, read("", true)))
+        assertTrue("only a part", rejected(claim, open, read("a", false)))
+        assertTrue("the shop is more than this page", rejected("店里没有玫瑰。", open, read("a", true)))
+        assertTrue("another page came up after it", rejected(claim, open, read("a", true), Triple("browser_click", "a", "{}")))
+        assertFalse("and was read too", rejected(claim, open, read("a", true), Triple("browser_type", "a", "{}"), read("a", true)))
+        fun scrolled(whole: Boolean) = Triple("browser_scroll", "a", """{"ok":true,"atEnd":true,"newText":${!whole}${if (whole) ""","whole":true""" else ""}}""")
+        assertFalse("the rest was scrolled through and held nothing new", rejected(claim, open, read("a", false), scrolled(true)))
+        assertTrue("more came on the way", rejected(claim, open, read("a", true), scrolled(false)))
+        assertTrue("one of two tabs", rejected(claim, open, read("a", true), read("b", false)))
+        assertTrue("a phone is never read whole", rejected(claim, open, read("a", true), Triple("phone_screen", "", "{}")))
+    }
+
+    /** The words of a real answer on a phone. */
+    @Test fun `names of the program do not reach the user`() {
+        fun said(answer: String, tool: String = "browser_read_page") = FinalAnswerCheck(request = "看看这页") { _, _ -> "" }.apply {
+            record(ToolCall("c", tool, mapOf("tabId" to "a")), ToolRisk.READ, ToolResult("c", tool, ToolStatus.OK, """{"text":"x","whole":true}""", ""))
+        }.close(answer)
+        assertEquals("页面显示的内容已全部读完。", said("页面显示的内容已全部读完（`whole: true`，`atEnd: true`）。"))
+        assertEquals("读到底了，共 60 条。", said("读到底了 (atEnd=true, \"screensBelow\": 0)，共 60 条。"))
+        assertEquals("It is all read.", said("It is all read (whole: true and newText: false)."))
+        for (kept in listOf("第 57 条（暗号：蓝风铃）。", "价格是 38 元（一束）。", "He told the whole (true) story.", "（whole: true 的意思是读完了）", "```\nread(whole: true)\n```"))
+            assertEquals(kept, said(kept))
+        assertEquals("code stays, words do not", "读完了。\n```\n(whole: true)\n```\n好了。", said("读完了（whole: true）。\n```\n(whole: true)\n```\n好了（atEnd: true）。"))
+        assertEquals("nobody looked at a page", "参数（whole: true）", said("参数（whole: true）", "workspace_read"))
+    }
+
     /** Found on a phone: a product page had been opened, and the answer said that none was. */
     @Test fun `what was done is not denied`() {
         val claim = "价格都来自列表，我没有点进商品页。"
@@ -204,7 +243,7 @@ class FinalAnswerCheckTest {
         val two = "21号体检，当天说就行；还有我妈生日是农历腊月十七，也帮我记着"
         val seen = "两件事的卡片都在下面：21号体检；妈妈生日。要生效还需要你点一下「记下」。"
         val card = ToolOutput(ToolStatus.OK, "NOT_SAVED_YET. Below your answer the user now sees a card: 体检")
-        fun days(results: List<ToolOutput>, goal: String, vararg answers: String, waiting: Boolean = false, askAgain: Boolean = true) =
+        fun days(results: List<ToolOutput>, goal: String, vararg answers: String, waiting: List<String> = emptyList(), askAgain: Boolean = true) =
             run(results, answers.toList(), tool = RememberDayTool.NAME, risk = ToolRisk.READ, goal = goal, askAgain = askAgain, cardsWait = { waiting })
 
         val stubborn = days(emptyList(), two, seen)
@@ -225,7 +264,7 @@ class FinalAnswerCheckTest {
 
     @Test fun `cards from before and other cards stay as they are`() {
         val seen = "体检的卡片还在上面，点一下「记下」就好。"
-        fun plain(goal: String, answer: String, waiting: Boolean) = run(emptyList(), listOf(answer), goal = goal, cardsWait = { waiting })
+        fun plain(goal: String, answer: String, waiting: Boolean) = run(emptyList(), listOf(answer), goal = goal, cardsWait = { if (waiting) listOf("妈妈生日") else emptyList() })
         assertEquals("a question about a waiting card", 0, plain("体检你记了吗", seen, true).rejected)
         val asked = plain("那个体检呢", seen, true)
         assertEquals("asked at most once and never marked", seen to 1, asked.answer to asked.rejected)
@@ -233,7 +272,21 @@ class FinalAnswerCheckTest {
             val outcome = plain(goal, answer, false)
             assertEquals(goal, answer to 0, outcome.answer to outcome.rejected)
         }
+        // Seen on a phone: the lesson still waited, the answer was right, and being asked about it led to a card nobody wanted.
+        val lesson = "每周的课没法只跳过一次。吉他课那张卡片还在上面，想记的话点「记下」就好。"
+        fun waits(goal: String) = run(emptyList(), listOf(lesson), goal = goal, cardsWait = { listOf("吉他课") })
+        assertEquals(lesson to 0, waits("不过下周三出差，那次去不了").let { it.answer to it.rejected })
+        assertEquals("another day was to be kept, so the old card is no answer", 2, waits("帮我记着下周三出差").rejected)
         val without = run(emptyList(), listOf(seen), goal = "那个体检呢")
         assertEquals("where days cannot be kept nothing is checked", seen to 0, without.answer to without.rejected)
+    }
+
+    @Test fun aNoteHeldBackOnPurposeOnlyNeedsTheQuestion() {
+        fun held(vararg answers: String) = run(listOf(ToolOutput(ToolStatus.ERROR, HalfSaid.REFUSED)), answers.toList(), tool = "memory_save", risk = ToolRisk.WRITE, goal = "我晚上睡前以后都不喝了")
+        val asks = held("是指什么不喝了？咖啡还是茶？")
+        assertEquals("是指什么不喝了？咖啡还是茶？", asks.answer)
+        assertEquals("asked about nothing twice", 2, asks.requests.size)
+        assertEquals("记好了！还有别的吗？\n\n核对：写入本机记忆", held("记好了！还有别的吗？").answer)
+        assertEquals("好的，以后都不喝。\n\n核对：写入本机记忆", held("好的，以后都不喝。").answer)
     }
 }

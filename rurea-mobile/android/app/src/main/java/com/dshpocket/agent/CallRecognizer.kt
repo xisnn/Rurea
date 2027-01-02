@@ -16,7 +16,7 @@ internal class CallRecognizer(private val context: Context) {
         val configured = android.provider.Settings.Secure.getString(context.contentResolver, "voice_recognition_service")
         val preferred = configured?.let(android.content.ComponentName::unflattenFromString)
         val services = context.packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
-            .mapNotNull { it.serviceInfo }.filter { it.exported && it.packageName != context.packageName }
+            .mapNotNull { it.serviceInfo }.filter { it.exported && it.name != AssistantRecognitionService::class.java.name }
         return services.firstOrNull { it.packageName == preferred?.packageName && it.name == preferred.className }
             ?.let { android.content.ComponentName(it.packageName, it.name) } ?: services.firstOrNull { it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }
             ?.let { android.content.ComponentName(it.packageName, it.name) }

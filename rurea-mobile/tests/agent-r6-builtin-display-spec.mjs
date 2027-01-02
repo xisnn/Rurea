@@ -948,7 +948,10 @@ test('R27.26 background display boots to safe Home instead of Contacts without t
   // Android sends Home and Recents to the main screen whatever display they are aimed at (seen on HyperOS).
   const input = read('android/app/src/main/java/com/dshpocket/agent/background/BackgroundDisplayControllerInput.kt');
   assert.match(input, /key == "home" -> launchDefaultHome\(remote, id\)/);
-  assert.match(service, /if \(!BackgroundDisplayHomePolicy\.sendsAsKey\(key\.lowercase\(\)\)\) throw/);
+  // A field that is touched brings the keyboard up on the user's screen: the focus is taken by a touch that presses nothing.
+  assert.match(aidl, /boolean takeFocus\(int displayId\) = 27;/);
+  assert.match(service, /val down = touch\("DOWN"\)\s+return touch\("CANCEL"\) && down/);
+  assert.match(service, /BackgroundDisplayHomePolicy\.keyCode\(key\.lowercase\(\)\) \?: throw/);
   assert.doesNotMatch(service, /"home" -> 3|"recents" -> 187/);
   // Rurea's windows count as protected: the desktop is recognised first, or Home looks like a failure.
   const tools = read('android/app/src/main/java/com/dshpocket/agent/PhoneTools.kt');

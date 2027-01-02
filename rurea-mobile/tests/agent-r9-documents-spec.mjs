@@ -70,13 +70,15 @@ test('SheetJS reads generated Excel values, formula, filter and frozen header', 
   assert.equal(sheet['!autofilter'].ref, 'A1:B3');
   const xml = Buffer.from(workbook.files['xl/worksheets/sheet1.xml'].content).toString();
   assert.match(xml, /<pane\b[^>]*ySplit="1"[^>]*state="frozen"/);
-  assert.match(xml, /<cols><col[^>]*width="8\.0"[^>]*\/><col[^>]*width="13\.0"[^>]*\/><\/cols>/);
-  assert.match(xml, /<c r="B3"><f>SUM\(B2:B2\)<\/f><\/c>/);
+  assert.match(xml, /<cols><col[^>]*width="8\.0"[^>]*\/><col[^>]*width="9\.0"[^>]*\/><\/cols>/);
+  assert.match(xml, /<c r="B3"><f>SUM\(B2:B2\)<\/f><v>120<\/v><\/c>/);
+  assert.equal(sheet.B3.v, 120, 'the result is in the file, so viewers that do not calculate show it');
 
   const miniWorkbook = XLSXMini.read(bytes.toString('base64'), { type: 'base64', sheetStubs: true });
   const miniSheet = miniWorkbook.Sheets['预算'];
   assert.equal(miniSheet.B3.f, 'SUM(B2:B2)');
   const rows = XLSXMini.utils.sheet_to_json(miniSheet, { header: 1, defval: '' });
+  assert.deepEqual(rows[2][1], 120);
   assert.deepEqual(rows.slice(0, 2), [['项目', '金额'], ['云服务', 120]]);
 });
 
@@ -168,6 +170,28 @@ test('R26.3: built-in document previews go through the shared floating viewer ho
   });
   card.button('预览 ' + document.name).props.onPress({ nativeEvent: { pageX: 50, pageY: 300 } });
   assert.deepEqual(calls, [{ name: document.name, uri: document.relativePath }]);
+});
+
+test('a long list of files is folded so that the answer stays on the screen', () => {
+  const file = (name, kind = 'file') => ({ ...deliverable, name, kind, relativePath: name });
+  const { plainSummary, splitDeliverables } = loadSource('core/deliverables.ts');
+  assert.equal(plainSummary('Word 文档 · 4 个标题 · 排版自检 · 1 页 · 每页至少 28995 个非空白像素'), 'Word 文档 · 4 个标题 · 排版自检 · 1 页', 'files made earlier still carry it');
+  const names = list => Array.from(list, item => item.name).join();
+  const three = [file('a.csv'), file('b.csv'), file('c.csv')];
+  assert.equal(names(splitDeliverables(three).shown), 'a.csv,b.csv,c.csv', 'folding one away would save nothing');
+  const many = [file('a.csv'), file('报告.docx', 'docx'), file('b.csv'), file('c.csv'), file('d.csv')];
+  assert.equal(names(splitDeliverables(many).shown), '报告.docx,d.csv', 'the document first, then the newest, in the order they were made');
+  assert.equal(names(splitDeliverables(many).folded), 'a.csv,b.csv,c.csv');
+  assert.equal(names(splitDeliverables([...many, file('page.html'), file('总结.pdf', 'pdf')]).shown), 'page.html,总结.pdf');
+
+  const h = componentHarness(cardSource, 'AgentDeliverableList', { deliverables: Array.from({ length: 14 }, (_, i) => file(`${i}.csv`)) });
+  const shown = () => h.text().match(/\d+\.csv/g).join();
+  assert.equal(h.button('还有 12 个文件').props.accessibilityState.expanded, false);
+  assert.equal(shown(), '12.csv,13.csv');
+  h.button('还有 12 个文件').props.onPress();
+  h.render();
+  assert.equal(h.button('还有 12 个文件').props.accessibilityState.expanded, true);
+  assert.match(shown(), /^12\.csv,13\.csv,0\.csv/);
 });
 
 test('Registered HTML cards pass the exact library path to the in-app browser', () => {

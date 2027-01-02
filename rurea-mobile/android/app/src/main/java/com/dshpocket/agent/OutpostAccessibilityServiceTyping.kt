@@ -19,6 +19,8 @@ fun OutpostAccessibilityService.type(
     text: String,
     displayId: Int = Display.DEFAULT_DISPLAY,
     autonomous: Boolean = false,
+    submit: Boolean = false,
+    onField: ((AccessibilityNodeInfo) -> Unit)? = null,
     onNavigation: ((PlaybookObservation.Navigated) -> Unit)? = null,
 ): String {
     if (displayId > Display.DEFAULT_DISPLAY) PhoneBridge.markBackgroundAction(this)
@@ -33,14 +35,15 @@ fun OutpostAccessibilityService.type(
         if (node.isPassword) return "PASSWORD_FIELD_BLOCKED"
         if (!node.isEnabled) return "ELEMENT_DISABLED"
         val ctx = autonomousContext(root, displayId, "phone_type", elementId ?: return "TYPE_APPROVAL") ?: return "STALE_SCREEN"
-        autonomousVeto(ctx.copy(arguments = mapOf("text" to text)), node)?.let { return it }
+        autonomousVeto(ctx.copy(arguments = mapOf("text" to text, "submit" to submit)), node)?.let { return it }
         if (cancelRequested) return "CANCELLED"
         // Write only to the verified node. Focus changes and fallback input can target other fields.
         val observation = if (onNavigation == null) null else searchObservation(node) { ctx }
         val accepted = performSetText(node, text)
         return when {
-            accepted && matchText(node, text) == TextMatch.EXACT -> {
+            accepted && comesToHold(node, text) -> {
                 observation?.let { onNavigation?.invoke(it) }
+                onField?.invoke(node)
                 "OK"
             }
             accepted -> "SET_TEXT_UNVERIFIED"
@@ -79,6 +82,7 @@ fun OutpostAccessibilityService.type(
     val firstAttempt = matchText(node, text)
     if (actionAccepted && firstAttempt == TextMatch.EXACT) {
         observation?.let { onNavigation?.invoke(it) }
+        onField?.invoke(node)
         Log.i("DshPhoneA11y", "type display=$displayId element=${elementId ?: "focused"} result=OK")
         return "OK"
     }
@@ -130,6 +134,7 @@ fun OutpostAccessibilityService.type(
         actionAccepted = ok || actionAccepted
         val afterClick = matchText(fresh, text)
         if (ok && afterClick == TextMatch.EXACT) {
+            onField?.invoke(fresh)
             Log.i("DshPhoneA11y", "type display=$displayId result=OK_AFTER_CLICK")
             return "OK"
         }
@@ -137,6 +142,7 @@ fun OutpostAccessibilityService.type(
     }
 
     if (pasteText(current, text)) {
+        onField?.invoke(current)
         Log.i("DshPhoneA11y", "type display=$displayId result=OK_CLIPBOARD")
         return "OK"
     }
@@ -145,6 +151,7 @@ fun OutpostAccessibilityService.type(
     if (displayId != Display.DEFAULT_DISPLAY && text.all { it.code in 0x20..0x7E }) {
         val shell = PhoneBridge.backgroundText(text)
         if (shell == "OK" && waitForText(current, text)) {
+            onField?.invoke(current)
             Log.i("DshPhoneA11y", "type display=$displayId result=OK_SHELL")
             return "OK"
         }
@@ -156,6 +163,36 @@ fun OutpostAccessibilityService.type(
         }",
     )
     return if (actionAccepted) "SET_TEXT_UNVERIFIED" else "SET_TEXT_FAILED"
+}
+
+/**
+ * Presses Enter in [field], which [type] has just filled. It must still hold exactly [text]: a page that changed it in
+ * between would hand over something else. "OK" means Enter went out, not that the page took it.
+ */
+internal fun OutpostAccessibilityService.pressEnter(field: AccessibilityNodeInfo, text: String, displayId: Int): String {
+    if (cancelRequested) return "CANCELLED"
+    if (!runCatching { field.refresh() }.getOrDefault(false)) return "FIELD_GONE"
+    if (field.isPassword) return "PASSWORD_FIELD_BLOCKED"
+    if (displayId != Display.DEFAULT_DISPLAY && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // Without it the page would hold Enter back and carry it out minutes later.
+        if (PhoneBridge.backgroundFocus(displayId) != "OK") return "NO_FOCUS"
+        Thread.sleep(200)
+        if (!runCatching { field.refresh() }.getOrDefault(false)) return "FIELD_GONE"
+    }
+    if (!field.isFocused) {
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        Thread.sleep(120)
+        // An address bar that gets the focus shows the address of its page again, and Enter would open that.
+        if (matchText(field, text) != TextMatch.EXACT && !field.isPassword && field.isFocused) performSetText(field, text)
+    }
+    if (cancelRequested) return "CANCELLED"
+    if (!comesToHold(field, text)) return "FIELD_CHANGED"
+    // A text field ignores this without the focus and still answers "done".
+    if (field.isFocused && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    ) return "OK"
+    if (field.isFocused && displayId != Display.DEFAULT_DISPLAY && PhoneBridge.backgroundKey("enter") == "OK") return "OK"
+    return "NOT_SUPPORTED_HERE"
 }
 
 /**
@@ -211,6 +248,16 @@ internal fun OutpostAccessibilityService.matchText(node: AccessibilityNodeInfo, 
         current.contains(text) -> TextMatch.CONTAINS
         else -> TextMatch.MISMATCH
     }
+}
+
+/** A web page shows what was written a moment later. */
+private fun OutpostAccessibilityService.comesToHold(node: AccessibilityNodeInfo, text: String): Boolean {
+    repeat(6) {
+        if (matchText(node, text) == TextMatch.EXACT) return true
+        if (cancelRequested) return false
+        Thread.sleep(120)
+    }
+    return false
 }
 
 private fun OutpostAccessibilityService.textMatches(node: AccessibilityNodeInfo, text: String): Boolean =

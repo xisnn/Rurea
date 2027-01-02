@@ -10,7 +10,8 @@ import kotlinx.serialization.json.put
  * Run-local navigation limits. The host supplies trusted screen and app identity.
  *
  * Each app has its own share, so that comparing several shops does not use up the search in the first one. Turning in
- * circles is stopped wherever it happens: the same page again, scrolls that change nothing, browsing without a note.
+ * circles is stopped wherever it happens: the same page again, scrolls that change nothing. Long browsing without a note is
+ * held up once; whoever collects nothing repeats the call and goes on.
  */
 class CollectionBudgetGuard(
     private val maxSteps: Int,
@@ -43,7 +44,8 @@ class CollectionBudgetGuard(
         }.toString()
     }
 
-    private class Share(var actions: Int = 0, var withoutNotes: Int = 0)
+    /** [noNotes]: the pause was answered by going on, so this app is not being collected from. */
+    private class Share(var actions: Int = 0, var withoutNotes: Int = 0, var noNotes: Boolean = false)
     private data class Page(val packageName: String, val displayId: Int, val fingerprint: String)
     private data class Route(val origin: Page, val tool: String, val arguments: String)
     private data class Delivery(
@@ -121,7 +123,7 @@ class CollectionBudgetGuard(
             browsingActions >= BROWSING_ACTION_LIMIT -> "COLLECTION_BROWSING_ACTION_LIMIT"
             share.actions >= APP_ACTION_LIMIT -> "COLLECTION_APP_ACTION_LIMIT"
             pagesIn(app) >= PAGE_VISIT_LIMIT && call.name in PAGE_NAVIGATION -> "COLLECTION_PAGE_VISIT_LIMIT"
-            share.withoutNotes >= NO_NOTES_LIMIT -> "COLLECTION_NO_NEW_NOTES"
+            share.withoutNotes >= NO_NOTES_LIMIT && !share.noNotes -> "COLLECTION_NO_NEW_NOTES".also { share.noNotes = true }
             (visited[repeated] ?: 0) >= REPEAT_VISIT_LIMIT -> "COLLECTION_REPEATED_PAGE"
             call.name == "phone_scroll" && unchangedScrolls >= UNCHANGED_SCROLL_LIMIT -> "COLLECTION_SCROLL_STALLED"
             call.name == "phone_scroll" && scrolls >= PAGE_SCROLL_LIMIT -> "COLLECTION_PAGE_SCROLL_LIMIT"
@@ -132,21 +134,23 @@ class CollectionBudgetGuard(
                 in PAGE_BLOCKS ->
                     "Stop scrolling or reopening this page. Go back or choose a different item. Save any new findings now, or finish the document."
                 "COLLECTION_NO_NEW_NOTES" ->
-                    "Browsing is paused, not over: $NO_NOTES_LIMIT actions in this app without a saved note. Use workspace_append now to save what " +
-                        "you saw here and where, such as names and prices, or that this app showed nothing useful. Never note what you did not see. " +
-                        "Then go on browsing, or finish if the notes are enough."
+                    "Browsing is paused, not over: $NO_NOTES_LIMIT actions in this app without a saved note. If you are collecting facts for the answer, " +
+                        "use workspace_append now to save what you saw here and where, such as names and prices, then go on browsing, or finish if the " +
+                        "notes are enough. Never note what you did not see. If the task needs no notes, for example only scrolling or finding one " +
+                        "thing, write no file and repeat this call; it goes through."
                 in APP_BLOCKS ->
                     "This app's share of browsing is used up. Save what you found here, then go on with the next app the task needs. " +
                         "If there is none, finish with the saved notes and say what you could not check."
                 else ->
-                    "Stop browsing. Read the saved workspace notes and create the requested .md, .docx, .xlsx, .pptx or .pdf now. Export or share it if requested. Record the protection in the collection summary and say what you could not check."
+                    "Stop browsing. If the user asked for a document, read the saved workspace notes and create the requested .md, .docx, .xlsx, .pptx or .pdf now. " +
+                        "Export or share it if requested. Record the protection in the collection summary. Otherwise answer now and write no file. Say what you could not check."
             }
             return block(code, step, instruction, app.takeIf { code !in RUN_BLOCKS })
         }
 
         browsingActions++
         share.actions++
-        if (++share.withoutNotes == NOTE_REMINDER_AT) noteReminder = true
+        if (++share.withoutNotes == NOTE_REMINDER_AT && !share.noNotes) noteReminder = true
         if (call.name == "phone_scroll") scrolls++
         return null
     }
@@ -156,7 +160,7 @@ class CollectionBudgetGuard(
         if (call.name in SAVES && status == ToolStatus.OK) {
             val content = (call.arguments["content"] as? String)?.trim()?.replace(WHITESPACE, " ")
             if (!content.isNullOrBlank() && savedNoteDigests.add(digestArguments(mapOf("content" to content)))) {
-                shares.values.forEach { it.withoutNotes = 0 }
+                shares.values.forEach { it.withoutNotes = 0; it.noNotes = false }
                 noteReminder = false
             }
         }
@@ -216,7 +220,7 @@ class CollectionBudgetGuard(
         if (!noteReminder) return ""
         noteReminder = false
         return "\n[Harness Notice: $NOTE_REMINDER_AT browsing actions in this app without a saved note. If you are collecting, save what you have seen " +
-            "with workspace_append now, prices and names included. Browsing pauses at $NO_NOTES_LIMIT.]"
+            "with workspace_append now, prices and names included. If the task needs no notes, go on and write no file.]"
     }
 
     private fun pagesIn(app: String) = visited.keys.count { it.packageName == app }

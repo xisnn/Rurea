@@ -5,8 +5,15 @@ package com.dshpocket.agent.core
  * [FinalAnswerCheck] compares it with the [BrowsingTrail] before it says anything.
  */
 internal object AnswerClaims {
-    /** "The shop does not have it", without a word about how far the list was read. */
-    fun saysAbsent(answer: String): Boolean = sentences(answer).any { ABSENT.containsMatchIn(it) && !AS_FAR_AS_SEEN.containsMatchIn(it) }
+    /**
+     * "The shop does not have it", without a word about how far the list was read.
+     * [wholePage]: every page was read to its end. Then "there is no such button on the page" is simply true, but
+     * what a shop has is still more than one page can tell.
+     */
+    fun saysAbsent(answer: String, wholePage: Boolean = false): Boolean = sentences(answer).any { sentence ->
+        !AS_FAR_AS_SEEN.containsMatchIn(sentence) &&
+            ABSENT.findAll(sentence).any { !wholePage || !ABOUT_THE_PAGE.containsMatchIn(sentence.substring(it.range.first)) }
+    }
 
     /** "I did not open a product page." Not "I did not open every one": that one may well be true. */
     fun deniesOpening(answer: String): Boolean = sentences(answer).any(::deniesOpeningHere)
@@ -33,15 +40,19 @@ internal object AnswerClaims {
 
     private val ABSENT = Regex(
         "$PLACE$FILLER(?:没有?+|无)$NOT_A_THING|" +
-            "(?<!有)没有?(?:在)?(?:上架|上线|出售|在售|售卖|卖(?!出|掉|完)|上(?=这|该|此))|不(?:卖|售卖|出售)(?!出|掉)|" +
+            "(?<!有)没有?(?:在)?(?:上架|上线|出售|在售|售卖|上(?=这|该|此))|(?<![有卖])没有?(?:在)?卖(?!出|掉|完)|" +
+            "(?:(?<!卖)不卖|(?<!售卖)不售卖|(?<!出售)不出售)(?!出|掉)|" +
             "(?<!有)没有(?:这|该|此|那)(?:个|款|种|项|条|件|家|台|部|本|张)?+(?!必要|问题|意思|权限|打算|样|么|操作|动作|回事)|" +
-            "(?<!有)没有(?:任何)?(?:同款|对应|相应|符合|匹配|满足)|(?<!是否|会不会)不存在(?!问题|风险|误差)|查无此|" +
+            "(?<!有)没有(?:任何)?(?:同款|对应|相应|符合|匹配|满足)|(?<!是否|会不会|存)不存在(?!问题|风险|误差)|查无此|" +
             "(?i:\\bthere(?:'s| (?:is|are|was|were))(?: currently| also)? (?:no|none)\\b(?! (?:need|problem|issue|way|error|reason|guarantee|doubt|rush))|" +
             "(?<!\\bI )\\b(?:does|do)(?: not|n't)(?: currently)? (?:exist|have|sell|offer|carry|stock)\\b|" +
             "\\b(?:is|are)(?: not|n't)(?: currently)? (?:available|sold|listed|offered)\\b|\\bno such\\b|(?<!\\bI )\\b(?:has|have) no\\b(?! (?:way|access|permission)))|" +
             "(?:取り扱い|販売|出品|掲載)(?:は|が)?(?:ありません|していません|されていません)|売っていません|存在しません|" +
             "(?:商品|モデル|構成|選択肢|製品)(?:は|が)(?:ありません|ないです)",
     )
+
+    /** Read from the words that say "not there": the page itself is meant, and not the shop behind it. */
+    private val ABOUT_THE_PAGE = Regex("^(?:网页|页面|(?i:there\\b[^.!?\\n]{0,60}\\bon (?:the|this) (?:web ?)?page\\b))")
 
     /** Words that already say it is about what was seen, or that the page itself says so. */
     private val AS_FAR_AS_SEEN = Regex(

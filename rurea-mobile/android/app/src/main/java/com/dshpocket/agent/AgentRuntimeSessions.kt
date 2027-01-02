@@ -16,10 +16,13 @@ fun AgentRuntime.thread(): JSONArray = synchronized(attachmentLifecycle) {
 private fun AgentRuntime.attachDataReceipts(sessionId: String, rows: JSONArray): JSONArray {
     val owner = thread.buddyOf(sessionId)
     val cards = DayCards.runs(app, sessionId)
+    val shelf = if (owner == null) process.outputs else process.buddy(owner).outputs
     for (i in 0 until rows.length()) {
         val row = rows.getJSONObject(i)
         row.optJSONArray("deliverables")?.let { docs -> for (j in 0 until docs.length()) {
             val doc = docs.getJSONObject(j)
+            // A restored chat names files that stayed on the old phone. Better said on the card than in an error after the tap.
+            if (!shelf.has(doc.optString("relativePath"))) doc.put("missing", true)
             doc.put("relativePath", "@library/${owner ?: "public"}/" + doc.optString("relativePath"))
         } }
         if (row.optString("role") == "assistant" && row.has("runId")) {
@@ -63,6 +66,7 @@ fun AgentRuntime.switchSession(sessionId: String): JSONObject = synchronized(att
     ensureSessionMutable(allowDuringRun = true)
     AgentRuntime.get(app, thread.activeSessionId()).modelForThread()
     val updated = thread.switchSession(sessionId)
+    RunNotices.seen(app, sessionId)
     val preferred = thread.preferredProfileId(sessionId)
     if (!preferred.isNullOrBlank()) {
         runCatching { AgentSettingsStore(app).selectProfile(preferred) }

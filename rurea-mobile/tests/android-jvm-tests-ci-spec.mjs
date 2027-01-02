@@ -50,6 +50,10 @@ const testRoot = path.join(androidDir, 'agent-core', 'src', 'test', 'kotlin', 'c
 
 /** agent-core 各测试类及其预期 @Test 数量。 */
 const EXPECTED = {
+  'PackDownloadTest.kt': 4,
+  'LocalMomentTest.kt': 3,
+  'ExcelShownNumberTest.kt': 2,
+  'AppNotesTest.kt': 1,
   'AccessibilityKeepalivePolicyTest.kt': 10,
   'AccessibilityRepairMonitorTest.kt': 5,
   'AccessibilityRepairPolicyTest.kt': 3,
@@ -57,9 +61,10 @@ const EXPECTED = {
   'AudioMuteLedgerTest.kt': 4,
   // 5555 保活改为用户主动开启：默认值与老用户迁移、关闭端口的前置条件与确认。
   'TcpKeepalivePolicyTest.kt': 7,
-  'ScrollFallbackPolicyTest.kt': 5,
+  'ScrollFallbackPolicyTest.kt': 10,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
-  'BrowserCoreTest.kt': 14,
+  'BrowserCoreTest.kt': 16,
+  'BrowserPagePartsTest.kt': 8,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 21,
@@ -106,25 +111,25 @@ const EXPECTED = {
   'RemoteMcpBoundaryTest.kt': 8,
   'AssistantPageTest.kt': 3,
   // R3 手机独立助理策略校验（URL/提醒/技能Slug/安全门扩展）（10）。
-  'LocalAssistantPolicyTest.kt': 10,
+  'LocalAssistantPolicyTest.kt': 11,
   // R4 多模型 ThinkingEffort / Stream Thinking + TokenUsage / 均衡安全门 / 每日技能调度（14）。
   'PhaseR4ModelAndPolicyTest.kt': 14,
   // R5 Pi/Hermes 工程加固：分层上下文压缩 / 工具错误恢复与熔断 / 断点检查点与安全续跑（18）。
-  'PhaseR5HarnessHardeningTest.kt': 18,
+  'PhaseR5HarnessHardeningTest.kt': 20,
   // R7 联网搜索与网页精读：SSRF/Redirect/FreeAuto/Bocha/Tavily/Brave/SearXNG/HTML提取/Loop集成（14）。
   'PhaseR7WebSearchTest.kt': 14,
   // R8 多模态图片与文件上传 + 工具级视觉通道 / PDF 翻页 / Vision 降级 / 步数合成与空回复自愈 / 并发批次保真 / phone_tap_xy 安全坐标兜底（26）。
   'PhaseR8AttachmentsTest.kt': 26,
   'AttachmentStorageTest.kt': 11,
-  'OfficeDocumentToolsTest.kt': 13,
+  'OfficeDocumentToolsTest.kt': 14,
   'PowerPointDocumentToolsTest.kt': 11,
   'OfficeEditAndPdfToolsTest.kt': 10,
   'AppCatalogAndPlaybookTest.kt': 14,
   'SomOverlayPlannerTest.kt': 6,
-  'BalancedPhoneAutonomyTest.kt': 8,
+  'BalancedPhoneAutonomyTest.kt': 10,
   'AppShortcutPolicyTest.kt': 13,
   'PlaybookRunTrackerTest.kt': 8,
-  'CollectionBudgetGuardTest.kt': 21,
+  'CollectionBudgetGuardTest.kt': 23,
   'WorkspaceOutboundTest.kt': 4,
   'AppPlaybookExploreTest.kt': 6,
   'QuickPassTest.kt': 10,
@@ -135,7 +140,7 @@ const EXPECTED = {
   'AgentTouchFeedbackTest.kt': 3,
   // R16：敏感边界重构（单节点脱敏 vs 真敏感分级）/敏感页逃离/元素微变重定位/
   // 三层点击兜底决策/完全访问三档自主（支付·密码·自身写操作铁律恒硬拒）。
-  'ScreenSensitivityTest.kt': 11,
+  'ScreenSensitivityTest.kt': 12,
   'SensitiveEscapePolicyTest.kt': 4,
   'ElementRelocatorTest.kt': 5,
   'TapFallbackDecisionTest.kt': 4,
@@ -144,7 +149,7 @@ const EXPECTED = {
   'VirtualDisplayTakeoverTest.kt': 21,
   'MainScreenSpillPolicyTest.kt': 21,
   'DisplayDialogGuardTest.kt': 8,
-  'BatchStepRunnerTest.kt': 6,
+  'BatchStepRunnerTest.kt': 8,
   'BatchConfigurationTest.kt': 10,
   'BackupArchiveTest.kt': 4,
   'MiniAppTest.kt': 16,
@@ -156,58 +161,58 @@ const EXPECTED = {
   'StepWaitPolicyTest.kt': 6,
   'RunSteerInboxTest.kt': 9,
   'UnsentMessagesTest.kt': 4,
-  'VisibleAreaTest.kt': 4,
+  'VisibleAreaTest.kt': 7,
   'ScreenCaptureTest.kt': 5,
   'BatchHandoffTextTest.kt': 2,
   'AgentRuntimeQueueTest.kt': 1,
   'PhoneSeatSchedulerTest.kt': 7,
-  'PhoneDataPolicyTest.kt': 9,
+  'PhoneDataPolicyTest.kt': 11,
   'StopSummaryBuilderTest.kt': 2,
   'ScreenOcrFallbackPolicyTest.kt': 3,
   'PointTapReviewTest.kt': 6,
   'ButtonInkTest.kt': 3,
   'FloatingCapsulePolicyTest.kt': 5,
   'FloatingCapsuleAppearanceTest.kt': 11,
-  'DemonstrationRecorderTest.kt': 4,
+  'DemonstrationRecorderTest.kt': 5,
   'ScheduleCalculatorTest.kt': 5,
   'ScheduledTaskStoreTest.kt': 4,
   'ConditionTriggerPolicyTest.kt': 3,
   'UnattendedSafetyPolicyTest.kt': 5,
   'SoulPersonaPolicyTest.kt': 4,
   'SoulPersonaStoreTest.kt': 3,
-  'BackgroundKeepAlivePolicyTest.kt': 4,
+  'BackgroundKeepAlivePolicyTest.kt': 5,
   'ThreadMessageDeletionPolicyTest.kt': 5,
-  'DemonstrationDraftBuilderTest.kt': 2,
+  'DemonstrationDraftBuilderTest.kt': 7,
   'CapsuleHttpTransportTest.kt': 3,
   'CapsuleReplyAdoptionTest.kt': 5,
   'CapsuleRequestsTest.kt': 5,
   'CapsuleTransitionTest.kt': 3,
   'CaptureTrayTest.kt': 11,
-  'VoiceCallTest.kt': 11,
+  'VoiceCallTest.kt': 14,
   'DuplexVoiceTest.kt': 9,
-  'ToolPacksAndHistoryTest.kt': 13,
+  'ToolPacksAndHistoryTest.kt': 16,
   'EarlierToolsTest.kt': 4,
-  'FinalAnswerCheckTest.kt': 15,
+  'FinalAnswerCheckTest.kt': 18,
   'BrowsingTrailTest.kt': 8,
-  'AnswerClaimsTest.kt': 6,
+  'AnswerClaimsTest.kt': 7,
   'OutgoingPrivacyTest.kt': 5,
   'ProductNamesTest.kt': 3,
   'RecallResultTest.kt': 11,
   'RollingSummaryTest.kt': 7,
   'TaskPinTest.kt': 10,
-  'UncertainSendsTest.kt': 3,
-  'SpeechExtensionTest.kt': 12,
+  'UncertainSendsTest.kt': 4,
+  'SpeechExtensionTest.kt': 14,
   'FileTransferRegressionTest.kt': 8,
   // R26.4：后台虚拟屏需核实页面身份，缺失或敏感页 fail closed（7）。
   'BackgroundDirectInputPolicyTest.kt': 8,
-  'VerifiedPhoneStepsTest.kt': 9,
+  'VerifiedPhoneStepsTest.kt': 10,
   'R278MinimalConfigAndCardsTest.kt': 10,
   'R2781CapsuleOpticsAndCleanCopyTest.kt': 2,
   'SkillManifestTest.kt': 6,
   'SkillPackageImporterTest.kt': 5,
   'ReadSkillToolTest.kt': 3,
   // R27.9.6：随身拟回复 2.0（顶栏联系人去噪识别 / 3条结构化回复解析与兜底 / 分人上下文严格隔离 / 敏感过滤 / 安全直填与永不自动发送）。
-  'FloatingReplyAndPeopleContextTest.kt': 19,
+  'FloatingReplyAndPeopleContextTest.kt': 21,
   // R27.9.8 / R27.9.8.1：本机系统助手 MCP（5 工具契约与固定顺序 / Prompt Cache 前缀稳定 / 高危硬拒含完全访问与入参藏词 /
   // 厂商探测与精准候选包名 / 结果卡片清洗与防读旧卡片跟踪器 / 指令拼装 / 审批分级与无人值守护栏）。
   'SystemAssistantMcpTest.kt': 21,
@@ -216,7 +221,9 @@ const EXPECTED = {
   'SelfStyleDreamTest.kt': 6,
   // R27.10：无感做梦 2.0 语义记忆沉淀（6）+ 记之前核对用户原话、长聊天分批读完（7）+ 日期由程序算、名字相近的卡合到一张（4） + 分几条发的一句话当成一段核对（4）
   // + 从“下周六”“明天”这类词算出日期，聊天时也附给模型（8）+ 原生本地视频理解契约与采样策略（4）。
-  'SemanticDreamTest.kt': 21,
+  // + 只对一件事说的「当天提醒就行」不写成习惯（1）；改正过的记忆替换旧的那条。
+  'SemanticDreamTest.kt': 22,
+  'NearNotesTest.kt': 2,
   'SpokenDatesTest.kt': 10,
   'VideoInspectPolicyTest.kt': 4,
   // R27.13 副屏资料搜索：增量读屏回执与树质量读字（17）/ 视觉双角色与证据账本核查（18）/
@@ -235,11 +242,12 @@ const EXPECTED = {
   'R2714SetupProbeAndPairingTest.kt': 10,
   'WirelessPairingDialogTest.kt': 3,
   'WirelessAdbFailureTest.kt': 4,
-  'ApprovalTargetTest.kt': 9,
-  'ApprovalWordingTest.kt': 6,
+  'ApprovalTargetTest.kt': 10,
+  'ApprovalWordingTest.kt': 8,
   'LinkOpeningTest.kt': 5,
   // R27.26：后台副屏桌面只用 Rurea 自带的（系统桌面会被 Android 改放到主屏），挑选系统桌面的 5 个用例随逻辑一起删除。
-  'BackgroundDisplayHomePolicyTest.kt': 3,
+  'BackgroundDisplayHomePolicyTest.kt': 4,
+  'BackgroundScreenWishTest.kt': 6,
   // 键盘弹出/收起时对话与输入框一起上移、回落：贴底、翻历史、短对话、打字期间来新消息。
   'ChatKeyboardLiftTest.kt': 7,
   // R27.27：扒边三角色完整拎起态拖拽物理摆动、朝向滞回、贴边回弹与轻戳 Q 弹策略。
@@ -256,7 +264,7 @@ const EXPECTED = {
   'BuddyGreetingTest.kt': 8,
   // 每日手账：几点写、补写哪天、事情和数字由程序认、没做过的不许说成做过、难过的日子不笑、不重样。
   'JournalPageTest.kt': 18,
-  'KeptDayTest.kt': 25,
+  'KeptDayTest.kt': 30,
   'MonthPlanTest.kt': 2,
   // 120Hz 高刷屏幕模式选择策略（同分辨率最高刷新率、防降分辨率、抖动容差与异常兜底）。
   'DisplayRefreshPolicyTest.kt': 5,
@@ -268,6 +276,16 @@ const EXPECTED = {
   // 本机崩溃记录：白名单脱敏、条数与大小上限、损坏文件、退出原因归类与去重。
   'CrashRecordsTest.kt': 16,
   'UiTextTest.kt': 7,
+  // 任务没做完时聊天里留下的那句话：不带代码和服务商的英文原文。
+  'RunFailureTextTest.kt': 2,
+  // 话没说全（“以后都不喝了”）不拿旧记忆去猜，先问。
+  'HalfSaidTest.kt': 2,
+  // vivo 全流程后的修复：接管卡片、锁屏停住、被拒绝的指点、公式结果、原地更新文件。
+  'BackgroundStallTest.kt': 5,
+  'ExcelFormulasTest.kt': 6,
+  'HandoffCardTest.kt': 5,
+  'OfficeReplaceTest.kt': 3,
+  'RefusedPointingTest.kt': 3,
 };
 const EXPECTED_TOTAL = Object.values(EXPECTED).reduce((a, b) => a + b, 0);
 

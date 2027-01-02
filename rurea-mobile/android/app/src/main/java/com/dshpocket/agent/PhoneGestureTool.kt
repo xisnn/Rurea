@@ -15,7 +15,8 @@ internal class PhoneGestureTool(private val screenOutput: (String) -> ToolOutput
     private var prepared: Pair<ToolCall, OutpostAccessibilityService.GestureBinding>? = null
     override val risk = ToolRisk.PHONE
     override val spec = ToolSpec("phone_gesture", "Long-press or drag on the freshly observed active display. " +
-        "Use element IDs or normalized coordinates. Requires user approval.", mapOf(
+        "Use element IDs or normalized coordinates. The user is asked about every single gesture, so never turn a date or time wheel " +
+        "step by step: use a tool that sets the value, or hand the phone over.", mapOf(
         "type" to "object",
         "required" to listOf("action", "durationMs"),
         "additionalProperties" to false,
@@ -46,6 +47,8 @@ internal class PhoneGestureTool(private val screenOutput: (String) -> ToolOutput
         if (denial != null) return ToolOutput(ToolStatus.DENIED, "${denial.code}: ${denial.reason}")
         return binding.error?.let { ToolOutput(ToolStatus.ERROR, it) }
     }
+
+    fun touch(call: ToolCall) = prepared?.takeIf { it.first == call }?.second?.touch
 
     fun verdict(call: ToolCall): ActionSafetyPolicy.Verdict? = prepared?.takeIf { it.first == call }?.second?.verdict
 

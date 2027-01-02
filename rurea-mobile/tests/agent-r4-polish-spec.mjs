@@ -67,9 +67,10 @@ test('agentR4 formats durations, token usage, daily clocks, and 5-item health ch
   );
 
   const usage = { inputTokens: 600, outputTokens: 12, totalTokens: 612, attempts: 4, cacheReadReports: 2, measuredInputTokens: 400 };
-  assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 150 }), /缓存 37.5%（回报 2\/4）/);
+  assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 150 }), /缓存 37.5%（4 次里 2 次有数）/);
   assert.match(formatTokenUsage({ ...usage, cachedInputTokens: 0 }), /缓存 0.0%/);
-  assert.match(formatTokenUsage({ ...usage, cacheReadReports: 0, measuredInputTokens: 0 }), /缓存 未计（回报 0\/4）/);
+  assert.equal(formatTokenUsage({ ...usage, cacheReadReports: 4, cachedInputTokens: 150 }), '↑600 ↓12 · 612 tok · 缓存 37.5%');
+  assert.match(formatTokenUsage({ ...usage, cacheReadReports: 0, measuredInputTokens: 0 }), /缓存 未计（4 次里 0 次有数）/);
 
   assert.deepEqual({ ...parseDailyTimeInput('08:30') }, { hour: 8, minute: 30 });
   assert.deepEqual({ ...parseDailyTimeInput('9：05') }, { hour: 9, minute: 5 });
@@ -335,6 +336,28 @@ test('AgentModelEffortSheet switches effort tiers and profiles and forwards navi
   assert.deepEqual(pickedProfiles, ['p2']);
   assert.equal(settingsOpened, 1);
   assert.equal(closed, 1);
+});
+
+test('battery check trusts what was measured behind the lock screen, not the whitelist', () => {
+  const battery = (phone) => buildHealthChecklist({ modelConfigured: true, phone: {
+    supported: true, accessibilityEnabled: true, accessibilityConnected: true, overlayAllowed: true, screenLocked: false, notificationsEnabled: true, ...phone,
+  } })[4];
+  const listed = { ignoringBatteryOptimizations: true };
+  // vivo freezes an app on the whitelist about twenty seconds after the lock.
+  const unmeasured = battery({ ...listed, backgroundPower: { vivo: true, at: 0, stalledMs: 0 } });
+  assert.equal(unmeasured.ok, false);
+  assert.match(unmeasured.detail, /允许后台高耗电/);
+  assert.equal(unmeasured.action, 'openBattery');
+  const stalled = battery({ ...listed, backgroundPower: { vivo: true, at: 5, stalledMs: 200_000 } });
+  assert.equal(stalled.ok, false);
+  assert.match(stalled.detail, /停了约 3 分钟/);
+  const elsewhere = battery({ ...listed, backgroundPower: { vivo: false, at: 5, stalledMs: 40_000 } });
+  assert.equal(elsewhere.ok, false);
+  assert.match(elsewhere.detail, /停了约 1 分钟。.*应用详情/);
+  assert.equal(battery({ ...listed, backgroundPower: { vivo: true, at: 5, stalledMs: 0 } }).ok, true);
+  assert.equal(battery({ ...listed, backgroundPower: { vivo: false, at: 0, stalledMs: 0 } }).ok, true);
+  assert.equal(battery(listed).ok, true);
+  assert.equal(battery({ backgroundPower: { vivo: false, at: 5, stalledMs: 0 } }).ok, false);
 });
 
 test('AgentHealthChecklistCard summarizes readiness count and fires per-item setting actions', () => {

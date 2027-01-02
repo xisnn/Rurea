@@ -44,6 +44,8 @@ data class BrowserControl(
     val href: String? = null,
     /** The HTML input type, such as "tel" or "email". */
     val type: String = "",
+    /** The page script found a search box whose form only looks something up. */
+    val search: Boolean = false,
 )
 
 data class BrowserDecision(
@@ -169,6 +171,8 @@ object BrowserSecurityPolicy {
         control: BrowserControl? = null,
         /** The text about to be typed, or the address about to be opened. */
         outgoing: String? = null,
+        /** Enter is pressed after typing. */
+        enter: Boolean = false,
     ): BrowserDecision {
         if (tab?.url?.let(SoulPersonaPolicy::reserved) == true || control?.href?.let(SoulPersonaPolicy::reserved) == true)
             return BrowserDecision(false, code = SoulPersonaPolicy.RESERVED)
@@ -192,6 +196,13 @@ object BrowserSecurityPolicy {
         if (personal)
             return if (mode == BrowserMode.UNATTENDED) BrowserDecision(false, code = "UNATTENDED_PERSONAL_DATA_DENIED")
             else BrowserDecision(true, approvalRequired = true, code = "PERSONAL_DATA_APPROVAL_REQUIRED")
+        // As on the phone: only a search box leaves no doubt about what Enter does. In a chat it sends.
+        if (action == BrowserAction.TYPE && enter) {
+            if (mode == BrowserMode.UNATTENDED) return BrowserDecision(false, code = "UNATTENDED_SUBMIT_DENIED")
+            val query = !outgoing.isNullOrBlank() && outgoing.length <= 120 && outgoing.none { it.isISOControl() }
+            if (mode == BrowserMode.STRICT || control?.search != true || !query)
+                return BrowserDecision(true, approvalRequired = true, code = ActionSafetyPolicy.ENTER_APPROVAL)
+        }
         if (
             action == BrowserAction.CLICK &&
                 control != null &&
@@ -260,10 +271,16 @@ object BrowserSecurityPolicy {
 
 /** Parse only the bounded DOM projection. Form values never enter a tool response. */
 object BrowserPageExtractor {
+    /** One more than the page script names: the one that is meant may come on top. */
+    private const val MAX_CONTROLS = 1501
+    private val UNREAD = listOf("folded section", "further down", "beside the main part", "menu", "footer", "picture", "video", "frame", "more than can be listed", "other")
+
     private fun JsonObject.text(key: String, limit: Int) =
         (get(key) as? JsonPrimitive)?.contentOrNull.orEmpty().take(limit)
 
     private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull == true
+
+    private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.intOrNull
 
     private fun cells(row: JsonElement?) =
         JsonArray(
@@ -282,18 +299,24 @@ object BrowserPageExtractor {
             put("url", url)
             put("documentId", page.text("documentId", 160).also { require(it.isNotEmpty()) })
             put("title", page.text("title", 240))
-            put("text", page.text("text", 16000))
+            put("text", page.text("text", 200_000))
             put("loginWall", page.flag("loginWall"))
             put("captcha", page.flag("captcha"))
+            if (page.flag("textCut")) put("textCut", true)
+            // Only words that are known: the page itself must not be able to say something here.
+            (page["unread"] as? JsonArray)?.let { kinds -> put("unread", JsonArray(UNREAD.filter { JsonPrimitive(it) in kinds }.map(::JsonPrimitive))) }
+            page.number("moreControls")?.let { put("moreControls", it) }
+            (page["places"] as? JsonArray)?.let { places -> put("places", JsonArray(places.take(MAX_CONTROLS).map { JsonPrimitive((it as? JsonPrimitive)?.intOrNull ?: 0) })) }
             putJsonArray("tables") {
                 for (entry in page["tables"]!!.jsonArray.take(12)) addJsonObject {
                     val table = entry.jsonObject
                     put("headers", cells(table["headers"]))
                     put("rows", JsonArray(table["rows"]!!.jsonArray.take(80).map(::cells)))
+                    for (name in listOf("at", "rowsLeft")) table.number(name)?.let { put(name, it) }
                 }
             }
             putJsonArray("controls") {
-                for (entry in page["controls"]!!.jsonArray.take(250)) addJsonObject {
+                for (entry in page["controls"]!!.jsonArray.take(MAX_CONTROLS)) addJsonObject {
                     val c = entry.jsonObject
                     val secret =
                         c.flag("isPassword") ||
@@ -311,6 +334,7 @@ object BrowserPageExtractor {
                     put("filled", if (secret || filled == null) JsonNull else JsonPrimitive(filled))
                     put("submit", c.flag("submit"))
                     put("payment", c.flag("payment"))
+                    for (name in listOf("search", "folded")) if (c.flag(name)) put(name, true)
                     for (field in listOf("href", "destination")) {
                         val address = c.text(field, 4096)
                         put(field, if (address.isEmpty()) JsonNull else JsonPrimitive(address))
@@ -360,6 +384,9 @@ interface BrowserToolHost {
     fun call(action: BrowserAction, call: ToolCall, approved: Boolean = false): ToolOutput
 }
 
+/** Seen on a phone: "(whole: true, atEnd: true)" in an answer to the user. */
+private const val IN_PLAIN_WORDS = "These names are for you: tell the user in plain words."
+
 private val browserToolDefinitions =
     listOf(
         Triple(
@@ -370,15 +397,27 @@ private val browserToolDefinitions =
         Triple(
             "browser_read_page",
             BrowserAction.READ_PAGE,
-            "Read clean page text, tables and stable interactive control refs.",
+            "Read clean page text, tables and stable interactive control refs, wherever the page is scrolled to. A long page comes in parts, " +
+                "each with the controls that stand in its text, menus and footers last. nextPart is the part to ask for next if you need more. " +
+                "folded=true: a closed section, its words are not in the text; click it and read again. A flag that is missing is false. An address that ends in … is shortened: click its ref instead. whole=true: you have read all " +
+                "parts and nothing was left out. Otherwise unread names where there may be more; \"further down\" only means that the page was " +
+                "not scrolled to its end, where some pages load more. $IN_PLAIN_WORDS",
         ),
         Triple("browser_click", BrowserAction.CLICK, "Click a browser control by stable ref."),
         Triple(
             "browser_type",
             BrowserAction.TYPE,
-            "Type into a browser control that is not a credential field.",
+            "Type into a browser control that is not a credential field. submit=true presses Enter afterwards: use it to start a search " +
+                "instead of putting the address of the results together yourself. In other fields Enter may send, so the user is asked first.",
         ),
-        Triple("browser_scroll", BrowserAction.SCROLL, "Scroll the controlled browser page."),
+        Triple(
+            "browser_scroll",
+            BrowserAction.SCROLL,
+            "Scroll the controlled browser page up or down by one screen, or with direction=end to its end in one call. browser_read_page also " +
+                "reads what is not on the screen, so this is only needed where a page loads more: direction=end shows whether it does. " +
+                "newText=true: there are words you have not read, read the page again. atEnd=true: this is the end and nothing more came, " +
+                "so stop scrolling. $IN_PLAIN_WORDS",
+        ),
         Triple(
             "browser_download_to_workspace",
             BrowserAction.DOWNLOAD,
@@ -413,8 +452,12 @@ private fun Triple<String, BrowserAction, String>.toolSpec(): ToolSpec {
     if (second in setOf(BrowserAction.CLICK, BrowserAction.TYPE, BrowserAction.UPLOAD))
         input("ref", "Control reference from browser_read_page in this tab.")
     if (second == BrowserAction.TYPE) input("text", "Text for a non-sensitive input field.")
+    if (second == BrowserAction.TYPE)
+        properties["submit"] = mapOf("type" to "boolean", "description" to "Press Enter in this field after the text is in it. Read the page again afterwards.")
+    if (second == BrowserAction.READ_PAGE)
+        properties["part"] = mapOf("type" to "integer", "minimum" to 1, "description" to "Part of a long page, from nextPart of the last answer. Left out: the first.")
     if (second == BrowserAction.SCROLL)
-        properties["direction"] = mapOf("type" to "string", "enum" to listOf("up", "down"))
+        properties["direction"] = mapOf("type" to "string", "enum" to listOf("down", "up", "end"))
     if (second == BrowserAction.DOWNLOAD) {
         input("ref", "Download link reference from browser_read_page.", false)
         input("url", "HTTP or HTTPS file URL, when supplied in place of a link reference.", false)

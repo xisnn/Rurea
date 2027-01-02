@@ -27,9 +27,9 @@ class AgentReminderStore(context: Context) {
         return scheduler.store.list().count { it.enabled }
     }
 
-    fun schedule(title: String, body: String, delaySeconds: Long): JSONObject {
+    fun schedule(title: String, body: String, delaySeconds: Long, at: Long? = null): JSONObject {
         val now = System.currentTimeMillis()
-        val reminder = ReminderSchedulePolicy.validate(title, body, delaySeconds, now)
+        val reminder = ReminderSchedulePolicy.validate(title, body, delaySeconds, now, at)
         return create(ScheduledTask(UUID.randomUUID().toString(), reminder.title, reminder.body, null,
             TaskSchedule.Once(reminder.triggerAtMs), now, ScheduledTaskKind.REMINDER), now)
     }

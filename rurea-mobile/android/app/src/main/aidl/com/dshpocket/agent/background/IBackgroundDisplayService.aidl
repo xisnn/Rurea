@@ -36,6 +36,8 @@ interface IBackgroundDisplayService {
     String[] tasks(int displayId) = 25;
     // Waits until no app is opening or closing any more, or for maxMs. False if this phone or an older helper cannot.
     boolean awaitStillScreen(int maxMs) = 26;
+    // Gives the screen the keyboard focus without pressing anything. False from a helper of an older version.
+    boolean takeFocus(int displayId) = 27;
 
     void destroy() = 16777114;
 }

@@ -68,6 +68,7 @@ class AgentService : Service() {
     private var renewedAt = 0L
     private var powerRuns = emptySet<String>()
     private var wakeLock: PowerManager.WakeLock? = null
+    private val stalls = com.dshpocket.agent.core.StallWatch()
 
     private fun setPowerRuns(ids: Set<String>) {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -92,11 +93,16 @@ class AgentService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             if (!runtime.hasServiceRuns()) {
+                stalls.rest()
                 if (latestStart != 0) stopSelfResult(latestStart)
                 handler.postDelayed(this, 500)
                 return
             }
             setPowerRuns(powerRuns)
+            stalls.beat(android.os.SystemClock.elapsedRealtime(), getSystemService(PowerManager::class.java).isInteractive)?.let { finding ->
+                RunWindowPower.saveBackground(this@AgentService, finding)
+                if (finding is com.dshpocket.agent.core.StallWatch.Finding.Stalled) RunNotices.stalled(this@AgentService, finding.ms)
+            }
             val state = runtime.attentionRun().overlaySnapshot()
             val run = state.optString("runId").takeUnless { it.isBlank() || it == "null" }
             val approval = state.optJSONObject("pendingApproval")

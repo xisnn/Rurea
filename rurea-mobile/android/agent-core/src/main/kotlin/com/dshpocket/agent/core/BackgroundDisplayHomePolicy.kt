@@ -17,7 +17,10 @@ object BackgroundDisplayHomePolicy {
      * Android sends the Home and Recents keys to the main screen even when they are aimed
      * at this display. Back is sent as a key, and Home opens the standby desktop instead.
      */
-    fun sendsAsKey(key: String): Boolean = key == "back"
+    fun sendsAsKey(key: String): Boolean = keyCode(key) != null
+
+    /** Enter is not offered as a key of its own: only phone_type presses it, in the field it has just filled. */
+    fun keyCode(key: String): Int? = when (key) { "back" -> 4; "enter" -> 66; else -> null }
 
     fun supportsKey(key: String): Boolean = key == "back" || key == "home"
 

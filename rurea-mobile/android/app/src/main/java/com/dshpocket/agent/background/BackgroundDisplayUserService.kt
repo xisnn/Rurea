@@ -215,9 +215,9 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
                 if (!displays.containsKey(displayId)) throw RemoteException("unknown display $displayId")
             }
             // Home and Recents would act on the main screen, whatever display they are sent to.
-            if (!BackgroundDisplayHomePolicy.sendsAsKey(key.lowercase())) throw RemoteException("key $key refused")
+            val code = BackgroundDisplayHomePolicy.keyCode(key.lowercase()) ?: throw RemoteException("key $key refused")
             val process = ProcessBuilder(
-                "/system/bin/input", "-d", displayId.toString(), "keyevent", "4",
+                "/system/bin/input", "-d", displayId.toString(), "keyevent", code.toString(),
             ).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().use { it.readText() }
             val exit = process.waitFor()
@@ -278,6 +278,29 @@ class BackgroundDisplayUserService : IBackgroundDisplayService.Stub {
             throw RemoteException("tap timed out")
         }
         if (process.exitValue() != 0) throw RemoteException("display-targeted tap failed")
+    }
+
+    /**
+     * Before Android 14 only one screen at a time has the focus, and a page without it keeps Enter back. Touching a
+     * field would also bring the keyboard up on the user's own screen, so the touch is at the very top and cancelled
+     * at once: it presses nothing.
+     */
+    override fun takeFocus(displayId: Int): Boolean {
+        val display = synchronized(displays) { displays[displayId]?.display }
+        if (displayId <= 0 || display == null || !display.isValid) throw RemoteException("unknown virtual display")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val size = android.graphics.Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        fun touch(action: String): Boolean {
+            val process = ProcessBuilder(
+                "/system/bin/input", "touchscreen", "-d", displayId.toString(), "motionevent", action, (size.x / 2).toString(), "2",
+            ).redirectErrorStream(true).start()
+            if (!process.waitFor(2_500L, TimeUnit.MILLISECONDS)) { process.destroyForcibly(); return false }
+            return process.exitValue() == 0
+        }
+        val down = touch("DOWN")
+        return touch("CANCEL") && down
     }
 
     override fun injectGesture(displayId: Int, x: Int, y: Int, toX: Int, toY: Int, durationMs: Int, longPress: Boolean) {

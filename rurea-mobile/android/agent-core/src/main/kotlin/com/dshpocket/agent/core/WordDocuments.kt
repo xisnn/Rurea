@@ -2,7 +2,7 @@ package com.dshpocket.agent.core
 
 import kotlin.math.roundToLong
 
-class DocCreateWordTool(private val workspace: Workspace, private val ledger: CheckpointLedger? = null) : AgentTool {
+class DocCreateWordTool(private val workspace: Workspace, private val ledger: CheckpointLedger? = null, private val own: OwnDocuments = OwnDocuments.NONE) : AgentTool {
     override val risk = ToolRisk.WRITE
     override val spec = ToolSpec(
         name = "doc_create_word",
@@ -10,7 +10,8 @@ class DocCreateWordTool(private val workspace: Workspace, private val ledger: Ch
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
-                "path" to officeStringSchema("New workspace-relative output path. A bare name gets .docx."),
+                "path" to officeStringSchema("Workspace-relative output path. A bare name gets .docx."),
+                "replace" to OFFICE_REPLACE_SCHEMA,
                 "title" to officeStringSchema("Document title."),
                 "subtitle" to officeStringSchema("Optional subtitle."),
                 "author" to officeStringSchema("Optional document author."),
@@ -51,10 +52,11 @@ class DocCreateWordTool(private val workspace: Workspace, private val ledger: Ch
         val document = WordDocument(workspace, input, args)
         val counts = blocks.groupingBy { it["type"] }.eachCount()
         val summary = "Word 文档 · ${counts["heading"] ?: 0} 个标题 · ${counts["table"] ?: 0} 张表格 · ${counts["image"] ?: 0} 张图片"
+        val over = officeReplace(call, own)
         val journal = ledger?.takeIf { it.active() }
-            ?: return OfficeFiles.create(workspace, path, "docx", summary) { document.write(it, blocks) }
+            ?: return OfficeFiles.create(workspace, path, "docx", summary, over) { document.write(it, blocks) }
         val relative = OfficeFiles.outputParts(path, "docx").joinToString("/")
-        val signature = digestArguments(args - "path")
+        val signature = digestArguments(args - "path" - "replace")
         val item = CheckpointLedger.Item("本地文件", relative, spec.name)
         fun hash(file: java.nio.file.Path): String = java.security.MessageDigest.getInstance("SHA-256")
             .digest(java.nio.file.Files.readAllBytes(file)).joinToString("") { "%02x".format(it) }
@@ -68,9 +70,13 @@ class DocCreateWordTool(private val workspace: Workspace, private val ledger: Ch
                     val saved = OfficeDeliverable(prior.item.item, file.fileName.toString(), "docx", java.nio.file.Files.size(file), listOfNotNull(summary, check?.detail()).joinToString(" · "), check?.pages)
                     return ToolOutput(ToolStatus.OK, saved.toJsonString(), images = check?.images.orEmpty(), deliverable = saved)
                 }
-                return ToolOutput(ToolStatus.DENIED, "DOCUMENT_RECONCILIATION_REQUIRED: 请核对已登记的文件 "+prior.item.item)
+                if (prior.item != item || !over.asked || !own.made(relative)) return ToolOutput(ToolStatus.DENIED, "DOCUMENT_RECONCILIATION_REQUIRED: 请核对已登记的文件 "+prior.item.item)
+                // Its own file gets a new version: the entry for the version before makes room.
             }
-            val result = OfficeFiles.create(workspace, path, "docx", summary, beforePublish = { journal.begin(item, signature, hash(it)) }) { document.write(it, blocks) }
+            val result = OfficeFiles.create(workspace, path, "docx", summary, over, beforePublish = {
+                if (prior != null) journal.forget(item)
+                journal.begin(item, signature, hash(it))
+            }) { document.write(it, blocks) }
             val saved = OfficeFiles.resolve(workspace, relative)
             val expected = requireNotNull(journal.get(item)).evidence
             check(hash(saved) == expected) { "DOCUMENT_RESULT_UNCERTAIN" }

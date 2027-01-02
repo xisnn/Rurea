@@ -45,16 +45,19 @@ internal fun AgentRuntime.rememberDayTool(run: String, goal: String, session: St
     return RememberDayTool(LocalDate::now, buddyId.orEmpty(), home(),
         said = { listOf(goal to LocalDate.now()) + thread.safeTurns(buddyId, 0, 12, session).filter { it.role == "user" }.map { it.text to date(it.at) } },
         kept = { days.days(LocalDate.now()) }, safe = thread::safeText, newId = { UUID.randomUUID().toString() },
-        offer = { DayCards.offer(app, session, run, it) })
+        offer = { DayCards.offer(app, session, run, it) },
+        waiting = { openOffers(session).filterNot { it.remove }.map { it.day } }, tellAt = { days.minutes })
 }
 
 /** The cards of today and yesterday in [session], for the model. */
 internal fun AgentRuntime.dayCardNote(session: String?): String = RememberDayTool.note(session?.let { DayCards.runs(app, it).toList() }.orEmpty()
-    .flatMap { DayCards.offers(app, session!!, it) }.filter { it.offer.day.made >= LocalDate.now().minusDays(1) }.takeLast(8)
-    .map { it.offer to when (it.state) { DayCards.State.OPEN -> null; DayCards.State.KEPT -> true; DayCards.State.DECLINED -> false } })
+    .flatMap { DayCards.offers(app, session!!, it) }.filter { it.offer.day.made >= LocalDate.now().minusDays(1) && it.state != DayCards.State.MOVED }.takeLast(8)
+    .map { it.offer to when (it.state) { DayCards.State.OPEN -> null; DayCards.State.KEPT -> true; else -> false } })
 
-/** Whether a card in [session] still waits for a tap. */
-internal fun AgentRuntime.dayCardsWait(session: String): Boolean = DayCards.runs(app, session).any { run -> DayCards.offers(app, session, run).any { it.state == DayCards.State.OPEN } }
+private fun AgentRuntime.openOffers(session: String) = DayCards.runs(app, session).flatMap { DayCards.offers(app, session, it) }.filter { it.state == DayCards.State.OPEN }.map { it.offer }
+
+/** The names on the cards in [session] that still wait for a tap. */
+internal fun AgentRuntime.dayCardsWait(session: String): List<String> = openOffers(session).map { it.day.name }
 
 internal fun AgentRuntime.dayAction(op: String, input: JSONObject): JSONObject {
     require(thread.hasSession(threadId)) { "SESSION_DELETED" }
@@ -74,7 +77,7 @@ internal fun AgentRuntime.dayAction(op: String, input: JSONObject): JSONObject {
                 "seen" -> DayCards.told(app, threadId, run)?.let { DayCards.tell(app, threadId, run, it.due, seen = true) }
                 "no" -> DayCards.answer(app, threadId, run, id, DayCards.State.DECLINED)
                 "yes" -> {
-                    val offered = requireNotNull(DayCards.offers(app, threadId, run).find { it.offer.day.id == id }) { "这张卡片已经不在了" }
+                    val offered = requireNotNull(DayCards.offers(app, threadId, run).find { it.offer.day.id == id && it.state != DayCards.State.MOVED }) { "这张卡片已经不在了" }
                     val day = input.optJSONObject("form")?.let { day(it, today, offered.offer.day) } ?: offered.offer.day
                     if (offered.offer.remove) days.remove(id) else days.keep(day, today)
                     DayCards.answer(app, threadId, run, id, DayCards.State.KEPT, day)
@@ -179,6 +182,7 @@ private fun AgentRuntime.openDay(on: LocalDate): JSONObject {
 private fun AgentRuntime.form(day: KeptDay, today: LocalDate) = JSONObject().put("id", day.id).put("name", day.name).put("repeat", day.repeat.name)
     .put("first", (day.next(today) ?: day.first).toString()).put("lunar", day.lunar != null).put("amount", day.money?.let { DayWording.money(it) }.orEmpty())
     .put("ahead", day.ahead).put("onTheDay", day.onTheDay).put("teller", day.teller).put("only", day.only)
+    .put("tell", KeptDay.clock(days.minutes)).put("at", day.at?.let(KeptDay::clock).orEmpty()).put("skip", JSONArray(day.skip.filter { it >= today }.sorted().map { it.toString() }))
 
 /** The day a filled-in form means. What was not touched stays, the 31st in a short month too. */
 private fun AgentRuntime.day(form: JSONObject, today: LocalDate, draft: KeptDay? = null): KeptDay {
@@ -195,6 +199,9 @@ private fun AgentRuntime.day(form: JSONObject, today: LocalDate, draft: KeptDay?
         if (!lunar) null else if (same) old!!.lunar else requireNotNull(LunarDay.of(first)) { "农历只能算到 2050 年" }, old?.since.takeIf { repeat == DayRepeat.YEAR },
         form.optString("amount").trim().takeIf { it.isNotEmpty() }?.let { DayMoney.read(it, home()) },
         form.getInt("ahead"), form.getBoolean("onTheDay"), teller, form.getBoolean("only"), today,
+        at = form.optString("at").takeIf { it.isNotEmpty() }?.let { LocalTime.parse(it).run { hour * 60 + minute } },
+        // Single times belong to the rhythm they were taken out of.
+        skip = form.optJSONArray("skip")?.takeIf { same && repeat != DayRepeat.ONCE }?.let { rows -> (0 until rows.length()).map { LocalDate.parse(rows.getString(it)) }.toSet() }.orEmpty(),
     )
 }
 
@@ -209,7 +216,7 @@ internal fun AgentRuntime.dayCard(session: String, run: String): JSONObject? {
         val groups = told.due.groupBy { it.on }.map { (on, due) ->
             JSONObject().put("date", DayWording.date(on)).put("left", if (on < today) uiText("已经过了") else MonthPainter.left(on, today)).put("rows", JSONArray(due.map { (day, at) ->
                 JSONObject().put("name", day.name).put("icon", icon(day.icon)).put("money", day.money?.let { DayWording.money(it) }.orEmpty())
-                    .put("more", listOfNotNull(day.lunar?.let(DayWording::lunar), day.years(at)?.let { uiText("第 $it 年") }).joinToString(" · "))
+                    .put("more", listOfNotNull(day.at?.let(KeptDay::clock), day.lunar?.let(DayWording::lunar), day.years(at)?.let { uiText("第 $it 年") }).joinToString(" · "))
             }))
         }
         val money = told.due.mapNotNull { it.day.money }
@@ -226,12 +233,15 @@ internal fun AgentRuntime.dayCard(session: String, run: String): JSONObject? {
         val day = if (state == DayCards.State.KEPT && now != null) now else offer.day
         val next = day.next(today)
         JSONObject().put("id", day.id).put("state", state.name.lowercase()).put("remove", offer.remove).put("name", day.name).put("icon", icon(day.icon))
-            .put("line", listOfNotNull(DayWording.rhythm(day), day.money?.let { DayWording.money(it) }).joinToString(" · "))
-            .put("before", offer.before?.let { old -> listOfNotNull(DayWording.rhythm(old).takeIf { it != DayWording.rhythm(day) || (old.next(today) != next) }?.let { if (old.repeat == DayRepeat.ONCE) DayWording.date(old.first) else it },
+            .put("line", listOfNotNull(DayWording.when_(day), day.money?.let { DayWording.money(it) }).joinToString(" · "))
+            .put("before", offer.before?.let { old -> listOfNotNull(DayWording.when_(old).takeIf { it != DayWording.when_(day) || old.next(today) != next && old.skip == day.skip }
+                    ?.let { if (old.repeat == DayRepeat.ONCE) listOfNotNull(DayWording.date(old.first), old.at?.let(KeptDay::clock)).joinToString(" ") else it },
                 old.money?.let { DayWording.money(it) }.takeIf { old.money != day.money }).joinToString(" · ") }.orEmpty())
-            .put("next", next?.let(DayWording::date) ?: uiText("已经过了")).put("telling", DayWording.telling(day)).put("teller", tellerName(day.teller)).put("only", day.only)
-            .put("unheard", if (state != DayCards.State.OPEN || offer.unheard.isEmpty()) "" else uiText(if (offer.unheard.size > 1) "日期和金额不是你原话里的，请对一下" else if ("day" in offer.unheard) "日期不是你原话里的，请对一下" else "金额不是你原话里的，请对一下"))
+            .put("next", next?.let(DayWording::date) ?: uiText("已经过了")).put("telling", DayWording.telling(day, days.minutes))
+            .put("skipped", day.skip.filter { it >= today }.sorted().joinToString("、", transform = DayWording::date)).put("teller", tellerName(day.teller)).put("only", day.only)
+            .put("unheard", if (state == DayCards.State.OPEN) DayWording.doubts(offer.unheard) else "")
             .put("after", when {
+                state == DayCards.State.MOVED -> uiText("改过了，看后面那张")
                 state == DayCards.State.DECLINED -> uiText(if (offer.remove) "留着了" else "没有记")
                 state == DayCards.State.OPEN -> uiText(if (offer.remove) "点了「删掉」才会删" else "点了「记下」才会存")
                 offer.remove -> uiText("已删掉")
@@ -277,7 +287,7 @@ private fun AgentRuntime.speakUp(due: List<DayPlan.Due>, today: LocalDate) {
         thread.appendToSession(threadId, "assistant", words, runId = run)
     }
     emitThreadChanged()
-    val names = due.joinToString("、") { it.day.name }.let { if (it.length > 40) it.take(39) + "…" else it }
+    val names = due.joinToString("、") { one -> listOfNotNull(one.day.name, one.day.at?.let(KeptDay::clock)).joinToString(" ") }.let { if (it.length > 40) it.take(39) + "…" else it }
     val soonest = MonthPainter.left(due.minOf { it.on }, today)
     AgentReminderReceiver.postNotification(app, run, "${tellerName(buddyId.orEmpty())} · $soonest", "$names · $words", buddyThread = threadId)
 }

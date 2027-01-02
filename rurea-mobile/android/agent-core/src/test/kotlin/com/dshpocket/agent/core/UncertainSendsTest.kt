@@ -43,4 +43,12 @@ class UncertainSendsTest {
         assertFalse(sends.any())
         assertEquals(free, sends.review(null, free))
     }
+
+    @Test fun `Enter that changed nothing may have sent, Enter that was never pressed has not`() {
+        val sends = UncertainSends()
+        sends.tapped(send, ToolStatus.ERROR, "ENTER_NOT_PRESSED: FIELD_CHANGED. The text is in the field")
+        assertFalse(sends.any())
+        sends.tapped(send, ToolStatus.ERROR, UncertainSends.ENTER_UNCONFIRMED + ": Enter was pressed, but the page looks as before.")
+        assertEquals(UncertainSends.CODE, sends.review(send, free).code)
+    }
 }

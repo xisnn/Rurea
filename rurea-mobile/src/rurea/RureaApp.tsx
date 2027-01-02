@@ -19,6 +19,7 @@ import { resolveSplashStatusBar } from '../core/brandSplash';
 import { NavHost, type Screen } from '../nav/NavHost';
 import { RureaSplashOverlay } from './RureaSplashOverlay';
 import { CallBanner } from './CallBanner';
+import { ShareArrival } from './ShareArrival';
 import type { WorkspaceTab } from '../screens/AgentWorkspaceScreen';
 import { DocumentViewerHost } from '../components/DocumentViewerHost';
 import { AgentButlerScreen } from '../screens/AgentButlerScreen';
@@ -215,7 +216,7 @@ export default function RureaApp() {
             <DialogProvider>
               <ThemeHydrator onReady={handleHydrated} />
               <ThemedStatusBar splashActive={showSplash} />
-              <NavHost initial={{ name: 'AgentButler' }} render={renderScreen} rootIsList={false} header={<CallBanner />} />
+              <NavHost initial={{ name: 'AgentButler' }} render={renderScreen} rootIsList={false} header={<><ShareArrival /><CallBanner /></>} />
               {/* R26.3：悬浮光晕文档查看器 + 跨对话共用小书架的唯一宿主 */}
               <DocumentViewerHost />
               {showSplash ? (

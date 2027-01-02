@@ -728,6 +728,7 @@ class BackgroundDisplayController private constructor(
                 gestureHandler = { expectedId, touch -> injectGestureForTool(expectedId, touch) },
                 shareHandler = { expectedId, pkg, action, uri, mime -> launchShareForTool(expectedId, pkg, action, uri, mime) },
                 tapHandler = { expectedId, x, y -> injectTapForTool(expectedId, x, y) },
+                focusHandler = ::takeFocusForTool,
             )
             true
         }

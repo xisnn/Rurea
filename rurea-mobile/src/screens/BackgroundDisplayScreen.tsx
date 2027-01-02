@@ -22,6 +22,7 @@ import {
   type VendorSetupOutcome,
 } from '../core/agent';
 import { requestOrOpenNotificationPermission } from '../core/agentCapabilities';
+import { batteryHealth } from '../core/agentR4';
 import { canStopBackgroundDisplay, isBackgroundFailureState } from '../core/agentRecovery';
 import { askTcpKeepaliveConsent } from '../core/tcpKeepaliveConsent';
 import { useVendorSetup } from '../core/useVendorSetup';
@@ -63,12 +64,12 @@ function RunPowerPreferences() {
   const showDialog = useDialog();
   const tv = useTheme();
   const styles = useMemo(() => makeStyles(tv), [tv]);
-  const [battery, setBattery] = useState<boolean | null>(null);
+  const [battery, setBattery] = useState<ReturnType<typeof batteryHealth> | null>(null);
   const [keepScreen, setKeepScreen] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
     const refreshPower = () => {
-      void agentClient.isIgnoringBatteryOptimizations().then(value => { if (live) setBattery(value); }).catch(() => {});
+      void agentClient.getPhoneCapabilities().then(value => { if (live) setBattery(batteryHealth(value)); }).catch(() => {});
       void agentClient.getRunKeepScreenOn().then(value => { if (live) setKeepScreen(value); }).catch(() => {});
     };
     refreshPower();
@@ -78,7 +79,7 @@ function RunPowerPreferences() {
   return <>
     <Pressable style={styles.preferenceRow} accessibilityRole="button" accessibilityLabel="后台保活，电池无限制" onPress={() => void agentClient.openBatteryOptimizationSettings().catch(e => showDialog('电池设置', String(e)))}>
       <View style={styles.preferenceText}><Text style={styles.preferenceTitle}>后台保活（电池无限制）</Text>
-        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery ? '已放行' : '去系统设置放行'}</Text>
+        <Text style={styles.preferenceBody}>{battery === null ? '检查中' : battery.detail}</Text>
       </View>
       <Text style={styles.preferenceArrow}>›</Text>
     </Pressable>
@@ -90,8 +91,8 @@ function RunPowerPreferences() {
   </>;
 }
 
-export function BackgroundDisplayScreen({ diagnostics = false, embedded = false, guideOnly = false, phoneReady = false, initialFullscreen = false, onFinish, onChatOnly, onRecheck }: {
-  diagnostics?: boolean; embedded?: boolean; guideOnly?: boolean; phoneReady?: boolean; initialFullscreen?: boolean; onFinish?: () => void; onChatOnly?: () => void; onRecheck?: () => void;
+export function BackgroundDisplayScreen({ diagnostics = false, guideOnly = false, phoneReady = false, initialFullscreen = false, onFinish, onChatOnly, onRecheck }: {
+  diagnostics?: boolean; guideOnly?: boolean; phoneReady?: boolean; initialFullscreen?: boolean; onFinish?: () => void; onChatOnly?: () => void; onRecheck?: () => void;
 } = {}) {
   const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
   const showDialog = useDialog();
@@ -116,6 +117,13 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(diagnostics);
   const errorSource = useRef<'read' | 'action' | 'pairing' | null>(null);
+  const page = useRef<ScrollView>(null);
+  const diagnosisY = useRef(0);
+  const showDiagnosis = () => {
+    setAdvancedOpen(true);
+    // 抽屉在页面下半截，只展开不滚过去，看着像没反应
+    requestAnimationFrame(() => page.current?.scrollTo({ y: Math.max(0, diagnosisY.current - 12), animated: true }));
+  };
 
   const refresh = useCallback(async () => {
     try {
@@ -510,7 +518,8 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
     </View>
   </>;
   const wizard = <View style={styles.card}>
-    <Text style={styles.heroTitle}>{SETUP_COPY['guide.title']}</Text>
+    {/* 初次设置时页头已经说过同一句 */}
+    {!guideOnly && <Text style={styles.heroTitle}>{SETUP_COPY['guide.title']}</Text>}
     <SetupSteps styles={styles} vendor={vendor} busy={busy} onRecheck={() => void recheck()} onAuto={() => void autoOpen()}
       onManual={() => void openWirelessSettings()} onOpen={openSystemPage} />
     {!paired && !vendor.model.limitHintKey && <>
@@ -539,9 +548,9 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   </View>;
   const renderError = error ? (
     <View style={styles.errorBox} accessibilityLiveRegion="polite">
-      <Text style={styles.error}>这一步没有完成，可以重试或查看诊断。</Text>
+      <Text style={styles.error}>{/\p{Script=Han}/u.test(error) ? error : '这一步没有完成，可以重试或查看诊断。'}</Text>
       <Pressable
-        onPress={() => setAdvancedOpen(true)}
+        onPress={showDiagnosis}
         accessibilityRole="button"
         accessibilityLabel="展开高级选项与诊断"
         style={styles.errorAction}
@@ -552,11 +561,10 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
   ) : null;
 
   if (guideOnly) return <ScrollView contentContainerStyle={styles.content}>{wizard}{error && errorSource.current !== 'pairing' && <Text style={styles.error}>暂时无法打开，请在系统设置中手动操作。</Text>}</ScrollView>;
-  const Container = embedded ? View : ScrollView;
   return (
     <View style={styles.root}>
-      {!embedded && <Header title="后台副屏" />}
-      <Container {...(embedded ? {} : { contentContainerStyle: styles.content })}>
+      <Header title="后台副屏" />
+      <ScrollView ref={page} contentContainerStyle={styles.content}>
         {/* R27.9.8 本机系统助手 MCP：副屏就绪后即可静默调用。 */}
         <SystemAssistantCard active style={styles.card} />
         {authNotice ? (
@@ -758,6 +766,7 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
           </View>
         ) : null}
 
+        <View onLayout={(event) => { diagnosisY.current = event.nativeEvent.layout.y; }}>
         <CollapsibleDrawer title="高级选项与诊断" open={advancedOpen} onToggle={() => setAdvancedOpen(open => !open)}
           accessibilityLabel={advancedOpen ? '收起高级选项与诊断' : '展开高级选项与诊断'}
           subtitle={needsAttention ? '有需要处理的问题' : '手动配对、连接与底层状态'}
@@ -793,7 +802,8 @@ export function BackgroundDisplayScreen({ diagnostics = false, embedded = false,
               <Text style={styles.hint}>后台屏未连接或授权失效时，聊天与常用功能照常可用，绝不会悄悄切回主屏抢占控制。</Text>
             </View>
         </CollapsibleDrawer>
-      </Container>
+        </View>
+      </ScrollView>
       {fullscreenOpen ? (
         <BackgroundScreenFullscreenModal
           visible={fullscreenOpen}

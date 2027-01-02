@@ -55,7 +55,21 @@ class ApprovalTargetTest {
     @Test fun `a field is named by its label and not by what was typed`() {
         val field = control("n1", "w1/0", "6222 0000", hint = "银行卡号", clickable = true, editable = true)
         assertEquals("银行卡号", of(listOf(field), "n1").words)
-        assertEquals("6222 0000", of(listOf(field.copy(hint = "")), "n1").words)
+        val bare = of(listOf(field.copy(hint = "")), "n1")
+        assertEquals("", bare.words)
+        assertEquals("6222 0000", bare.typed)
+    }
+
+    /** Seen in Edge on a K70, which tells no name of a field: the card said "type into: 周三开门吗". */
+    @Test fun `a field without a name is told by its neighbour and not by its content`() {
+        val page = listOf(control("n1", "w1/0", "给店员留言").copy(left = 84, top = 1026, right = 1358, bottom = 1135),
+            control("n2", "w1/1", "周三开门吗", clickable = true, editable = true).copy(left = 84, top = 1208, right = 1186, bottom = 1390))
+        val target = ApprovalTarget.of(page, "n2", 1440, 3200, PointTapReview.Words("周三开门吗", ""))
+        assertEquals(ApprovalTarget("", beside = "给店员留言", place = "中间", typed = "周三开门吗"), target)
+        val rows = ApprovalWording.rows("phone_type", mapOf("element" to "n2", "text" to "周三开门吗", "submit" to true), target.copy(app = "Edge"))
+        assertEquals(listOf("输入到" to ApprovalWording.NAMELESS_FIELD, "框里已经写着" to "周三开门吗", "旁边写着" to "给店员留言", "屏幕位置" to "中间",
+            "输入内容" to "周三开门吗", "打完之后" to ApprovalWording.PRESSES_ENTER, "所在应用" to "Edge"), rows.map { it.label to it.value })
+        assertTrue(rows.first().ours && !rows[1].ours)
     }
 
     @Test fun `a long card is cut where the user can see it`() {

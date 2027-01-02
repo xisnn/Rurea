@@ -29,16 +29,18 @@ abstract class OfficeEditTool internal constructor(
     name: String,
     description: String,
     operations: List<Map<String, Any>>,
+    private val own: OwnDocuments,
 ) : AgentTool {
     final override val risk = ToolRisk.WRITE
     final override val spec = ToolSpec(
         name = name,
-        description = "$description Apply operations in order, then save to a new path.",
+        description = "$description Apply operations in order, then save to a new path, or over your own file with replace.",
         parameters = mapOf(
             "type" to "object",
             "properties" to mapOf(
                 "sourcePath" to officeStringSchema("Existing workspace-relative .$extension file."),
-                "outputPath" to officeStringSchema("New workspace-relative .$extension path. A bare name gets .$extension."),
+                "outputPath" to officeStringSchema("Workspace-relative .$extension path. A bare name gets .$extension."),
+                "replace" to OFFICE_REPLACE_SCHEMA,
                 "operations" to mapOf("type" to "array", "minItems" to 1, "maxItems" to 100, "items" to mapOf("anyOf" to operations)),
             ),
             "required" to listOf("sourcePath", "outputPath", "operations"),
@@ -51,10 +53,11 @@ abstract class OfficeEditTool internal constructor(
         val outputPath = call.arguments["outputPath"] as? String ?: throw IllegalArgumentException("outputPath must be text")
         val source = OfficeFiles.existing(workspace, sourcePath, setOf(extension), OfficeFiles.MAX_FILE_BYTES)
         val output = OfficeFiles.outputParts(outputPath, extension).fold(workspace.root.toRealPath(), Path::resolve)
-        require(source != output) { "outputPath must differ from sourcePath" }
+        val over = officeReplace(call, own)
+        require(source != output || over.asked) { "outputPath must differ from sourcePath, unless the file is your own and replace is true" }
         val ops = input.list(call.arguments["operations"], "operations", 100).map { officeObject(it, "operation") }
         require(ops.isNotEmpty()) { "operations must not be empty" }
-        OfficeFiles.publish(workspace, outputPath, extension) { stream ->
+        OfficeFiles.publish(workspace, outputPath, extension, over = over) { stream ->
             EditableOfficePackage.open(source).use { pkg ->
                 val summary = edit(pkg, ops, input)
                 ZipOutputStream(stream).use(pkg::write)
@@ -113,6 +116,9 @@ internal class EditableOfficePackage private constructor(private val zip: ZipFil
     val partNames: Set<String> get() = entries.keys
 
     fun hasPart(part: String): Boolean = part !in removed && (part in changed || part in added || part in entries)
+
+    /** Bytes of a part as it stands in the opened file. */
+    fun size(part: String): Long = entries[part]?.size ?: 0
 
     fun xml(part: String): Document = changed[part] ?: parsed.getOrPut(part) {
         val raw = bytes(part, minOf(MAX_EDIT_XML_PART, MAX_EDIT_XML_TOTAL - parsedBytes))

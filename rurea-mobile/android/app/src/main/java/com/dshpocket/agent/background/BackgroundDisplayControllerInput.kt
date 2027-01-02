@@ -93,6 +93,17 @@ internal fun BackgroundDisplayController.injectKeyForTool(key: String): String {
     }
 }
 
+internal fun BackgroundDisplayController.takeFocusForTool(expectedId: Int): String {
+    PhoneBridge.markBackgroundAction(react)
+    val remote = synchronized(lock) { service.takeIf { displayId == expectedId && expectedId > 0 } }
+        ?: return "BACKGROUND_DISPLAY_LOST"
+    return try {
+        if (remote.takeFocus(expectedId)) "OK" else "FOCUS_UNAVAILABLE"
+    } catch (error: Exception) {
+        "FOCUS_FAILED: ${error.message}"
+    }
+}
+
 internal fun BackgroundDisplayController.injectTextForTool(text: String): String {
     PhoneBridge.markBackgroundAction(react)
     val remote: IBackgroundDisplayService?

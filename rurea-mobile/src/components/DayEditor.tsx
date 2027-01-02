@@ -1,7 +1,8 @@
 import React, {useMemo, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {Switch, Text} from '../i18n/native';
-import {aheadChoices, DAY_REPEATS, settleForm, type DayForm, type DayTeller} from '../core/days';
+import {describeDate} from '../core/dateTimeFields';
+import {aheadChoices, DAY_REPEATS, settleForm, toldTooLate, type DayForm, type DayTeller} from '../core/days';
 import {HIG_ACTION_ROW} from '../design/higLayout';
 import {switchColors} from '../design/switchColors';
 import {useTheme} from '../design/theme';
@@ -72,6 +73,7 @@ export function DayEditor({form: first, tellers, onSave, onRemove, onClose}: {
 
   const teller = tellers.find(item => item.id === form.teller) ?? tellers[0];
   const empty = !form.name.trim();
+  const skipped = form.skip.filter(day => day !== first.first);
 
   return (
     <MotionModal visible transparent sheet statusBarTranslucent onRequestClose={onClose}>
@@ -94,7 +96,19 @@ export function DayEditor({form: first, tellers, onSave, onRemove, onClose}: {
                 {DAY_REPEATS.map(item => chip(item.label, form.repeat === item.value, () => set({repeat: item.value})))}
               </View>
             </View>
-            <DateTimeFields disabled={busy} fields={[{key: 'first', kind: 'date', label: '下一次', value: form.first, onChange: date => set({first: date})}]} />
+            <DateTimeFields disabled={busy} fields={[
+              {key: 'first', kind: 'date', label: '下一次', value: form.first, onChange: date => set({first: date})},
+              ...(form.at ? [{key: 'at', kind: 'time' as const, label: '几点', value: form.at, onChange: (at: string) => set({at})}] : []),
+            ]} />
+            {toggle('写上几点', '', Boolean(form.at), on => set({at: on ? '09:00' : ''}))}
+            {first.id && form.repeat !== 'ONCE' && form.repeat === first.repeat && form.first === first.first ? toggle('跳过这一次', `${describeDate(first.first, new Date())}不算，以后照常`, form.skip.includes(first.first),
+              on => set({skip: on ? [...form.skip, first.first] : form.skip.filter(day => day !== first.first)})) : null}
+            {skipped.length ? (
+              <View style={styles.block}>
+                <Text style={styles.label}>已经跳过的，点一下恢复</Text>
+                <View style={styles.chips}>{skipped.map(day => chip(describeDate(day, new Date()), true, () => set({skip: form.skip.filter(other => other !== day)})))}</View>
+              </View>
+            ) : null}
             {form.repeat === 'YEAR' ? toggle('按农历算', '每年按农历的同一天，日期由程序算', form.lunar, lunar => set({lunar})) : null}
             {field('多少钱（选填）', form.amount, '比如 25 元', 24, amount => set({amount}))}
             <View style={styles.block}>
@@ -103,7 +117,7 @@ export function DayEditor({form: first, tellers, onSave, onRemove, onClose}: {
                 {aheadChoices(form.repeat, form.ahead).map(days => chip(days ? `${days} 天` : '不提前', form.ahead === days, () => set({ahead: days})))}
               </View>
             </View>
-            {toggle('当天说一次', form.ahead ? '' : '不提前说，就在当天说', form.onTheDay, onTheDay => set({onTheDay}), form.ahead === 0)}
+            {toggle('当天说一次', toldTooLate(form) ? `${form.tell} 才说，那时这件事已经开始了。可以提前说` : form.ahead ? '' : '不提前说，就在当天说', form.onTheDay, onTheDay => set({onTheDay}), form.ahead === 0)}
             {tellers.length > 1 ? (
               <>
                 <View style={styles.block}>

@@ -10,7 +10,8 @@ data class OfficeBox(val x: Float, val y: Float, val w: Float, val h: Float, val
 data class OfficeLayout(val width: Float, val height: Float, val background: String, val boxes: List<OfficeBox>)
 data class OfficeCheck(val pixels: List<Int>, val images: List<ModelImagePart>) {
     val pages get() = pixels.size
-    fun detail() = "排版自检 · $pages 页 · 每页至少 ${pixels.minOrNull() ?: 0} 个非空白像素"
+    /** Only a page without anything on it is worth a word. */
+    fun detail() = "排版自检 · $pages 页" + pixels.indices.filter { pixels[it] == 0 }.takeIf { it.isNotEmpty() }?.joinToString("、", " · 第 ", " 页是空白的") { "${it + 1}" }.orEmpty()
 }
 fun interface OfficeRenderer { fun check(workspace: Workspace, path: Path, kind: String, page: Int): OfficeCheck }
 
@@ -32,6 +33,8 @@ object OfficeLayouts {
     private fun Element.attr(name: String): Float = getAttribute(name).toFloat().also { require(it.isFinite()) }
     private fun Element.relation(name: String) = (0 until attributes.length).map { attributes.item(it) }.firstOrNull { it.localName == name && it.namespaceURI != null }?.nodeValue
     private fun Element.rgb() = parts("srgbClr").firstOrNull()?.getAttribute("val")?.takeIf { it.matches(Regex("[0-9A-Fa-f]{6}")) }
+    /** What the shape itself is painted with. Its borders are described inside the same element and have colours of their own. */
+    private fun Element.paint() = (0 until childNodes.length).map { childNodes.item(it) }.filterIsInstance<Element>().firstOrNull { it.localName == "solidFill" }?.rgb()
     private fun Element.paragraphs() = parts("p").joinToString("\n") { p -> p.parts("t").joinToString("") { it.textContent } }
 
     fun pages(path: Path, kind: String, draw: (OfficeLayout) -> Unit) {
@@ -42,17 +45,20 @@ object OfficeLayouts {
             val links = pkg.relationships(main).associateBy { it.id }
             val sheet = kind == "xlsx"
             require(root.localName == if (sheet) "workbook" else "presentation") { "文档类型与内容不符" }
+            val results = if (sheet) runCatching { ExcelBook.open(pkg).missing() }.getOrDefault(emptyMap()) else emptyMap()
             val pages = root.parts(if (sheet) "sheet" else "sldId")
             require(pages.isNotEmpty() && pages.size <= 512) { "页数或工作表数量无效" }
             val shared = links.values.firstOrNull { it.kind == "sharedStrings" }?.let { rel ->
                 pkg.xml(rel.part).documentElement.parts("si").map { it.parts("t").joinToString("") { t -> t.textContent } }
             }.orEmpty()
+            val formats = links.values.firstOrNull { it.kind == "styles" }?.let { ExcelShownNumber.formats(pkg.xml(it.part).documentElement) }.orEmpty()
+            val oldCalendar = root.parts("workbookPr").firstOrNull()?.getAttribute("date1904") in setOf("1", "true")
             val size = root.parts("sldSz").firstOrNull()
             for ((i, page) in pages.withIndex()) {
                 val rel = requireNotNull(links[page.relation("id")]) { "缺少页面关系" }
                 require(rel.kind == if (sheet) "worksheet" else "slide") { "页面关系类型错误" }
                 val content = pkg.xml(rel.part).documentElement
-                val layout = if (sheet) worksheet(content, shared) else slide(pkg, rel.part, content, requireNotNull(size))
+                val layout = if (sheet) worksheet(content, shared, results) { value, style -> ExcelShownNumber.text(value, formats.getOrNull(style), oldCalendar) } else slide(pkg, rel.part, content, requireNotNull(size))
                 require(layout.boxes.any { !it.decoration && (it.text.isNotBlank() || it.image != null) }) { "第 ${i+1} 页为空白" }
                 draw(layout)
             }
@@ -97,12 +103,12 @@ object OfficeLayouts {
                             row.parts("tc").forEachIndexed { col, cell ->
                                 val cw = width * weights[col] / sum
                                 add(textBox(OfficeBox(left, top, cw, rh, cell = true), cell,
-                                    cell.parts("tcPr").firstOrNull()?.rgb()))
+                                    cell.parts("tcPr").firstOrNull()?.paint()))
                                 left += cw
                             }; top += rh
                         }
                     }
-                    else -> add(textBox(bounds, shape, shape.parts("spPr").firstOrNull()?.rgb()))
+                    else -> add(textBox(bounds, shape, shape.parts("spPr").firstOrNull()?.paint()))
                 }
             }
         }
@@ -111,12 +117,13 @@ object OfficeLayouts {
 
     private fun textBox(bounds: OfficeBox, shape: Element, fill: String?): OfficeBox {
         val style = shape.parts("rPr").firstOrNull()
-        return bounds.copy(text = shape.paragraphs(), fill = fill, color = style?.rgb() ?: "202124",
+        return bounds.copy(text = shape.paragraphs(), fill = fill, color = style?.paint() ?: "202124",
             size = (style?.getAttribute("sz")?.toFloatOrNull()?.div(100) ?: 12f).coerceIn(1f, 300f),
             bold = style?.getAttribute("b") == "1", align = shape.parts("pPr").firstOrNull()?.getAttribute("algn") ?: "l")
     }
 
-    private fun worksheet(root: Element, shared: List<String>): OfficeLayout {
+    private fun worksheet(root: Element, shared: List<String>, results: Map<Element, Any>,
+        number: (Double, Int) -> String): OfficeLayout {
         require(root.localName == "worksheet")
         val widths = mutableMapOf<Int, Float>()
         for (col in root.parts("col")) {
@@ -125,7 +132,7 @@ object OfficeLayouts {
             val width = if (col.getAttribute("hidden") == "1") 0f else (col.attr("width") * 5.25f + 4f).coerceIn(4f, 1000f)
             for (n in first..last) widths[n] = width
         }
-        data class Cell(val r: Int, val c: Int, val text: String, val header: Boolean)
+        data class Cell(val r: Int, val c: Int, val text: String, val header: Boolean, val number: Boolean)
         val cells = mutableListOf<Cell>(); val heights = mutableMapOf<Int, Float>()
         for (row in root.parts("row")) {
             val r = row.getAttribute("r").toInt(); require(r in 1..1048576)
@@ -137,13 +144,18 @@ object OfficeLayouts {
                 val c = addr.fold(0) { n, ch -> n*26 + (ch-'A'+1) }; require(c in 1..16384)
                 if (widths[c] == 0f) continue
                 val v = cell.parts("v").firstOrNull()?.textContent.orEmpty()
+                val style = cell.getAttribute("s").toIntOrNull() ?: 0
                 val value = when (cell.getAttribute("t")) {
                     "s" -> shared[v.toInt()]
                     "inlineStr" -> cell.parts("t").joinToString("") { it.textContent }
                     "b" -> if (v == "1") "TRUE" else "FALSE"
-                    else -> v.ifBlank { cell.parts("f").firstOrNull()?.let { "=" + it.textContent }.orEmpty() }
+                    "str", "e" -> v
+                    else -> v.toDoubleOrNull()?.let { number(it, style) } ?: v.ifBlank {
+                        results[cell]?.let { if (it is Double) number(it, style) else shownResult(it) } ?: cell.parts("f").firstOrNull()?.textContent?.takeIf(String::isNotBlank)?.let { "=$it" }.orEmpty()
+                    }
                 }
-                if (value.isNotBlank()) cells += Cell(r, c, value, row.getAttribute("r") == "1" && cell.getAttribute("s") == "1")
+                if (value.isNotBlank()) cells += Cell(r, c, value, row.getAttribute("r") == "1" && style == 1,
+                    cell.getAttribute("t") in setOf("", "n"))
             }
         }
         require(cells.isNotEmpty()) { "工作表为空白" }
@@ -154,12 +166,41 @@ object OfficeLayouts {
         val cols = firstColumn..minOf(cells.maxOf { it.c }, firstColumn + 11)
         val x = mutableMapOf<Int, Float>(); var width = 12f
         for (c in cols) { x[c] = width; width += widths[c] ?: 64f }
+        val taken = cells.groupBy({ it.r }, { it.c }).mapValues { (_, columns) -> columns.toSet() }
+        // As in Excel, words run on over the empty cells to their right. What is still too long gets more lines instead of being cut.
+        val room = cells.filter { it.r in rows && it.c in cols }.associateWith { cell ->
+            val last = if (cell.number) cell.c else (cell.c + 1..cols.last).firstOrNull { it in taken.getValue(cell.r) }?.minus(1) ?: cols.last
+            var wide = widths[cell.c] ?: 64f; var next = cell.c + 1
+            while (next <= last && textWidth(cell.text, CELL_SIZE) > wide - 4f) wide += widths[next++] ?: 64f
+            wide
+        }
         val y = mutableMapOf<Int, Float>(); var height = 12f
-        for (r in rows) { y[r] = height; height += heights[r] ?: 18f }
-        val boxes = cells.filter { it.r in rows && it.c in cols }.map { cell ->
-            OfficeBox(x.getValue(cell.c), y.getValue(cell.r), widths[cell.c] ?: 64f, heights[cell.r] ?: 18f, cell.text,
-                size = 10f, fill = if (cell.header) "DCE6ED" else null, bold = cell.header, cell = true)
+        for (r in rows) {
+            val lines = room.filterKeys { it.r == r }.maxOfOrNull { (cell, wide) -> lines(cell.text, CELL_SIZE, wide - 4f) } ?: 1
+            heights[r] = maxOf(heights[r] ?: 18f, if (lines > 1) minOf(lines, 20) * CELL_SIZE * 1.3f + 4f else 0f)
+            y[r] = height; height += heights.getValue(r)
+        }
+        val boxes = room.map { (cell, wide) ->
+            OfficeBox(x.getValue(cell.c), y.getValue(cell.r), wide, heights.getValue(cell.r), cell.text,
+                size = CELL_SIZE, fill = if (cell.header) "DCE6ED" else null, bold = cell.header, cell = true)
         }
         return OfficeLayout(width + 12f, height + 12f, "FFFFFF", boxes)
     }
+
+    private const val CELL_SIZE = 10f
+
+    /** Near enough to decide how many lines a cell needs: a Chinese character is as wide as it is high, a letter a bit over half of that. */
+    private fun textWidth(text: String, size: Float) = text.sumOf { if (it.code < 0x2E80) 0.6 else 1.0 }.toFloat() * size
+
+    private fun lines(text: String, size: Float, room: Float): Int = text.split('\n').sumOf { line ->
+        var count = 1; var used = 0f
+        for (word in WORD.findAll(line)) {
+            val wide = textWidth(word.value, size)
+            if (used > 0 && used + wide > room) { count++; used = 0f }
+            used += wide
+            while (used > room && room > size) { count++; used -= room }
+        }
+        count
+    }
+    private val WORD = Regex("[\\x21-\\x7e]+ *|.")
 }

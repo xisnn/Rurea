@@ -59,9 +59,9 @@ internal class PhoneBatchTool(private val context: Context, private val interrup
         if (call.arguments.containsKey("route")) return verified(call)
         if (ledger.stopReason() != null) return ToolOutput(ToolStatus.DENIED, ledger.summary())
         val limit = call.arguments["noProgressLimit"] ?: 2
-        if (limit !is Number || limit.toDouble() != limit.toInt().toDouble() || limit.toInt() !in 1..8) return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH")
-        val steps = try { BatchStepRunner.parse(call.arguments["steps"]) } catch (_: IllegalArgumentException) {
-            return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH")
+        if (limit !is Number || limit.toDouble() != limit.toInt().toDouble() || limit.toInt() !in 1..8) return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH: noProgressLimit must be a whole number from 1 to 8. Nothing was done.")
+        val steps = try { BatchStepRunner.parse(call.arguments["steps"]) } catch (e: IllegalArgumentException) {
+            return ToolOutput(ToolStatus.ERROR, "INVALID_BATCH: ${e.message}. Nothing was done. A step looks like {\"tool\":\"phone_scroll\",\"arguments\":{\"direction\":\"down\"}}.")
         }
         val verifiedScrolls = BatchStepRunner.verifiesScrolls(steps)
         val published = PhoneBridge.publishedSnapshot()
@@ -189,8 +189,19 @@ internal fun observeRoutePage(context: Context, ocr: Boolean): Pair<PhoneSnapsho
     val labels = if (bounds != null && ocr) PhoneOcr.supplement(context, raw, explicit = true) else null
     val extra = if (labels == null) emptyList() else List(labels.length()) { labels.getJSONObject(it).getString("text") }
     val controls = if (bounds == null) emptyList() else raw.elements.filter { it.enabled && !it.masked && !it.isPassword && bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }.map {
-        RouteControl(it.id, it.resourceId, listOf(it.text.takeUnless { _ -> it.editable }.orEmpty(), it.description, it.hintText), it.editable, it.clickable)
+        val own = listOf(it.text.takeUnless { _ -> it.editable }.orEmpty(), it.description, it.hintText)
+        val inside = if (it.clickable && !it.editable && own.all(String::isBlank)) innerLabels(raw, it) else emptyList()
+        RouteControl(it.id, it.resourceId, own + inside, it.editable, it.clickable)
     }
     return raw to RoutePage(screen.copy(labels = (screen.labels + extra).filter(String::isNotBlank).distinct()), controls,
         OutpostAccessibilityService.collectionPageFingerprint(raw), bounds == null)
+}
+
+/** The words in a box that is pressed as a whole. What lies in a smaller button inside it belongs to that one. */
+private fun innerLabels(page: PhoneSnapshot, box: PhoneElement): List<String> {
+    if (box.path.isEmpty()) return emptyList()
+    val inside = page.elements.filter { it.path.startsWith(box.path + "/") }
+    val buttons = inside.filter { it.clickable }.map { it.path }
+    return inside.filter { part -> !part.editable && !part.masked && !part.isPassword && buttons.none { part.path == it || part.path.startsWith("$it/") } }
+        .flatMap { listOf(it.text, it.description) }.filter(String::isNotBlank)
 }

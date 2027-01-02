@@ -55,4 +55,13 @@ class DemonstrationRecorderTest {
         recorder.clear()
         assertTrue(recorder.finish().isEmpty())
     }
+
+    @Test fun anAppThatOpensScrollsByItself() {
+        val recorder = DemonstrationRecorder("com.dshpocket") { true }
+        fun event(action: DemonstrationAction, atMs: Long, target: String = "列表") = DemonstrationEvent(action, "org.browser", target, atMs)
+        recorder.record(event(DemonstrationAction.OPEN, 1_000, "org.browser"))
+        recorder.record(event(DemonstrationAction.SCROLL, 1_400, "tab_anim_view"))
+        recorder.record(event(DemonstrationAction.SCROLL, 3_000))
+        assertEquals(listOf("org.browser", "列表"), recorder.finish().map { it.target })
+    }
 }

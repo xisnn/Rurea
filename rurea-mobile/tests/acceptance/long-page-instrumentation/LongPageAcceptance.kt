@@ -183,12 +183,41 @@ class LongPageAcceptance {
             assertTrue("more controls than the model is shown", before.truncated)
             assertTrue(before.elements.any { it.text == "goods 0" } && before.elements.any { it.text == "filter 0" })
             PhoneBridge.publishScreen(before)
+            fun last() = service.wholePage(PhoneBridge.snapshot()).elements.filter { it.bounds.height() > 0 }.filter { it.text.startsWith("goods ") }.maxOfOrNull { it.text.removePrefix("goods ").toInt() }
+            val seen = last()
             assertEquals(kind, way, service.scroll("down"))
             Thread.sleep(1_000)
             val after = service.wholePage(PhoneBridge.snapshot())
-            Log.i("LongPageRun", "$kind -> first goods ${after.elements.first { it.text.startsWith("goods ") }.text}")
+            val first = after.elements.first { it.text.startsWith("goods ") }.text.removePrefix("goods ").toInt()
+            Log.i("LongPageRun", "$kind -> seen up to $seen, now from $first")
+            assertTrue("$kind: nothing is passed over", seen != null && first <= seen + 1)
             assertTrue("$kind: the list has moved", after.elements.none { it.text == "goods 0" })
             assertTrue("$kind: the filters have not", after.elements.any { it.text == "filter 0" })
+        }
+    }
+
+    /** Needs a page of numbered lines (第 1 条 …) at 127.0.0.1:3428. On a phone one scroll in a browser came three lines further, of fourteen that are shown. */
+    @Test fun aBrowserMovesMostOfAPageAndSkipsNothing() {
+        val service = OutpostAccessibilityService.instance!!
+        val numbered = Regex("第 (\\d+) 条：")
+        fun lines() = PhoneBridge.snapshot().elements.mapNotNull { numbered.find(it.text)?.groupValues?.get(1)?.toInt() }.toSortedSet()
+        ui.executeShellCommand("am force-stop com.android.chrome")
+        ui.executeShellCommand("am start -W -a android.intent.action.VIEW -d http://127.0.0.1:3428/ -p com.android.chrome")
+        until("page in the browser", 30_000) { lines().size > 5 }
+        Thread.sleep(1_500)
+        var shown = lines()
+        for (way in listOf("down", "down", "down", "up")) {
+            PhoneBridge.publishScreen(PhoneBridge.snapshot())
+            val start = SystemClock.elapsedRealtime()
+            assertEquals("OK", service.scroll(way))
+            val took = SystemClock.elapsedRealtime() - start
+            Thread.sleep(500)
+            val now = lines()
+            Log.i("LongPageRun", "browser $way ${shown.first()}..${shown.last()} -> ${now.first()}..${now.last()} in $took ms")
+            val far = kotlin.math.abs(now.first() - shown.first())
+            assertTrue("$way: $far of ${shown.size} lines", far * 2 > shown.size)
+            assertTrue("$way: a line is passed over", if (way == "down") now.first() <= shown.last() + 1 else now.last() >= shown.first() - 1)
+            shown = now
         }
     }
 

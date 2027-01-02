@@ -280,11 +280,14 @@ object ContextCompactor {
                 val message = current[idx]
                 message is AgentMessage.Tool && message.content.length > PRUNE_SINGLE_TOOL_THRESHOLD
             }
+            // What the model has seen goes first, and the rest only if there is no other way. Found with a page read in parts: a part
+            // that had just come was cut before the model had read it.
+            val (unseen, seen) = oversized.partition { it > lastAssistantIdx }
             // Leave small additions intact until a batch is ready or one large payload needs relief.
-            val shouldPrune = currentTokens > budget.hardLimitTokens || oversized.size >= 4 ||
-                oversized.any { (current[it] as AgentMessage.Tool).content.length >= PRUNE_SINGLE_TOOL_THRESHOLD * 2 }
-            if (shouldPrune && oversized.isNotEmpty()) {
-                for (idx in oversized) {
+            val seenIsDue = seen.size >= 4 || seen.any { (current[it] as AgentMessage.Tool).content.length >= PRUNE_SINGLE_TOOL_THRESHOLD * 2 }
+            for ((group, due) in listOf(seen to seenIsDue, unseen to false)) {
+                if (group.isEmpty() || !due && currentTokens <= budget.hardLimitTokens) continue
+                for (idx in group) {
                     val message = current[idx] as AgentMessage.Tool
                     val dropped = message.content.length - PRUNE_HEAD_CHARS - PRUNE_TAIL_CHARS
                     val text = ScreenModelReceipt.project(message.name, message.content, PRUNE_HEAD_CHARS + PRUNE_TAIL_CHARS)
@@ -295,7 +298,7 @@ object ContextCompactor {
                             "\n…[pruned $dropped chars to fit context window${if (message.number > 0) "; recall_result(number=${message.number}) with an offset shows them" else ""}]…\n" + message.content.takeLast(PRUNE_TAIL_CHARS))
                     current[idx] = message.copy(content = text)
                 }
-                prunedTools += oversized.size
+                prunedTools += group.size
                 applied = true
                 stage = "tool_prune"
                 currentTokens = TokenEstimator.estimateMessagesTokens(current)

@@ -169,6 +169,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         }
 
         internal const val MAX_ELEMENTS = 120
+        private const val WEB_VIEW = "android.webkit.WebView"
         internal const val MAX_DEPTH = 40
         /** Every node counts here, not only controls. JD's front page has 920 for 116 controls: 480 ended halfway down. */
         private const val MAX_NODES = 2_000
@@ -180,6 +181,8 @@ class OutpostAccessibilityService : AccessibilityService() {
         private const val WHOLE_TEXT = 4_000
         private const val WHOLE_MS = 2_000L
         internal const val MAX_TYPE_CHARS = 2000
+        internal const val KEYBOARD_IN_THE_WAY = "KEYBOARD_IN_THE_WAY: the keyboard covers this spot and a touch there would type. " +
+            "Nothing was touched. Close the keyboard with phone_key back, then look again with phone_screen."
         internal const val PAGE_NOT_READ = "PAGE_NOT_READ_TO_END: this page is too long to check what is under this point, so " +
             "nothing was tapped. Use phone_tap with an id from phone_screen, or scroll or open a simpler page."
         private val HINT_PERSONAL_DATA = Regex("[\\w.+%-]+@[\\w.-]+\\.[a-zA-Z]{2,}|\\d(?:[ .()-]*\\d){3,}")
@@ -446,6 +449,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         fun visit(
             node: AccessibilityNodeInfo?, depth: Int, clickableParent: Boolean = false, path: String = rootPath,
             parentRegion: ChatHeaderContactExtractor.Region = ChatHeaderContactExtractor.Region.UNKNOWN,
+            insidePage: Boolean = false, parentFillBar: Boolean = false,
         ) {
             if (node == null || ++visited > maxNodes || elements.size >= maxElements || depth > maxDepth ||
                 whole && android.os.SystemClock.elapsedRealtime() > deadline
@@ -475,6 +479,8 @@ class OutpostAccessibilityService : AccessibilityService() {
                     else -> "long text"
                 }
             }
+            val page = insidePage || node.className?.toString() == WEB_VIEW
+            val fillBar = parentFillBar || ScreenSensitivity.isFillBar(foreground, node.viewIdResourceName, page)
             val interesting = text.isNotEmpty() || description.isNotEmpty() ||
                 node.isClickable || node.isEditable || node.isScrollable || node.isPassword || sensitiveData
             if (interesting && node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0) {
@@ -502,12 +508,13 @@ class OutpostAccessibilityService : AccessibilityService() {
                     uniqueId = if (forCapsule && Build.VERSION.SDK_INT >= 33) node.uniqueId else null,
                     chatRegion = region,
                     heading = forCapsule && Build.VERSION.SDK_INT >= 28 && node.isHeading,
+                    fillBar = fillBar,
                 )
             }
             for (index in 0 until node.childCount) {
                 if (truncated) break
                 val child = node.getChild(index)
-                try { visit(child, depth + 1, node.isClickable || clickableParent, path + "/" + index, region) } finally { if (Build.VERSION.SDK_INT < 33) child?.recycle() }
+                try { visit(child, depth + 1, node.isClickable || clickableParent, path + "/" + index, region, page, fillBar) } finally { if (Build.VERSION.SDK_INT < 33) child?.recycle() }
             }
         }
         visit(root, 0)
@@ -530,6 +537,7 @@ class OutpostAccessibilityService : AccessibilityService() {
                     editable = it.editable,
                     clickable = it.clickable,
                     isPassword = it.isPassword,
+                    fillBar = it.fillBar,
                 )
             },
         )
@@ -743,6 +751,7 @@ class OutpostAccessibilityService : AccessibilityService() {
         if (displayId < 0) return "BACKGROUND_DISPLAY_LOST"
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (keyguard?.isKeyguardLocked == true) return "SCREEN_LOCKED"
+        if (keyboardOn(displayId)?.isTouchedBy(x, y, toX, toY) == true) return KEYBOARD_IN_THE_WAY
         val path = Path().apply {
             moveTo(x, y)
             if (x != toX || y != toY) lineTo(toX, toY)
@@ -877,12 +886,18 @@ class OutpostAccessibilityService : AccessibilityService() {
         ApprovalSubject(target.copy(app = appLabel(screen?.packageName)), null)
     }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
 
+    internal fun approvalSubject(touch: TouchGesture, displayId: Int): ApprovalSubject = runCatching {
+        val screen = snapshotSummary(displayId)
+        val (width, height) = resolveDisplaySize(displayId) ?: (0 to 0)
+        ApprovalSubject(ApprovalTarget.gesture(screen?.let(::approvalPage).orEmpty(), touch, width, height).copy(app = appLabel(screen?.packageName)), null)
+    }.getOrNull() ?: ApprovalSubject(ApprovalTarget(""), null)
+
     private fun approvalPage(screen: PhoneSnapshot) = (if (screen.truncated) wholePage(screen) else screen).elements.map {
         ApprovalTarget.Control(it.id, it.path, it.text, it.description, it.hintText,
             it.bounds.left, it.bounds.top, it.bounds.right, it.bounds.bottom, it.clickable, it.editable)
     }
 
-    private fun appLabel(pkg: String?): String = runCatching {
+    internal fun appLabel(pkg: String?): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg!!, 0)).toString()
     }.getOrDefault(pkg.orEmpty())
 
@@ -936,6 +951,8 @@ class OutpostAccessibilityService : AccessibilityService() {
                         onSwipe?.invoke(swipe.copy(fromX = swipe.fromX + bounds.left, fromY = swipe.fromY + bounds.top,
                             toX = swipe.toX + bounds.left, toY = swipe.toY + bounds.top))
                     }
+                    if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        scrollOn(scrollable, action, bounds.height(), beforeScreen, afterScreen)
                     return "OK"
                 }
                 if (cancelRequested) return "CANCELLED"
@@ -955,7 +972,9 @@ class OutpostAccessibilityService : AccessibilityService() {
             !ScrollFallbackPolicy.shouldFallback("SCROLL_FAILED", screen.sensitive, screen.elements.any { it.isPassword },
                 ActionSafetyPolicy.isPaymentPackage(foreground))) return "SCROLL_FAILED"
         val (width, height) = resolveDisplaySize(displayId) ?: return "SCROLL_FAILED"
-        val swipe = ScrollFallbackPolicy.swipe(direction, width, height, ScrollFallbackPolicy.Insets(8, 32, 8, 32)) ?: return "SCROLL_FAILED"
+        val edges = ScrollFallbackPolicy.Insets(8, 32, 8, 32)
+        val margins = keyboardOn(displayId)?.let { ScrollFallbackPolicy.besideKeyboard(height, it, edges) ?: return KEYBOARD_IN_THE_WAY } ?: edges
+        val swipe = ScrollFallbackPolicy.swipe(direction, width, height, margins) ?: return "SCROLL_FAILED"
         val dispatched = dispatchTouch(swipe.fromX, swipe.fromY, swipe.toX, swipe.toY, swipe.durationMs, displayId)
         if (dispatched == "OK_GESTURE") {
             onSwipe?.invoke(swipe)
@@ -974,6 +993,44 @@ class OutpostAccessibilityService : AccessibilityService() {
             return "OK_GESTURE"
         }
         return shell
+    }
+
+    /** Seen on a phone: 36 scrolls in a browser came no further than line 120 of 400. Repeats a short step until most of a page has passed. */
+    private fun scrollOn(list: AccessibilityNodeInfo, action: Int, height: Int, before: PhoneSnapshot, after: PhoneSnapshot) {
+        fun marks(screen: PhoneSnapshot) = screen.elements.mapNotNull { element ->
+            element.text.ifBlank { element.description }.takeIf(String::isNotBlank)?.let { ScrollFallbackPolicy.Mark(it, element.bounds.top, element.bounds.height()) }
+        }
+        fun look(): PhoneSnapshot? = snapshotSummary(after.displayId)?.takeIf {
+            !cancelRequested && it.error == null && !it.locked && !it.sensitive && it.windowId == after.windowId && it.packageName == after.packageName
+        }
+        if (after.windowId != before.windowId || after.packageName != before.packageName || after.sensitive || after.locked) return
+        val ways = StringBuilder()
+        fun rest(from: List<ScrollFallbackPolicy.Mark>): ScrollFallbackPolicy.Follow? {
+            val page = ScrollFallbackPolicy.Follow(from)
+            ways.append(" |")
+            repeat(ScrollFallbackPolicy.MOST_LOOKS) {
+                Thread.sleep(90L)
+                val state = page.look(marks(look() ?: return null))
+                ways.append(' ').append(if (page.clear) page.way else "?")
+                when (state) {
+                    ScrollFallbackPolicy.Follow.State.REST -> return page
+                    ScrollFallbackPolicy.Follow.State.LOST -> return null
+                    else -> Unit
+                }
+            }
+            return null
+        }
+        val start = android.os.SystemClock.elapsedRealtime()
+        var page = rest(marks(before))
+        val step = kotlin.math.abs(page?.way ?: 0)
+        var total = step
+        var steps = 1
+        while (page != null && steps <= ScrollFallbackPolicy.MOST_STEPS && !cancelRequested && ScrollFallbackPolicy.goesOn(total, step, height) && list.performAction(action)) {
+            page = rest(page.last) ?: break
+            if (page.way == 0) break
+            total += kotlin.math.abs(page.way); steps++
+        }
+        Log.i("DshPhoneA11y", "scroll: $steps steps, $total of $height in ${android.os.SystemClock.elapsedRealtime() - start} ms$ways")
     }
 
     fun key(key: String, displayId: Int = Display.DEFAULT_DISPLAY, escape: Boolean = false): String {
@@ -1034,7 +1091,8 @@ class OutpostAccessibilityService : AccessibilityService() {
         val target = windows.firstOrNull { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
         if (!bounds.intersect(Rect().also(target::getBoundsInScreen))) return null
         val covers = windows.filter { it.layer > target.layer }.map {
-            VisibleArea.Cover(it.box(), it.type == AccessibilityWindowInfo.TYPE_SYSTEM, isOwnOverlay(it))
+            VisibleArea.Cover(it.box(), it.type == AccessibilityWindowInfo.TYPE_SYSTEM, isOwnOverlay(it),
+                keyboard = it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD)
         }
         return VisibleArea.of(VisibleArea.Box(bounds.left, bounds.top, bounds.right, bounds.bottom), covers)
             ?.let { Rect(it.left, it.top, it.right, it.bottom) }
@@ -1051,11 +1109,48 @@ class OutpostAccessibilityService : AccessibilityService() {
     internal fun ownOverlayBounds(display: Int): List<Rect> =
         windowsOnAllDisplays.get(display).orEmpty().filter(::isOwnOverlay).map { Rect().also(it::getBoundsInScreen) }
 
+    /** Where a keyboard stands on this screen. A touch there types instead of reaching the app. */
+    private fun keyboardOn(display: Int): VisibleArea.Box? = runCatching {
+        windowsOnAllDisplays.get(display).orEmpty().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.box()?.takeUnless { it.isEmpty }
+    }.getOrNull()
+
+    /** A keyboard is open on the main screen, whichever app or system page it belongs to. */
+    internal fun keyboardUp(): Boolean = runCatching {
+        val height = resolveDisplaySize(Display.DEFAULT_DISPLAY)?.second ?: return false
+        windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty().any {
+            it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                com.dshpocket.agent.core.HandoffCardPlace.isKeyboard(Rect().also(it::getBoundsInScreen).height(), height)
+        }
+    }.getOrDefault(false)
+
     internal fun visibleMainAppPackages(): Set<String>? = runCatching {
         val apps = windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY)?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         if (apps.isNullOrEmpty()) return null
         apps.map { it.root?.packageName?.toString() ?: return null }.toSet()
     }.getOrNull()
+
+    @Volatile private var focusTakenAt = 0L
+
+    /** The user is typing on their own screen. Taking the focus would close their keyboard. */
+    internal fun mainKeyboardShown(): Boolean = runCatching {
+        windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty().any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    }.getOrDefault(false)
+
+    /**
+     * Before Android 14 only one screen has the focus, and on a vivo with Android 12 the window of a background screen
+     * without it cannot be read at all. Asked for only when reading has failed, and only for a running task.
+     */
+    private fun focusToRead(displayId: Int): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE || now - focusTakenAt < 1_500 ||
+            !PhoneBridge.runUsesBackground() || android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false
+        focusTakenAt = now
+        // A keyboard the user has just asked for needs this long to appear, and then it stays theirs.
+        Thread.sleep(700)
+        if (PhoneBridge.backgroundFocus(displayId) != "OK") return false
+        Thread.sleep(300)
+        return true
+    }
 
     internal fun rootFor(displayId: Int): AccessibilityNodeInfo? {
         if (displayId == Display.DEFAULT_DISPLAY) return rootInActiveWindow
@@ -1065,12 +1160,17 @@ class OutpostAccessibilityService : AccessibilityService() {
             Log.w("DshPhoneA11y", "windowsOnAllDisplays failed", error)
             return null
         }
-        val windows = all.get(displayId).orEmpty()
-        val root = windows.asSequence()
+        var windows = all.get(displayId).orEmpty()
+        fun front() = windows.asSequence()
             .sortedByDescending { it.layer }
             .firstNotNullOfOrNull { window ->
                 if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION) window.root else null
             }
+        var root = front()
+        if (root == null && focusToRead(displayId)) {
+            windows = runCatching { windowsOnAllDisplays.get(displayId) }.getOrNull().orEmpty()
+            root = front()
+        }
         Log.i("DshPhoneA11y", "rootFor display=$displayId displays=${all.size()} windows=${windows.size} root=${root != null}")
         return root
     }

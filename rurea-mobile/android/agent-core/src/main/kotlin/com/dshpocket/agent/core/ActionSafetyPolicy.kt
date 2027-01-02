@@ -81,7 +81,8 @@ object ActionSafetyPolicy {
     const val APP_IN_USE = "APP_IN_USE"
 
     /** In every mode: this is about the user's own screen, not about how much the agent may do. */
-    private fun appInUse() = Verdict(Tier.REQUIRE_APPROVAL, APP_IN_USE, "你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了")
+    private fun appInUse(sensitive: Boolean = false) = Verdict(Tier.REQUIRE_APPROVAL, APP_IN_USE,
+        if (sensitive) "这个应用比较敏感，而且你正在主屏上用它，允许后它会移到后台屏，主屏上就看不到了" else "你正在主屏上用这个应用，允许后它会移到后台屏，主屏上就看不到了")
 
     fun unattendedDenied() = Verdict(Tier.HARD_DENY, UNATTENDED_APPROVAL_UNAVAILABLE,
         "scheduled runs cannot request approval or handoff. Report the refused step and continue with safe work")
@@ -161,6 +162,10 @@ object ActionSafetyPolicy {
     private val CAMEL_CASE = Regex("(?<=[a-z0-9])(?=[A-Z])")
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val LINE_BREAK = Regex("\\R")
+    private val ADDRESS_BARS = setOf("url_bar", "url_field", "address_bar", "address_bar_edit_text", "location_bar_edit_text", "url_edit_text",
+        "omnibarTextInput", "mozac_browser_toolbar_edit_url_view")
+    /** "localhost:3000" and "example.com:8080" are a host with a port. */
+    private val SCHEME = Regex("^\\s*[A-Za-z][A-Za-z0-9+.-]*:(?!\\d)")
 
     private val DRAFT_LABELS = setOf("存草稿", "保存草稿", "存为草稿", "存為草稿", "儲存草稿", "save draft")
     private val DRAFT_TRADE_WORDS = listOf("交易", "付款", "購買", "購物", "轉帳", "轉賬", "結算", "下單", "transaction", "trade", "order")
@@ -200,6 +205,7 @@ object ActionSafetyPolicy {
     private val exploreNavigationIds = Regex("^(?:nav|tab|navigation|bottom nav) (.+)$")
     private val BALANCED_LOCAL_TOOLS = setOf("workspace_write", "workspace_append", "phone_clipboard_write", "phone_remind", "memory_save")
     const val PERSONAL_DATA_APPROVAL = "PERSONAL_DATA_APPROVAL"
+    const val ENTER_APPROVAL = "ENTER_APPROVAL"
     const val WECHAT_FILE_TRANSFER_AUTONOMOUS = "WECHAT_FILE_TRANSFER_AUTONOMOUS"
 
     fun isPaymentPackage(packageName: String?): Boolean {
@@ -323,6 +329,28 @@ object ActionSafetyPolicy {
             ctx.arguments["requireApproval"] != true && text.isNotBlank() && text.length <= 120 && !LINE_BREAK.containsMatchIn(text) &&
             text.none { it.isISOControl() }
     }
+
+    /**
+     * Enter hands the text over, and in a chat that means it is sent. Only a search box and a browser's address bar
+     * leave no doubt about what it does.
+     */
+    fun enterOnlySearches(ctx: ActionContext): Boolean {
+        val text = ctx.arguments["text"] as? String ?: return false
+        if (allowsSearchQuery(ctx)) return true
+        return inAddressBar(ctx) && !ctx.targetPassword && !ctx.screenSensitive && ctx.screenSensitiveReason.isNullOrBlank() && !ctx.sensitiveScreenPackage &&
+            ctx.arguments["requireApproval"] != true && text.isNotBlank() && text.none { it.isISOControl() } &&
+            // "javascript:" and "file:" run or open something here, they are not addresses of a page.
+            (!SCHEME.containsMatchIn(text) || LocalActionUrlPolicy.validateUrl(text).allowed)
+    }
+
+    private fun inAddressBar(ctx: ActionContext): Boolean =
+        ctx.targetResolved && ctx.targetEditable && ctx.targetResourceId?.substringAfterLast('/') in ADDRESS_BARS
+
+    /** What a browser makes of the typed words: "example.com" is a page as well. */
+    private fun typedAddress(ctx: ActionContext): String =
+        (ctx.arguments["text"] as? String).orEmpty().trim().let { if (SCHEME.containsMatchIn(it)) it else "https://$it" }
+
+    fun pressesEnter(ctx: ActionContext): Boolean = ctx.toolName == "phone_type" && ctx.arguments["submit"] == true
 
     private fun shortcutOpen(ctx: ActionContext): Verdict {
         val packages = listOfNotNull(ctx.arguments["package"] as? String, ctx.targetPackage, ctx.screenPackage)
@@ -468,6 +496,12 @@ if (ctx.toolName == "phone_open") {
                     return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED", "payment link is hard-denied")
                 }
             }
+            if (pressesEnter(ctx) && (inAddressBar(ctx) || enterOnlySearches(ctx))) {
+                val url = typedAddress(ctx)
+                if (LocalActionUrlPolicy.isPaymentScheme(url) || BrowserSecurityPolicy.isFinancialUrl(url)) {
+                    return Verdict(Tier.HARD_DENY, "PAYMENT_HARD_DENIED", "payment address is hard-denied")
+                }
+            }
             if (ctx.toolName in OUTBOUND_SHARE_TOOLS) {
                 val shareSignals = listOfNotNull(
                     ctx.arguments["text"] as? String, ctx.arguments["title"] as? String,
@@ -502,7 +536,11 @@ if (ctx.toolName == "phone_open") {
                     ctx.targetHintText, ctx.targetText.takeIf { ctx.targetTextIsHint }, ctx.targetResourceId)
             ) return Verdict(Tier.REQUIRE_APPROVAL, PERSONAL_DATA_APPROVAL, "要填的内容像是个人信息，填进去对方可能马上就能看到")
         }
-        if (ctx.toolName in setOf("phone_open_url", "web_fetch") && OutgoingPrivacy.inUrl(ctx.arguments["url"] as? String)) {
+        if (pressesEnter(ctx) && !enterOnlySearches(ctx)) {
+            return Verdict(Tier.REQUIRE_APPROVAL, ENTER_APPROVAL, "这里不是搜索框，打完字按回车要先问你")
+        }
+        if (ctx.toolName in setOf("phone_open_url", "web_fetch") && OutgoingPrivacy.inUrl(ctx.arguments["url"] as? String) ||
+            pressesEnter(ctx) && inAddressBar(ctx) && OutgoingPrivacy.inUrl(typedAddress(ctx))) {
             return Verdict(Tier.REQUIRE_APPROVAL, PERSONAL_DATA_APPROVAL, "网址里带着像是个人信息的内容，打开后对方就能看到")
         }
 
@@ -614,10 +652,11 @@ if (ctx.toolName == "phone_open") {
             }
             "phone_open" -> {
                 val pkg = (ctx.arguments["package"] as? String)?.trim()
-                if (pkg.isNullOrBlank() || ctx.sensitivePackage) {
+                if (ctx.targetInUse && !pkg.isNullOrBlank()) {
+                    // Also for the system settings: losing the app from the screen is the bigger surprise.
+                    appInUse(ctx.sensitivePackage)
+                } else if (pkg.isNullOrBlank() || ctx.sensitivePackage) {
                     Verdict(Tier.REQUIRE_APPROVAL, "SENSITIVE_OR_INVALID_OPEN", "sensitive or invalid package requires approval")
-                } else if (ctx.targetInUse) {
-                    appInUse()
                 } else {
                     Verdict(Tier.AUTONOMOUS, "OPEN_APP_AUTONOMOUS", "opening non-sensitive app is autonomous")
                 }

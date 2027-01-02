@@ -15,6 +15,9 @@ class AnswerClaimsTest {
         "自营没有。",
         "店里没有符合条件的商品",
         "这款电脑京东不卖了",
+        "这家店不出售仙人掌。",
+        "你问店里卖不卖仙人掌，店里不卖。",
+        "京东没在卖这款。",
         "淘宝上没有同款。",
         "这个型号不存在。",
         "JD's own store does not have the 16GB model.",
@@ -22,6 +25,16 @@ class AnswerClaimsTest {
         "The 256GB model isn't available.",
         "公式ストアでは16GBモデルは販売されていません。",
     )
+
+    /** The words of a real answer on a phone, after the whole page had been read. */
+    @Test fun `a page read to its end may be said to lack something`() {
+        for (answer in listOf("页面上没有其他按钮或链接，也没有下单入口。", "网页里没有价格。", "There is no order button on this page.")) {
+            assertEquals(answer, true, AnswerClaims.saysAbsent(answer))
+            assertEquals(answer, false, AnswerClaims.saysAbsent(answer, wholePage = true))
+        }
+        for (answer in listOf("店里没有玫瑰。", "页面上没有玫瑰，店里也没有这个款。", "这个型号不存在。", "There are no roses in the shop."))
+            assertEquals(answer, true, AnswerClaims.saysAbsent(answer, wholePage = true))
+    }
 
     @Test fun `what was not seen, and what the page says itself`() = absent(
         false,
@@ -49,6 +62,10 @@ class AnswerClaimsTest {
         "There is no need to log in, and I do not have access to your orders.",
         "其余结果都来自第三方店铺或二手店，因此不算京东自营。",
         "自营的卖完了，卖不出去的会降价。",
+        "店里卖不卖仙人掌，这个页面没有提到，整页只有一则搬家通知，没有商品信息，所以我看不出有没有仙人掌。",
+        "这款出售不出售，要问店家。",
+        "他们卖没卖这款，我看不出来。",
+        "这个型号存不存在，要问店家。",
     )
 
     @Test fun `a page that is said not to have been opened`() {

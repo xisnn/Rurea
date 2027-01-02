@@ -39,6 +39,7 @@ export function AgentStreamingBubble({
   mode,
   statusLabel,
   text,
+  checking = false,
   showCursor,
   canStop,
   stopDisabled = false,
@@ -49,6 +50,8 @@ export function AgentStreamingBubble({
   mode: Exclude<StreamingBubbleMode, 'hidden'>;
   statusLabel: string;
   text: string;
+  /** 这段话没通过核对，正在重来：淡着显示，别让人当成定论。 */
+  checking?: boolean;
   showCursor: boolean;
   canStop: boolean;
   stopDisabled?: boolean;
@@ -118,7 +121,7 @@ export function AgentStreamingBubble({
           ) : null}
         </View>
         {text.length > 0 ? (
-          <View accessibilityLiveRegion="polite">
+          <View accessibilityLiveRegion="polite" style={checking ? styles.muted : null}>
             <ReplyMarkdown text={text} inset={false} reply />
           </View>
         ) : null}

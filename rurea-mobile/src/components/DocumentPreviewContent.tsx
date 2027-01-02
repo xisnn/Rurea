@@ -4,6 +4,7 @@ import { Text } from '../i18n/native';
 import {useTheme} from '../design/theme';
 import type {DocxBlock} from '../core/docx';
 import {WORKSPACE_PREVIEW_ROWS, WORKSPACE_PREVIEW_COLUMNS, type PreviewSheet} from '../core/documentPreview';
+import {sheetColumnWidths} from '../core/sheetColumns';
 import {MotionPressable as Pressable} from './MotionPressable';
 
 export function DocxBlocksView({ blocks }: { blocks: DocxBlock[] }) {
@@ -87,8 +88,8 @@ export function SheetView({
   const sheet = sheets[index];
   const {width} = useWindowDimensions();
 
-  // 列宽：按列数均分，最少 90 保证能看清
-  const colW = Math.max(90, Math.floor(width / Math.max(sheet?.rows[0]?.length ?? 0, 1)));
+  const columns = useMemo(() => sheetColumnWidths(sheet?.rows ?? [], width / Math.max(sheet?.rows[0]?.length ?? 0, 1), tv.type.xs),
+    [sheet, tv.type.xs, width]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -151,8 +152,8 @@ export function SheetView({
                   {(r.length ? r : ['']).map((c, ci) => (
                     <Text
                       key={ci}
-                      style={[styles.td, ri === 0 ? styles.th : null, { width: colW }]}
-                      numberOfLines={6}
+                      style={[styles.td, ri === 0 ? styles.th : null, { width: columns[ci] }]}
+                      numberOfLines={20}
                     >
                       {c === '' ? ' ' : String(c)}
                     </Text>

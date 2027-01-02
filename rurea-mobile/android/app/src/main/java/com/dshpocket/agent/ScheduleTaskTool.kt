@@ -23,7 +23,7 @@ internal class ScheduleTaskTool(private val manage: (String, JSONObject) -> JSON
                 "kind" to mapOf("type" to "string", "enum" to listOf("task", "reminder")),
                 "schedule" to mapOf("type" to "object", "properties" to mapOf(
                     "type" to mapOf("type" to "string", "enum" to listOf("once", "daily", "weekly", "interval")),
-                    "at" to mapOf("type" to "integer", "description" to "Once: future Unix epoch milliseconds"),
+                    "at" to mapOf("type" to "string", "description" to "Once: local time as ${com.dshpocket.agent.core.LocalMoment.FORMAT}"),
                     "delaySeconds" to mapOf("type" to "integer", "description" to "Once: 5–604800 seconds from now, instead of at"),
                     "time" to mapOf("type" to "string", "description" to "Daily or weekly: local HH:mm"),
                     "zone" to mapOf("type" to "string", "description" to "Optional IANA time zone. Default: current device time zone"),

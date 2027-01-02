@@ -52,7 +52,7 @@ export function BuddyDays({id, journal, page: firstPage = false}: {id: string | 
     setData(await agentClient.buddy<DayMonth>(id, 'daySettings', {on: data.on, minutes: data.minutes, ...next, month: data.month}));
   });
 
-  const add = (day?: string) => data && setForm(blankForm(day ?? data.today, id && data.tellers.some(item => item.id === id) ? id : data.tellers[0]?.id ?? ''));
+  const add = (day?: string) => data && setForm(blankForm(day ?? data.today, id && data.tellers.some(item => item.id === id) ? id : data.tellers[0]?.id ?? '', `${pad2(Math.floor(data.minutes / 60))}:${pad2(data.minutes % 60)}`));
 
   const tap = (cell: DayCell) => {
     if (cell.kind === 'nothing') return add(cell.day);
@@ -89,7 +89,7 @@ export function BuddyDays({id, journal, page: firstPage = false}: {id: string | 
   );
 
   if (page !== null && id) {
-    return <BuddyJournal id={id} view="page" day={page || undefined} onBack={() => { setPage(null); void work(() => load(data?.month)); }} />;
+    return <BuddyJournal id={id} view="page" day={page || undefined} onBack={() => { setPage(null); setOpened(null); void work(() => load(data?.month)); }} />;
   }
 
   return (

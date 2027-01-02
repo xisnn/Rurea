@@ -63,6 +63,12 @@ internal fun AgentRuntime.openAttention(id: String) = synchronized(attachmentLif
     if (thread.hasSession(owner)) switchSession(owner)
 }
 
+/** From the notice that a task has ended. The chat may have been deleted since. */
+internal fun AgentRuntime.openChat(id: String) = synchronized(attachmentLifecycle) {
+    RunNotices.seen(app, id)
+    if (thread.hasSession(id)) switchSession(id)
+}
+
 fun AgentRuntime.resumeRun(runId: String, startService: () -> Unit = {}): JSONObject = synchronized(attachmentLifecycle) {
     if (isStorageDowngradeBlocked()) return error("STORAGE_DOWNGRADE_BLOCKED")
     val cleanId = runId.trim()

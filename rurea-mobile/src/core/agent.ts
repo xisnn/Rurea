@@ -517,6 +517,8 @@ export interface AgentDeliverable {
   summary: string;
   pageCount?: number;
   pageSize?: 'A4' | 'Letter';
+  /** 卡片还在，文件已经不在这台手机上（从备份恢复、或后来删掉了） */
+  missing?: boolean;
 }
 
 export interface AgentPptSlideOutline {
@@ -730,6 +732,8 @@ export interface PhoneCapabilities {
   screenLocked: boolean;
   notificationsEnabled?: boolean;
   ignoringBatteryOptimizations?: boolean;
+  /** 任务跑在锁屏后面时量到的结果。at 为 0 表示还没量过；stalledMs 大于 0 表示被系统停住过这么久 */
+  backgroundPower?: { vivo: boolean; at: number; stalledMs: number };
 }
 
 export interface BackgroundAutoStart {

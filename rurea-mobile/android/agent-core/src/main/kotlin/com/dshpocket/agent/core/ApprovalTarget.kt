@@ -13,6 +13,10 @@ data class ApprovalTarget(
     val beside: String = "",
     val place: String = "",
     val app: String = "",
+    /** A drag or long press in words. The card would otherwise show names like "fromX" and a row of decimals. */
+    val gesture: String = "",
+    /** What stands in an input field that has no name of its own. It is not what the field is for. */
+    val typed: String = "",
 ) {
     /** One control of the page, in reading order. [path] is its place in the tree: what is inside it follows it and starts with the same path. */
     data class Control(
@@ -33,18 +37,20 @@ data class ApprovalTarget(
         /** The control [id] stands for on [page]; [picture] holds what was read where it is drawn. */
         fun of(page: List<Control>, id: String, width: Int, height: Int, picture: PointTapReview.Words? = null): ApprovalTarget {
             val target = page.firstOrNull { it.id == id } ?: return ApprovalTarget("")
-            var words = words(page, target)
+            val typed = if (target.editable && target.hint.isBlank() && target.description.isBlank()) tidy(target.text) else ""
+            var words = if (typed.isEmpty()) words(page, target) else ""
             // A tap on something that cannot be pressed goes to the control around it.
-            if (words.isEmpty() && !target.clickable) {
+            if (words.isEmpty() && typed.isEmpty() && !target.clickable) {
                 page.filter { it.clickable && target.isIn(it) }.maxByOrNull { it.path.length }?.let { words = words(page, it) }
             }
-            val pictured = words.isEmpty() && !picture?.on.isNullOrEmpty()
+            val pictured = words.isEmpty() && typed.isEmpty() && !picture?.on.isNullOrEmpty()
             if (pictured) words = tidy(picture!!.on)
             val clear = words.isNotEmpty() && page.indices.none { val other = page[it]; other != target && !other.isIn(target) && !target.isIn(other) && words(page, other, it) == words }
             return ApprovalTarget(
                 cut(words, MAX_WORDS), pictured,
                 beside = if (clear) "" else picture?.near.orEmpty().ifEmpty { beside(page, target, words, width, height) }.let { cut(it, MAX_BESIDE) },
                 place = if (clear) "" else place(target.left + (target.right - target.left) / 2, target.top + (target.bottom - target.top) / 2, width, height),
+                typed = cut(typed, MAX_WORDS),
             )
         }
 
@@ -57,6 +63,22 @@ data class ApprovalTarget(
                 beside = if (words.isNotEmpty()) "" else picture?.near.orEmpty().ifEmpty { beside(page, point, "", width, height) }.let { cut(it, MAX_BESIDE) },
                 place = place(x, y, width, height),
             )
+        }
+
+        /** Where the finger goes down and what it does then. */
+        fun gesture(page: List<Control>, touch: TouchGesture, width: Int, height: Int): ApprovalTarget {
+            val x = touch.start.x.toInt(); val y = touch.start.y.toInt()
+            val under = page.filter { x in it.left until it.right && y in it.top until it.bottom && own(it).isNotEmpty() }
+                .minByOrNull { (it.right - it.left).toLong() * (it.bottom - it.top) }
+            val dx = touch.end.x - touch.start.x; val dy = touch.end.y - touch.start.y
+            val across = if (width > 0) Math.abs(dx) / width else 0f; val down = if (height > 0) Math.abs(dy) / height else 0f
+            val share = Math.round(maxOf(across, down) * 100).coerceAtLeast(1)
+            val words = when {
+                touch.longPress -> "长按约 ${Math.round(touch.durationMs / 100f) / 10f} 秒"
+                down >= across -> "向${if (dy < 0) "上" else "下"}拖动，约屏幕高度的 $share%"
+                else -> "向${if (dx < 0) "左" else "右"}拖动，约屏幕宽度的 $share%"
+            }
+            return ApprovalTarget(cut(under?.let { own(it).joinToString(" ") }.orEmpty(), MAX_WORDS), place = place(x, y, width, height), gesture = words)
         }
 
         private fun Control.isIn(other: Control) = other.path.isNotEmpty() && path.startsWith(other.path + "/")

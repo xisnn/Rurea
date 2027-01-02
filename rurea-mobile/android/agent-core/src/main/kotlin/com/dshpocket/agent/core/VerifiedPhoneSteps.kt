@@ -151,30 +151,38 @@ class VerifiedPhoneSteps(
     }
 
     companion object {
+        private val WAIT_FIELDS = setOf("expect", "expect_gone", "expect_package", "wait_stable", "timeoutSeconds")
+
         fun parse(args: Map<String, Any?>, lookup: (String, String) -> PlaybookRule?): Plan {
             val route = args["route"] as? Map<*, *> ?: error("请指定任务条目")
             fun field(key: String, required: Boolean = true): String {
                 val value = route[key] ?: if (!required) return "" else error("缺少 $key")
-                require(value is String && value.isNotBlank() && value.length <= 130)
+                require(value is String && value.isNotBlank() && value.length <= 130) { "route.$key 需是 1 到 130 字的文字" }
                 return AppPlaybookInput.notes(listOf(value)).single()
             }
             val pkg = field("package").also(AppPlaybookInput::requireAllowedPackage)
             val source = field("source", false).ifBlank { pkg }
             val item = field("item"); val value = field("value", false)
             val raw = args["steps"] as? List<*> ?: error("缺少关键步骤")
-            require(raw.size in 1..8)
+            require(raw.size in 1..8) { "一次需有 1 到 8 个步骤" }
             val actions = raw.map { row ->
-                require(row is Map<*, *> && row.keys.all { it in setOf("tool", "arguments", "rule") })
+                require(row is Map<*, *>) { "每个步骤需是对象，含 tool、rule，可加 arguments" }
+                // The tool's own description offers the wait fields too. With a rule they are superfluous: its checks are stricter.
+                val unknown = row.keys.filter { it !in setOf("tool", "arguments", "rule") + WAIT_FIELDS }
+                require(unknown.isEmpty()) { "步骤里有不认识的字段 ${unknown.joinToString("、")}，按手册执行时只用 tool、rule、arguments" }
                 val rule = when (val ref = row["rule"]) {
                     is String -> requireNotNull(lookup(pkg, ref)) { "手册中找不到步骤 $ref" }
                     is Map<*, *> -> PlaybookRule.parse(ref)
                     else -> error("请指定步骤核验规则")
                 }.bind(item, value)
                 val tool = row["tool"]
-                require(tool is String && tool in setOf("phone_tap", "phone_type", "phone_scroll", "phone_key"))
+                require(tool is String && tool in setOf("phone_tap", "phone_type", "phone_scroll", "phone_key")) {
+                    "步骤的 tool 需是 phone_tap、phone_type、phone_scroll 或 phone_key"
+                }
                 val supplied = row["arguments"] ?: emptyMap<String, Any?>()
-                require(supplied is Map<*, *> && supplied.keys.all { it is String && it != "element" })
-                val input = supplied.entries.associate { (k, v) -> k as String to if (v == "{{value}}") value else if (v == "{{item}}") item else v }
+                require(supplied is Map<*, *> && supplied.keys.all { it is String }) { "步骤的 arguments 需是对象" }
+                // The rule finds the control on the live page. A number from an earlier look would only mislead.
+                val input = supplied.entries.filter { it.key != "element" }.associate { (k, v) -> k as String to if (v == "{{value}}") value else if (v == "{{item}}") item else v }
                 val validation = if (tool in setOf("phone_tap", "phone_type")) {
                     require(rule.resourceId.isNotEmpty() || rule.target.isNotEmpty()) { "需要实时控件特征" }
                     input + ("element" to "live")

@@ -38,6 +38,7 @@ export type AgentRecoveryActionId =
   | 'disable_auto_start'
   | 'open_accessibility'
   | 'refresh_snapshot'
+  | 'open_chats'
   | 'dismiss';
 
 export interface AgentRecoveryAction {
@@ -155,6 +156,16 @@ export function hasAccessibilityToolError(events: readonly AgentRunEvent[] | nul
         event.status === 'ERROR' &&
         /ACCESSIBILITY_NOT_CONNECTED|SCREEN_LOCKED/i.test(event.detail ?? ''),
     );
+}
+
+/**
+ * 她只用文字说「请先打开无障碍」，用户还得自己去设置里找。没连上、又确实说到了它，就在回答下面给一个按钮。
+ */
+export function asksForAccessibility(
+  connected: boolean | undefined,
+  last: { role: string; text: string } | undefined,
+): boolean {
+  return connected === false && last?.role === 'assistant' && /无障碍|accessibility|ユーザー補助/i.test(last.text);
 }
 
 export function isRecoverableInterruptedReason(reason: string | null | undefined): boolean {
@@ -765,6 +776,15 @@ export function classifyAgentFailure(input: AgentFailureInput): AgentRecoveryPla
       title: '任务仍在执行中',
       hint: '为避免多会话上下文串线，请等待当前任务完成或先点击停止后，再切换、清空或删除对话。',
       actions: [{ id: 'refresh_snapshot', label: '刷新状态', emphasis: 'primary' }],
+    });
+  }
+  if (/SESSION_LIMIT_REACHED/i.test(combined)) {
+    return finalize({
+      category: 'runtime',
+      tone: 'warning',
+      title: '聊天存满了',
+      hint: '最多存 100 个聊天。长按不用的聊天删掉几个，就能再开新的；伙伴的对话不算在内。',
+      actions: [{ id: 'open_chats', label: '去整理聊天', emphasis: 'primary' }],
     });
   }
   if (/QUEUE_FULL/i.test(combined)) {

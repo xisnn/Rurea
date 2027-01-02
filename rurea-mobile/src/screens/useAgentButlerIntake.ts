@@ -50,6 +50,7 @@ import {
   listSharedMessages,
   subscribeSharedMessages,
 } from '../core/shareIntake';
+import { addSharedText } from '../core/sharedComposer';
 import { appendVoiceTranscript } from '../core/voiceHold';
 import { tr } from '../i18n/uiSettings';
 
@@ -322,14 +323,15 @@ export function useAgentButlerIntake(params: {
         const pendingShares = await listSharedMessages();
         for (const msg of pendingShares) {
           if (stopped) break;
+          const { whole } = addSharedText(liveComposerRef.current.text, msg.text, maxDraft);
           if (msg.text && msg.text.trim()) {
             setDraft((prev) => {
-              const next = (prev ? `${prev}\n${msg.text.trim()}` : msg.text.trim()).slice(0, maxDraft);
+              const next = addSharedText(prev, msg.text, maxDraft).draft;
               persistCurrentDraft(next, liveComposerRef.current.files);
               return next;
             });
           }
-          const shareFiles = [...msg.files, ...(msg.textFile ? [msg.textFile] : [])].slice(
+          const shareFiles = [...msg.files, ...(msg.textFile && !whole ? [msg.textFile] : [])].slice(
             0,
             maxStagedAttachments,
           );

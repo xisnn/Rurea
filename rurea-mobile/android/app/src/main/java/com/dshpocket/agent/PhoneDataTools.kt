@@ -2,6 +2,7 @@ package com.dshpocket.agent
 
 import android.Manifest.permission
 import com.dshpocket.agent.core.AgentTool
+import com.dshpocket.agent.core.LocalMoment
 import com.dshpocket.agent.core.PhoneDataPolicy as Policy
 import com.dshpocket.agent.core.SoulPersonaPolicy
 import com.dshpocket.agent.core.ToolCall
@@ -24,7 +25,7 @@ internal class PhoneDataTool(
         JSONObject().put("code", code).put("message", message).put("missing", JSONArray(missing)).toString())
 
     private fun permissionError(missing: List<String>) = denied("PHONE_DATA_PERMISSION_REQUIRED",
-        "请在 Rurea 设置 → 手机操作与后台副屏 → 手机数据权限中授权后重试。", missing)
+        "请在 Rurea 设置 → 手机数据权限中授权后重试。", missing)
 
     private fun checked(call: ToolCall, execute: Boolean): ToolOutput? = try {
         val run = operation(call.arguments)
@@ -49,23 +50,24 @@ internal class PhoneDataTool(
 
 internal fun phoneDataTools(data: AndroidPhoneData, workspace: Workspace): List<AgentTool> {
     fun tool(name: String, description: String, risk: ToolRisk, permissions: List<String>, fields: Map<String, String>,
-             required: List<String> = emptyList(), operation: (Map<String, Any?>) -> (() -> JSONObject)): AgentTool {
+             required: List<String> = emptyList(), also: Set<String> = emptySet(), operation: (Map<String, Any?>) -> (() -> JSONObject)): AgentTool {
         val spec = ToolSpec(name, description, mapOf("type" to "object", "properties" to fields.mapValues { mapOf("type" to it.value) },
             "additionalProperties" to false, "required" to required))
         return PhoneDataTool(spec, risk, data, permissions) { args ->
-            require(fields.keys.containsAll(args.keys)) { "unknown phone data argument" }
+            require((fields.keys + also).containsAll(args.keys)) { "unknown phone data argument" }
             operation(args)
         }
     }
     return listOf(
-        tool("phone_calendar_list", "Read local events in [startMs,endMs), epoch milliseconds. Defaults to next 7 days, maximum 90 days and 50 events.",
-            ToolRisk.READ, listOf(permission.READ_CALENDAR), mapOf("startMs" to "integer", "endMs" to "integer", "limit" to "integer")) { args ->
+        tool("phone_calendar_list", "Read the phone's events from start up to end, local time as ${LocalMoment.FORMAT} or just the day. Defaults to the next 7 days, at most 90 days and 50 events.",
+            ToolRisk.READ, listOf(permission.READ_CALENDAR), mapOf("start" to "string", "end" to "string", "limit" to "integer"), also = setOf("startMs", "endMs")) { args ->
             val window = Policy.window(args, System.currentTimeMillis())
             return@tool { data.calendar(window) }
         },
-        tool("phone_calendar_create", "Create one local calendar event after approval. Use epoch milliseconds, title (max 200), optional location (max 500).",
-            ToolRisk.WRITE, listOf(permission.READ_CALENDAR, permission.WRITE_CALENDAR), mapOf("title" to "string", "startMs" to "integer",
-                "endMs" to "integer", "location" to "string"), listOf("title", "startMs", "endMs")) { args ->
+        tool("phone_calendar_create", "Create one local calendar event after approval. Give start and end in local time as ${LocalMoment.FORMAT}, title (max 200), optional location (max 500) and optional " +
+                "remindMinutes before the start (0 = at the start). Set remindMinutes when the user wants to be reminded; no second reminder is needed then.",
+            ToolRisk.WRITE, listOf(permission.READ_CALENDAR, permission.WRITE_CALENDAR), mapOf("title" to "string", "start" to "string",
+                "end" to "string", "location" to "string", "remindMinutes" to "integer"), listOf("title", "start", "end"), setOf("startMs", "endMs")) { args ->
             val event = Policy.event(args)
             return@tool { data.create(event) }
         },

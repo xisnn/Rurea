@@ -46,6 +46,7 @@ object ApprovalWording {
         "width" to "参考宽度",
         "height" to "参考高度",
         "text" to "输入内容",
+        "submit" to "打完之后",
         "direction" to "滚动方向",
         "key" to "按键",
         "path" to "文件路径",
@@ -97,6 +98,8 @@ object ApprovalWording {
         "schedule" to "时间安排",
         "time" to "时间",
         "at" to "时间",
+        "start" to "开始",
+        "end" to "结束",
         "weekdays" to "星期",
         "steps" to "步骤",
         "route" to "路线",
@@ -141,23 +144,44 @@ object ApprovalWording {
         return plain(a) == plain(b)
     }
 
+    const val AFTERWARDS = "打完之后"
+    const val PRESSES_ENTER = "按回车，文字马上交出去；在聊天里就是发送"
     /** Said instead of the words when there are none. */
     const val NO_WORDS = "没有读到文字，请看一眼屏幕再决定"
+    const val NAMELESS_FIELD = "一个没有名字的输入框"
     /** These only say where it is, which [ApprovalTarget] says in words. */
     private val pointing = setOf("element", "nodeId", "x", "y", "width", "height", "requireApproval")
 
     /** One line of a card. [ours] is false for words from elsewhere, such as a button's: they are never translated. */
     data class Row(val label: String, val value: String, val ours: Boolean = false)
 
+    fun reminder(minutes: Int): String = when {
+        minutes <= 0 -> "开始时提醒"
+        minutes % 1440 == 0 -> "提前 ${minutes / 1440} 天"
+        minutes % 60 == 0 -> "提前 ${minutes / 60} 小时"
+        else -> "提前 $minutes 分钟"
+    }
+
     /** What the app read about the target comes first, then what the model wants to do with it. */
     fun rows(toolName: String, arguments: Map<String, Any?>, target: ApprovalTarget): List<Row> = buildList {
+        if (target.gesture.isNotEmpty()) {
+            add(Row("手势", target.gesture, ours = true))
+            if (target.words.isNotEmpty()) add(Row("从这里开始", target.words))
+            if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
+            if (target.app.isNotEmpty()) add(Row("所在应用", target.app))
+            return@buildList
+        }
         val name = if (toolName == "phone_type") "输入到" else "要点的是"
-        add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
+        if (target.typed.isNotEmpty()) {
+            add(Row(name, NAMELESS_FIELD, ours = true))
+            add(Row("框里已经写着", target.typed))
+        } else add(if (target.words.isEmpty()) Row(name, NO_WORDS, ours = true) else Row(if (target.pictured) "图上写着" else name, target.words))
         if (target.beside.isNotEmpty()) add(Row("旁边写着", target.beside))
         if (target.place.isNotEmpty()) add(Row("屏幕位置", target.place, ours = true))
         for ((argument, value) in arguments) {
             val text = value?.toString()?.trim().orEmpty()
-            if (argument !in pointing && text.isNotEmpty()) add(Row(if (argument == "reason") "模型的说法" else label(toolName, argument) ?: argument, text))
+            if (argument == "submit") { if (value == true) add(Row(AFTERWARDS, PRESSES_ENTER, ours = true)) }
+            else if (argument !in pointing && text.isNotEmpty()) add(Row(if (argument == "reason") "模型的说法" else label(toolName, argument) ?: argument, text))
         }
         if (target.app.isNotEmpty()) add(Row("所在应用", target.app))
     }
@@ -183,7 +207,7 @@ object ApprovalWording {
     fun lines(toolName: String, arguments: Map<String, Any?>, limit: Int = 3, maxLength: Int = 90, apps: Map<String, String> = emptyMap()): List<String> {
         val labels = labels(toolName, arguments, apps)
         val shown = arguments.entries.sortedBy { it.key !in labels }.mapNotNull { (name, value) ->
-            val text = (apps[name] ?: value?.toString()).orEmpty().trim()
+            val text = if (name == "submit") PRESSES_ENTER.takeIf { value == true }.orEmpty() else (apps[name] ?: value?.toString()).orEmpty().trim()
             if (text.isEmpty()) null else {
                 "${labels[name] ?: name}：" + if (text.length > maxLength) text.take(maxLength) + "…" else text
             }

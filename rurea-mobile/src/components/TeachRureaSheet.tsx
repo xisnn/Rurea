@@ -92,7 +92,7 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
             {button('开始示范', () => void act(() => rureaR21.startTeach(goal)), true, running || !goal.trim())}
           </>}
           {(state.phase === 'recording' || state.phase === 'paused') && <>
-            <Text style={[styles.body, { color: tv.colors.text }]}>{state.phase === 'paused' ? '已暂停' : '正在学习'}。切换到目标应用亲手操作，顶部浮条可以暂停、继续或结束。</Text>
+            <Text style={[styles.body, { color: tv.colors.text }]}>{state.phase === 'paused' ? '已暂停' : '正在学习'}。切换到目标应用亲手操作，小浮条可以暂停、继续或结束，挡住了就拖开。</Text>
             {button('结束示范', () => void act(rureaR21.finishTeach), true)}
             {button('放弃示范', discard)}
           </>}
@@ -105,11 +105,11 @@ export function TeachRureaSheet({ visible, running, onClose, onSaved }: {
                   <Text style={{ color: tv.colors.brand, fontWeight: '700' }}>{index + 1}</Text>
                 </View>
                 <View style={styles.stepBody}>
-                  <Text numberOfLines={1} style={{ color: tv.colors.textSecondary, fontSize: 11 }}>{state.steps[index]?.packageName}</Text>
+                  <Text raw numberOfLines={1} style={{ color: tv.colors.textSecondary, fontSize: 11 }}>{state.steps[index]?.app || state.steps[index]?.packageName}</Text>
                   <TextInput accessibilityLabel={'示范步骤 '+(index + 1)} style={[styles.stepInput, { color: tv.colors.text }]}
                     underlineColorAndroid="transparent" value={value} maxLength={160} multiline
                     onChangeText={text => setEdits(current => current.map((step, i) => i === index ? text : step))} />
-                  {state.steps[index]?.tool && ([['startCondition', '开始时可见的文字'], ['postCheck', '完成后可见的文字'],
+                  {state.steps[index]?.tool && ([['startCondition', '开始时可见的文字'], ['postCheck', '完成后可见的文字（不填就由她当场判断）'],
                     ['stopCondition', '看到即停的文字（选填）']] as const).map(([key, label]) => <View key={key}>
                       <Text style={{ color: tv.colors.textSecondary }}>{label}</Text>
                       <TextInput accessibilityLabel={label} value={conditions[index]?.[key] ?? ''} style={inputStyle} maxLength={130}

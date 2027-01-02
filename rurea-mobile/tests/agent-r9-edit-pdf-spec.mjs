@@ -80,6 +80,7 @@ test('The mobile Excel reader sees edited cells, the retained formula and the ne
   assert.equal(budget.A2.v, '云端服务');
   assert.equal(budget.B2.v, 180);
   assert.equal(budget.B3.f, 'SUM(B2:B2)');
+  assert.equal(budget.B3.v, 180, 'the total follows the edit');
   assert.equal(budget.A4.v, '复核');
   assert.equal(budget.B4.v, true);
   assert.deepEqual(XLSXMini.utils.sheet_to_json(workbook.Sheets['摘要'], { header: 1 }), [['状态'], ['完成']]);

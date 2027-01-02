@@ -3,6 +3,7 @@ import { Image, Platform, StyleSheet, View, type GestureResponderEvent } from 'r
 import { Pressable as NativePressable, Text, tr } from '../i18n/native';
 
 import { agentClient, type AgentDeliverable } from '../core/agent';
+import { plainSummary, splitDeliverables } from '../core/deliverables';
 import { localConfiguration } from '../core/localConfiguration';
 import { noteTapPoint } from '../core/tapPoint';
 import { useDialog } from './RureaDialog';
@@ -44,16 +45,25 @@ export const AgentDeliverableList = React.memo(function AgentDeliverableList({
   onPreview?: PreviewHandler;
 }) {
   const tv = useTheme();
+  const [open, setOpen] = useState(false);
   if (!deliverables?.length) return null;
+  const { shown, folded } = splitDeliverables(deliverables);
+  const cards = (items: readonly AgentDeliverable[]) => items.map((deliverable) => (
+    <AgentDeliverableCard
+      key={deliverable.relativePath}
+      deliverable={deliverable}
+      onPreview={onPreview}
+    />
+  ));
   return (
     <View style={{ marginTop: tv.space.sm, gap: tv.space.sm }}>
-      {deliverables.map((deliverable) => (
-        <AgentDeliverableCard
-          key={deliverable.relativePath}
-          deliverable={deliverable}
-          onPreview={onPreview}
-        />
-      ))}
+      {cards(shown)}
+      {folded.length > 0 ? (
+        <CollapsibleDrawer plain title={`还有 ${folded.length} 个文件`} open={open} onToggle={() => setOpen(value => !value)}
+          style={{ borderRadius: tv.radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: tv.colors.border }}>
+          <View style={{ gap: tv.space.sm, paddingHorizontal: tv.space.sm, paddingBottom: tv.space.sm }}>{cards(folded)}</View>
+        </CollapsibleDrawer>
+      ) : null}
     </View>
   );
 });
@@ -137,8 +147,17 @@ export function AgentDeliverableCard({deliverable, onPreview, onDelete, library}
   const tv = useTheme();
   const styles = cardStyles(tv);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const { kind, name, relativePath, sizeBytes, summary, pageCount, pageSize } = deliverable;
+  const { kind, name, relativePath, sizeBytes, pageCount, pageSize } = deliverable;
+  const summary = plainSummary(deliverable.summary);
   const { pending, feedback, runAction } = useDocumentActions(relativePath);
+  if (deliverable.missing) {
+    return (
+      <View style={styles.card} accessible accessibilityLabel={tr(name + '，文件不在这台手机上')}>
+        <Text raw style={[styles.name, { color: tv.colors.textSecondary }]} numberOfLines={2}>{name}</Text>
+        <Text style={styles.detail}>文件不在这台手机上：可能删掉了，或是从备份恢复的对话，备份里不带做出来的文件。需要的话，可以请她重做一份。</Text>
+      </View>
+    );
+  }
   if (kind === 'file') {
     const FileCard = !onPreview && isHtmlOutput(deliverable) ? HtmlDeliverableCard : AgentFileDeliverableCard;
     return <FileCard key={relativePath} {...{deliverable, onPreview, onDelete, library}} />;

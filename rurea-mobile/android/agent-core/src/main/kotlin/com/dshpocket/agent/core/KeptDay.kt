@@ -12,10 +12,12 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** How often a day comes back. [most] is how many days ahead it can be told about, so that two rounds never overlap. */
 enum class DayRepeat(val label: String, val months: Int, val most: Int) {
@@ -108,6 +110,10 @@ data class KeptDay(
     val made: LocalDate,
     /** For which time the user has been told already, before it and on the day itself. */
     val toldAhead: LocalDate? = null, val toldDay: LocalDate? = null,
+    /** The time of day, in minutes after midnight. It is shown; the user is told at the same time of day for all days. */
+    val at: Int? = null,
+    /** The single times that fall out. */
+    val skip: Set<LocalDate> = emptySet(),
 ) {
     init {
         require(id.length in 1..60 && name.isNotBlank() && name.length <= MAX_NAME && name.none(Char::isISOControl)) { "名字请写 1 到 $MAX_NAME 个字" }
@@ -115,13 +121,18 @@ data class KeptDay(
         require(ahead in 0..repeat.most) { "这个日子最多提前 ${repeat.most} 天说" }
         require(ahead > 0 || onTheDay) { "提前说和当天说，至少选一个" }
         require(money == null || money.cents in 1..MAX_CENTS) { "金额不对，请再看一下" }
+        require(at == null || at in 0 until 24 * 60)
+        require(skip.size <= MAX_SKIP && (skip.isEmpty() || repeat != DayRepeat.ONCE)) { "跳过的次数太多了" }
     }
 
     val kind: DayKind get() = DayKind.of(name, money != null)
     val icon: DayIcon get() = DayIcon.of(name, kind)
 
-    /** The first time from [from] on. Null when it does not come any more. */
-    fun next(from: LocalDate): LocalDate? {
+    /** The first time from [from] on that does not fall out. Null when it does not come any more. */
+    fun next(from: LocalDate): LocalDate? = generateSequence(round(from)) { round(it.plusDays(1)) }.firstOrNull { it !in skip }
+
+    /** The first time from [from] on, also one that falls out. */
+    fun round(from: LocalDate): LocalDate? {
         val start = maxOf(from, first)
         return when {
             repeat == DayRepeat.ONCE -> first.takeIf { it >= from }
@@ -149,12 +160,18 @@ data class KeptDay(
         since?.let { put("since", it) }
         money?.let { put("cents", it.cents); put("currency", it.currency.name) }
         put("ahead", ahead); put("onTheDay", onTheDay); put("teller", teller); put("only", only); put("made", made.toString())
+        at?.let { put("at", it) }
+        if (skip.isNotEmpty()) putJsonArray("skip") { skip.sorted().forEach { add(JsonPrimitive(it.toString())) } }
         put("toldAhead", toldAhead?.let { JsonPrimitive(it.toString()) } ?: JsonNull); put("toldDay", toldDay?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
     }
 
     companion object {
         const val MAX_NAME = 20
         private const val MAX_CENTS = 100_000_000_00L
+        private const val MAX_SKIP = 60
+
+        /** “19:00”. */
+        fun clock(minutes: Int) = "%02d:%02d".format(java.util.Locale.ROOT, minutes / 60, minutes % 60)
 
         /** Throws for anything that is no day to keep: also used for what comes out of a backup. */
         fun parse(row: JsonObject): KeptDay {
@@ -166,6 +183,7 @@ data class KeptDay(
                 row["since"]?.jsonPrimitive?.int, row["cents"]?.let { DayMoney(it.jsonPrimitive.long, DayMoney.Currency.valueOf(requireNotNull(word("currency")))) },
                 row.getValue("ahead").jsonPrimitive.int, row.getValue("onTheDay").jsonPrimitive.boolean, word("teller").orEmpty(), row.getValue("only").jsonPrimitive.boolean,
                 requireNotNull(day("made")), day("toldAhead"), day("toldDay"),
+                row["at"]?.jsonPrimitive?.int, row["skip"]?.jsonArray.orEmpty().map { LocalDate.parse(it.jsonPrimitive.content) }.toSet(),
             )
         }
 

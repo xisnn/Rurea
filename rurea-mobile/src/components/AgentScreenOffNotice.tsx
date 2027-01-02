@@ -10,7 +10,7 @@ import { useTheme } from '../design/theme';
  * 「设置 → 手机操作与后台副屏」里，由调用方决定放在哪。
  */
 export const SCREEN_OFF_SEMANTICS_TEXT =
-  '息屏后，对话和文档任务可继续。操作主屏时息屏会安全停止，亮屏后可重新发起。';
+  '息屏后，只要系统允许 Rurea 后台耗电，对话和文档任务就能继续。操作主屏时息屏会安全停止，亮屏后可重新发起。';
 
 export function AgentScreenOffNotice() {
   const tv = useTheme();

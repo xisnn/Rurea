@@ -75,7 +75,10 @@ export function formatTokenUsage(usage?: AgentTokenUsage | null): string | null 
   const rate = measured > 0 && read != null && read >= 0 && read <= measured
     ? (100 * read / measured).toFixed(1) + '%'
     : '未计';
-  return `${tokens} · 缓存 ${rate}（回报 ${usage.cacheReadReports}/${usage.attempts}）`;
+  // 每次都有回报就不用提；有几次没回报，缓存那个数才要打折扣看
+  return usage.cacheReadReports < usage.attempts
+    ? `${tokens} · 缓存 ${rate}（${usage.attempts} 次里 ${usage.cacheReadReports} 次有数）`
+    : `${tokens} · 缓存 ${rate}`;
 }
 
 export function parseDailyTimeInput(raw: string): { hour: number; minute: number } | null {
@@ -128,12 +131,46 @@ export interface BuildHealthChecklistInput {
   background?: Pick<BackgroundDisplayStatus, 'installed' | 'connected'> | null;
 }
 
+/**
+ * 锁屏后任务能不能接着做。
+ *
+ * 电池白名单只是系统的说法：vivo 上进了白名单，锁屏约二十秒后照样把应用停住。
+ * 所以只信量到的结果；vivo 没量过之前也不说「已放行」。
+ */
+export function batteryHealth(phone: PhoneCapabilities | null): { ok: boolean; detail: string; actionLabel: string } {
+  const open = { ok: false, actionLabel: '去放行' };
+  if (phone?.ignoringBatteryOptimizations !== true) {
+    return { ...open, detail: '系统省电策略可能延迟 Alarm 定时或回收后台任务' };
+  }
+  const power = phone.backgroundPower;
+  if (power && power.stalledMs > 0) {
+    const minutes = Math.max(1, Math.round(power.stalledMs / 60_000));
+    return {
+      ...open,
+      detail: power.vivo
+        ? `上次任务在后台被系统停了约 ${minutes} 分钟。请到「后台耗电管理 → Rurea」选「允许后台高耗电」，再锁着屏跑一次任务，满一分钟，这里就变成通过`
+        : `上次任务在后台被系统停了约 ${minutes} 分钟。请在系统的应用详情里允许 Rurea 后台耗电`,
+    };
+  }
+  if (power?.vivo && !(power.at > 0)) {
+    return {
+      ...open,
+      detail: 'vivo 还要单独放行，否则锁屏约二十秒后任务会停住：「后台耗电管理 → Rurea → 允许后台高耗电」。放行后锁着屏跑一次任务，满一分钟，这里就变成通过',
+    };
+  }
+  return {
+    ok: true,
+    actionLabel: '已放行',
+    detail: power && power.at > 0 ? '量过了：锁屏后任务能接着做' : '已加入电池优化白名单，息屏后定时更稳',
+  };
+}
+
 export function buildHealthChecklist(input: BuildHealthChecklistInput): AgentHealthCheckItem[] {
   const phone = input.phone;
   const a11yOk = Boolean(phone?.accessibilityEnabled && phone?.accessibilityConnected);
   const overlayOk = Boolean(phone?.overlayAllowed);
   const notifOk = phone?.notificationsEnabled !== false;
-  const batteryOk = phone?.ignoringBatteryOptimizations === true;
+  const battery = batteryHealth(phone);
 
   return [
     {
@@ -181,11 +218,9 @@ export function buildHealthChecklist(input: BuildHealthChecklistInput): AgentHea
     {
       key: 'battery',
       label: '后台电池优化豁免',
-      ok: batteryOk,
-      detail: batteryOk
-        ? '已加入电池优化白名单，息屏后定时更稳'
-        : '系统省电策略可能延迟 Alarm 定时或回收后台任务',
-      actionLabel: batteryOk ? '已放行' : '去放行',
+      ok: battery.ok,
+      detail: battery.detail,
+      actionLabel: battery.actionLabel,
       action: 'openBattery',
     },
   ];

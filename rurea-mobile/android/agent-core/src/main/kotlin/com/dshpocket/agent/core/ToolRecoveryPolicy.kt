@@ -24,6 +24,8 @@ data class RetryConfig(
  * so AgentLoop can recover from read-only hiccups and stop doom loops safely.
  */
 object ToolRecoveryPolicy {
+    private val CHANGED_PAGE = Regex("^BROWSER_(?:CONTROL_NOT_FOUND|STALE_(?:DOCUMENT|CONTROL|APPROVAL)|PAGE_CHANGED_READ_AGAIN|PAGE_LOADING)\\b")
+
     fun classifyToolError(toolName: String, status: ToolStatus, content: String): ToolErrorCategory {
         // Checked first: "timeout" in such a code must not read as an invitation to try again.
         if (UncertainSends.mayHaveWorked(status, content)) return ToolErrorCategory.UNCONFIRMED
@@ -32,6 +34,8 @@ object ToolRecoveryPolicy {
         if (lower.startsWith("loop_guard:") || lower.contains("loop_guard")) return ToolErrorCategory.LOOP_BLOCKED
         // Checked before DENIED: nobody refused this call, its pack only has to be opened first.
         if (lower.startsWith("pack_not_mounted:")) return ToolErrorCategory.PACK_NOT_OPEN
+        // Nobody refused these either: the page is another one than the one that was read.
+        if (CHANGED_PAGE.containsMatchIn(content)) return ToolErrorCategory.STALE_UI
         if (status == ToolStatus.DENIED || lower.contains("permission denied") || lower.contains("hard_deny") || lower.contains("rejected")) {
             return ToolErrorCategory.PERMISSION_DENIED
         }
@@ -208,8 +212,13 @@ object ToolRecoveryPolicy {
                     "Verify the target identifier exists before calling ${call.name}."
                 }
             }
-            ToolErrorCategory.STALE_UI -> "UI state changed or element is stale; call phone_screen first to get a fresh snapshot."
-            ToolErrorCategory.PERMISSION_DENIED -> "Do not repeat the denied call; inform the user or pick a safer alternative."
+            ToolErrorCategory.STALE_UI -> if (call.name.startsWith("browser_"))
+                "The page is not as it was when you read it, so nothing was pressed or typed. Read it again with browser_read_page and use the refs from there."
+            else "UI state changed or element is stale; call phone_screen first to get a fresh snapshot."
+            ToolErrorCategory.PERMISSION_DENIED -> if (result.content.startsWith("approval rejected"))
+                "The user refused this on the card, or did not answer in time. Do not do the same by other means, such as other coordinates, " +
+                    "smaller steps or another tool. Tell them what was not done and ask how to go on."
+            else "Do not repeat the denied call; inform the user or pick a safer alternative."
             ToolErrorCategory.PACK_NOT_OPEN ->
                 "Nothing was executed; the pack of this tool is not open yet. Call use_pack with pack=\"${ToolPacks.owner(call.name)}\", " +
                     "then retry with a name and parameters from the updated tool list."

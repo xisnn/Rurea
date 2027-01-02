@@ -440,4 +440,30 @@ class FloatingReplyAndPeopleContextTest {
         assertEquals("领导", updated.relationship)
         assertEquals(1, store.list().size)
     }
+
+    private fun drafts(question: String?, vararg texts: String) = FloatingReplyResult(texts.map { ReplyCandidate("温和", it) }, openQuestion = question)
+
+    @Test
+    fun `a question only the user can answer is read from the answer of the model`() {
+        fun parse(field: String) = FloatingReplyPrompt.parse(
+            """{"candidates":[{"tone":"能吃","text":"能吃辣"},{"tone":"不能吃","text":"吃不了辣"},{"tone":"晚点回","text":"晚点回你"}]$field}""")!!
+        assertEquals("能不能吃辣", parse(""","openQuestion":"「能不能\n吃辣」"""").openQuestion?.replace(" ", ""))
+        assertEquals(listOf("能吃", "不能吃", "晚点回"), parse("").candidates.map { it.tone })
+        for (field in listOf("", ""","openQuestion":""""", ""","openQuestion":null""", ""","openQuestion":["a"]""")) assertNull(field, parse(field).openQuestion)
+    }
+
+    @Test
+    fun `the card warns when a draft would speak for the user`() {
+        assertEquals(FloatingReplyPrompt.Caution.Unknown("能不能吃辣", false), FloatingReplyPrompt.caution(drafts("能不能吃辣", "能吃", "不能吃"), emptyList()))
+        assertEquals(FloatingReplyPrompt.Caution.Unknown("几点到", true), FloatingReplyPrompt.caution(drafts("几点到", "我${FloatingReplyPrompt.BLANK}点到"), emptyList()))
+        assertEquals(FloatingReplyPrompt.Caution.Blank, FloatingReplyPrompt.caution(drafts(null, "身高${FloatingReplyPrompt.BLANK}"), emptyList()))
+        for (last in listOf("对了，你能吃辣吗", "你对坚果过敏不？", "你明天几点能到？", "你上次那本概率论还了没", "要不要一起去")) {
+            assertEquals(last, FloatingReplyPrompt.Caution.Check, FloatingReplyPrompt.caution(drafts(null, "能吃"), listOf("小林\n好呀\n$last")))
+        }
+        for (last in listOf("今天辛苦啦，早点休息", "资料我发你邮箱了", "收到")) {
+            assertNull(last, FloatingReplyPrompt.caution(drafts(null, "好"), listOf("小林\n好呀\n$last")))
+        }
+        assertNull("an old question has had its answer", FloatingReplyPrompt.caution(drafts(null, "好"),
+            listOf("你能吃辣吗\n能吃一点的\n那我订川菜了\n好的没问题\n周六下午见面")))
+    }
 }

@@ -422,4 +422,9 @@ class OfficeDocumentToolsTest {
         const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         const val S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     }
+
+    @Test fun `the layout check speaks of pages and not of pixels`() {
+        assertEquals("排版自检 · 2 页", OfficeCheck(listOf(28995, 12), emptyList()).detail())
+        assertEquals("排版自检 · 3 页 · 第 2、3 页是空白的", OfficeCheck(listOf(28995, 0, 0), emptyList()).detail())
+    }
 }

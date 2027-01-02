@@ -84,7 +84,7 @@ You do not need to grant high-privilege permissions on day one. Unlock capabilit
 
 - **Native Screen Automation**: Uses Android Accessibility Service to read UI hierarchies, tap, scroll, and type — or delegates compatible apps to a **background virtual display** (Android 11+) so your foreground screen stays uninterrupted.
 - **Resilient Local Wireless Bridge**: Supports on-device Wireless Debugging pairing over trusted Wi-Fi, optional local port `5555` keepalive across Wi-Fi → 5G handoffs, and bounded auto-recovery after recents swipe (re-confirmation is required if the OS revokes authorization).
-- **Floating Capsule Reply Drafting**: Reads the current chat on screen, identifies the contact and relationship preset, drafts 3 tone options in an isolated lightweight channel without polluting your main thread, and fills the input box on tap without ever auto-sending.
+- **Floating Capsule Reply Drafting**: Reads the current chat on screen, identifies the contact and relationship preset, drafts 3 tone options in an isolated lightweight channel without polluting your main thread, and fills the input box on tap without ever auto-sending. This and double-tap screen capture need **Android 14+ (API 34+)**.
 - **System Assistant Collaboration**: On compatible Xiaomi devices, `assistant_search` queries Super XiaoAi via the virtual display and waits for the final response body before returning it to the conversation.
 
 ### Mini Apps, Sandbox, Playbooks, Quick Pass & Skills

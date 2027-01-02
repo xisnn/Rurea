@@ -169,4 +169,43 @@ class BalancedPhoneAutonomyTest {
             }
         }
     }
+
+    private val enter = search.copy(arguments = search.arguments + ("submit" to true))
+    private val addressBar = enter.copy(
+        arguments = mapOf("element" to "n3", "text" to "example.com/menu", "submit" to true),
+        screenPackage = "com.microsoft.emmx", targetHintText = null, targetResourceId = "com.microsoft.emmx:id/url_bar",
+    )
+
+    @Test
+    fun `Enter in a search box starts the search, in any other field the user is asked in every mode`() {
+        assertEquals(Tier.AUTONOMOUS, evaluate(enter).tier)
+        assertEquals(Tier.AUTONOMOUS, evaluate(enter.copy(approvalMode = ApprovalMode.FULL_ACCESS)).tier)
+        assertEquals(Tier.REQUIRE_APPROVAL, evaluate(enter.copy(approvalMode = ApprovalMode.STRICT)).tier)
+        val chat = enter.copy(screenPackage = "com.example.chat", targetHintText = "发消息", targetResourceId = "chat_input")
+        for (mode in ApprovalMode.entries) {
+            val verdict = evaluate(chat.copy(approvalMode = mode))
+            assertEquals(mode.name, Tier.REQUIRE_APPROVAL, verdict.tier)
+            assertEquals(mode.name, ActionSafetyPolicy.ENTER_APPROVAL, verdict.code)
+        }
+        val typedOnly = chat.copy(approvalMode = ApprovalMode.FULL_ACCESS, arguments = chat.arguments + ("submit" to false))
+        assertEquals("typing without Enter is as before", Tier.AUTONOMOUS, evaluate(typedOnly).tier)
+    }
+
+    @Test
+    fun `Enter in an address bar opens pages and nothing else`() {
+        fun verdict(text: String, mode: ApprovalMode = ApprovalMode.FULL_ACCESS) =
+            evaluate(addressBar.copy(approvalMode = mode, arguments = addressBar.arguments + ("text" to text)))
+        for (text in listOf("example.com/menu", "https://example.com/a?b=1", "localhost:3000", "杭州 天气")) {
+            assertEquals(text, Tier.AUTONOMOUS, verdict(text).tier)
+            assertEquals(text, "TYPE_APPROVAL", verdict(text, ApprovalMode.BALANCED).code)
+        }
+        for (text in listOf("javascript:alert(1)", "file:///sdcard/a.html", "intent://x#Intent;end")) {
+            assertEquals(text, ActionSafetyPolicy.ENTER_APPROVAL, verdict(text).code)
+        }
+        for (mode in ApprovalMode.entries) for (text in listOf("www.paypal.com", "https://www.paypal.com/send", "alipays://platformapi")) {
+            assertEquals(text, Tier.HARD_DENY, verdict(text, mode).tier)
+        }
+        assertEquals("a look-alike name is no address bar", ActionSafetyPolicy.ENTER_APPROVAL,
+            evaluate(addressBar.copy(approvalMode = ApprovalMode.FULL_ACCESS, targetResourceId = "com.example:id/my_url_bar_note")).code)
+    }
 }
