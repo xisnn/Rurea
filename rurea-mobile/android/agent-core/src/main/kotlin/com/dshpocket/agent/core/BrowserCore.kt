@@ -276,6 +276,8 @@ object BrowserPageExtractor {
 
     private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull == true
 
+    private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.intOrNull
+
     private fun cells(row: JsonElement?) =
         JsonArray(
             (row as? JsonArray).orEmpty().take(24).map {
@@ -293,15 +295,18 @@ object BrowserPageExtractor {
             put("url", url)
             put("documentId", page.text("documentId", 160).also { require(it.isNotEmpty()) })
             put("title", page.text("title", 240))
-            put("text", page.text("text", 16000))
+            put("text", page.text("text", 200_000))
             put("loginWall", page.flag("loginWall"))
             put("captcha", page.flag("captcha"))
-            if (page.flag("whole")) put("whole", true)
+            for (name in listOf("whole", "textCut")) if (page.flag(name)) put(name, true)
+            page.number("moreControls")?.let { put("moreControls", it) }
+            (page["places"] as? JsonArray)?.let { places -> put("places", JsonArray(places.take(250).map { JsonPrimitive((it as? JsonPrimitive)?.intOrNull ?: 0) })) }
             putJsonArray("tables") {
                 for (entry in page["tables"]!!.jsonArray.take(12)) addJsonObject {
                     val table = entry.jsonObject
                     put("headers", cells(table["headers"]))
                     put("rows", JsonArray(table["rows"]!!.jsonArray.take(80).map(::cells)))
+                    for (name in listOf("at", "rowsLeft")) table.number(name)?.let { put(name, it) }
                 }
             }
             putJsonArray("controls") {
@@ -383,8 +388,10 @@ private val browserToolDefinitions =
         Triple(
             "browser_read_page",
             BrowserAction.READ_PAGE,
-            "Read clean page text, tables and stable interactive control refs, wherever the page is scrolled to. whole=true: nothing on " +
-                "this page was left out. Otherwise there may be more in a menu, a footer, a frame or a picture, or it loads further down.",
+            "Read clean page text, tables and stable interactive control refs, wherever the page is scrolled to. A long page comes in parts, " +
+                "each with the controls that stand in its text, menus and footers last: nextPart is the part to ask for next if you need more. " +
+                "A flag that is missing is false. An address that ends in … is shortened: click its ref instead. whole=true: you have read all " +
+                "parts and nothing was left out. Otherwise there may be more in a menu, a footer, a frame or a picture, or it loads further down.",
         ),
         Triple("browser_click", BrowserAction.CLICK, "Click a browser control by stable ref."),
         Triple(
@@ -436,6 +443,8 @@ private fun Triple<String, BrowserAction, String>.toolSpec(): ToolSpec {
     if (second == BrowserAction.TYPE) input("text", "Text for a non-sensitive input field.")
     if (second == BrowserAction.TYPE)
         properties["submit"] = mapOf("type" to "boolean", "description" to "Press Enter in this field after the text is in it. Read the page again afterwards.")
+    if (second == BrowserAction.READ_PAGE)
+        properties["part"] = mapOf("type" to "integer", "minimum" to 1, "description" to "Part of a long page, from nextPart of the last answer. Left out: the first.")
     if (second == BrowserAction.SCROLL)
         properties["direction"] = mapOf("type" to "string", "enum" to listOf("up", "down"))
     if (second == BrowserAction.DOWNLOAD) {

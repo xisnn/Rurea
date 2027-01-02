@@ -64,6 +64,7 @@ const EXPECTED = {
   'ScrollFallbackPolicyTest.kt': 10,
   // R25.5 内置后台浏览器安全策略、页面提取、路径边界与接管状态机。
   'BrowserCoreTest.kt': 16,
+  'BrowserPagePartsTest.kt': 7,
   'BuddyMemoryTest.kt': 5,
   // R25.6 免 Root 本地 Linux 沙箱：扩展包清单/SHA-256/Zip-Slip/HTTP/SAF/卸载/PRoot/隔离护栏/超时/产出追踪。
   'LinuxSandboxTest.kt': 21,
@@ -114,7 +115,7 @@ const EXPECTED = {
   // R4 多模型 ThinkingEffort / Stream Thinking + TokenUsage / 均衡安全门 / 每日技能调度（14）。
   'PhaseR4ModelAndPolicyTest.kt': 14,
   // R5 Pi/Hermes 工程加固：分层上下文压缩 / 工具错误恢复与熔断 / 断点检查点与安全续跑（18）。
-  'PhaseR5HarnessHardeningTest.kt': 18,
+  'PhaseR5HarnessHardeningTest.kt': 19,
   // R7 联网搜索与网页精读：SSRF/Redirect/FreeAuto/Bocha/Tavily/Brave/SearXNG/HTML提取/Loop集成（14）。
   'PhaseR7WebSearchTest.kt': 14,
   // R8 多模态图片与文件上传 + 工具级视觉通道 / PDF 翻页 / Vision 降级 / 步数合成与空回复自愈 / 并发批次保真 / phone_tap_xy 安全坐标兜底（26）。

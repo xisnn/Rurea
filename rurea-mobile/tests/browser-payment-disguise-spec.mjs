@@ -54,7 +54,9 @@ const page = run('k', {op: 'page'}), reached = new Set();
 document.addEventListener('click', event => { event.preventDefault(); reached.add(event.target.closest('section')); });
 document.addEventListener('submit', event => event.preventDefault());
 const sections = [...document.querySelectorAll('section')];
-const found = [...document.querySelectorAll('a[href],button,input,select,textarea')].map((el, i) => {
+// The page names the controls of menus and footers last.
+const all = [...document.querySelectorAll('a[href],button,input,select,textarea')], last = el => !!el.closest('nav,footer');
+const found = [...all.filter(el => !last(el)), ...all.filter(last)].map((el, i) => {
   const control = page.controls[i], section = el.closest('section');
   const answer = run('k', {op: 'click', url: page.url, documentId: page.documentId, ref: control.ref, identity: control});
   return {index: sections.indexOf(section), label: control.label, payment: control.payment, error: answer.error || null, reached: reached.has(section)};

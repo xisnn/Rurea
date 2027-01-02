@@ -49,7 +49,7 @@ class PhaseR5HarnessHardeningTest {
             AgentMessage.Assistant(null, listOf(ToolCall("c1", "workspace_read"))),
             AgentMessage.Tool("c1", "workspace_read", "A".repeat(12_000)),
         )
-        val budget = ContextBudget(contextWindowTokens = 6_000, reserveOutputTokens = 1_000, pruneThresholdRatio = 0.5)
+        val budget = ContextBudget(contextWindowTokens = 4_500, reserveOutputTokens = 1_000, pruneThresholdRatio = 0.5)
         val (compacted, report) = ContextCompactor.compactForRequest(messages, budget)
         assertTrue(report.applied)
         assertEquals("tool_prune", report.stage)
@@ -57,6 +57,22 @@ class PhaseR5HarnessHardeningTest {
         assertTrue(pruned.content.contains("pruned"))
         assertTrue(pruned.content.length < 2_000)
         assertTrue(report.tokensAfter < report.tokensBefore)
+    }
+
+    /** Found with a long page read in parts: with a small window the part that had just come was cut before the model read it. */
+    @Test
+    fun `a result the model has not read yet is only cut when nothing else helps`() {
+        val budget = ContextBudget(contextWindowTokens = 11_000, reserveOutputTokens = 1_000, pruneThresholdRatio = 0.5)
+        fun part(number: Int, size: Int = 12_000) = listOf(
+            AgentMessage.Assistant(null, listOf(ToolCall("c$number", "browser_read_page"))), AgentMessage.Tool("c$number", "browser_read_page", "$number".repeat(size)))
+        fun lengths(vararg parts: List<AgentMessage>) = ContextCompactor.compactForRequest(
+            listOf(AgentMessage.System("sys"), AgentMessage.User("read it all")) + parts.toList().flatten(), budget).first.filterIsInstance<AgentMessage.Tool>().map { it.content.length }
+        assertEquals(listOf(12_000), lengths(part(1)))
+        val two = lengths(part(1), part(2))
+        assertTrue("$two", two[0] < 2_000 && two[1] == 12_000)
+        val three = lengths(part(1), part(2), part(3))
+        assertTrue("$three", three.take(2).all { it < 2_000 } && three[2] == 12_000)
+        assertTrue("there is no room for it", lengths(part(1, 60_000)).single() < 2_000)
     }
 
     @Test

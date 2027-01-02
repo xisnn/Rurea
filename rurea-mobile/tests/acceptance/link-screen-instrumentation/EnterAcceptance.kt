@@ -111,7 +111,7 @@ class EnterAcceptance {
                 .put("finish_reason", if (next == null) "stop" else "tool_calls"))) + "\n\ndata: [DONE]\n\n"
         } else {
             visited += path
-            "text/html; charset=utf-8" to if (path == "/batches") BATCHES else "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
+            "text/html; charset=utf-8" to if (path == "/batches") BATCHES else if (path == "/novel") NOVEL else "<!doctype html><meta name=viewport content='width=device-width'><title>page</title><h1>page ${path.substringBefore('?')}</h1>" +
                 "<form action=/found><input type=search name=q id=search_box placeholder=搜索 style='font-size:24px'></form>" +
                 "<form action=/sent><input name=t id=chat_box placeholder=发消息 style='font-size:24px'></form>" +
                 (if (path == "/prices") "<p>玫瑰 · 一束 38 元<p>百合 · 一束 41 元" else "") +
@@ -512,6 +512,43 @@ class EnterAcceptance {
         assertTrue(steps.toString(), steps.count { it == "browser_read_page" } <= 5)
     }
 
+    /** An article of about 50000 characters: it is read to its end, and the link down there can be pressed. */
+    @Test fun aLongArticleIsReadToItsEnd() {
+        BackgroundModeStore(app).setEnabled(false)
+        script += "use_pack" to JSONObject().put("pack", "browser")
+        script += "browser_open" to JSONObject().put("url", "http://$host/novel")
+        script += "browser_read_page" to JSONObject()
+        for (part in 2..4) script += "browser_read_page" to JSONObject().put("part", part)
+        script += "browser_click" to JSONObject().put("ref", "{下一篇}")
+        script += "browser_read_page" to JSONObject()
+        val runtime = run("把这一篇读完，再点下一篇")
+        until("the end", 60_000) { asked.size >= 9 && !runtime.hasActiveRun() }
+        // What the model itself was given, which is cut when it is too long.
+        // Older ones are shortened later when its window is small, so each is taken from the request that brought it.
+        val parts = asked.mapNotNull { request -> request.getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.takeIf { it.optString("role") == "tool" }
+            ?.optString("content")?.takeIf { "\"parts\"" in it } }.map(::JSONObject)
+        say("parts ${parts.map { it.getInt("part") to it.toString().length }} whole ${parts.map { it.optBoolean("whole") }} next ${parts.map { it.optInt("nextPart") }}")
+        val days = parts.flatMap { part -> Regex("第 (\\d+) 天").findAll(part.getString("text")).map { it.groupValues[1].toInt() } }
+        assertEquals((1..3000).toList(), days)
+        assertEquals(listOf(4, 4, 4, 4), parts.map { it.getInt("parts") })
+        assertTrue("the last words", "蓝风铃" in parts.last().getString("text"))
+        assertTrue("it was not scrolled to its end, so more could load there", parts.none { it.has("whole") })
+        until("the next page") { "/next" in visited }
+    }
+
+    /** Only with "-e real": does a real model read on by itself? */
+    @Test fun aRealModelReadsALongArticle() {
+        val address = InstrumentationRegistry.getArguments().getString("real")
+        org.junit.Assume.assumeTrue("no real model", address != null)
+        AgentSettingsStore(app).save("openai_compat", address!!, InstrumentationRegistry.getArguments().getString("model")!!, "none")
+        BackgroundModeStore(app).setEnabled(false)
+        val runtime = run("用你自带的浏览器打开 http://$host/novel ，把全文读完，告诉我结尾写的暗号是什么，然后点开“下一篇”。")
+        until("the end", 100_000) { !runtime.hasActiveRun() }
+        val events = runtime.snapshot().optJSONArray("events") ?: JSONArray()
+        say("steps " + (0 until events.length()).map(events::getJSONObject).filter { it.optString("type") == "tool_finished" }.map { it.optString("toolName") } + " visited ${visited.filter { "favicon" !in it }}")
+        assertTrue(visited.toString(), "/next" in visited)
+    }
+
     /** The same page, read whole: what is said about the page itself is not taken back. */
     @Test fun aPageReadWholeNeedsNoSecondLook() {
         BackgroundModeStore(app).setEnabled(false)
@@ -614,6 +651,8 @@ class EnterAcceptance {
     }
 
     private companion object {
+        val NOVEL = "<!doctype html><meta name=viewport content='width=device-width'><title>养花日记</title><h1>养花日记</h1><p>" +
+            (1..3000).joinToString("") { "第 $it 天，浇水看盆土，干了再浇。" + if (it % 20 == 0) "</p><p>" else "" } + "结尾的暗号是“蓝风铃”。</p><a href=/next>下一篇</a>"
         val BATCHES = """<!doctype html><meta name=viewport content="width=device-width"><title>花期手册</title><h1>花期手册</h1><div id=a></div><script>
             let n = 0;
             function more() { for (let i = 0; i < 20 && n < 60; i++) { n++; const p = document.createElement('p'); p.style.minHeight = '90px';

@@ -8,17 +8,23 @@
   const visible = el => !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
     el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const excluded = 'input,textarea,select,script,style,template,noscript,[contenteditable],[hidden],[inert],[aria-hidden="true"]';
-  function textOf(root, limit) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // The words, and where each piece of them starts.
+  function gather(root, limit) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), pieces = [];
     let out = '', node;
     while (out.length < limit && (node = walker.nextNode())) {
       const el = node.parentElement;
       // Menus and footers are left out of a page's text, but a button inside one keeps its own words.
       const aside = el && el.closest('nav,footer');
-      if (el && !el.closest(excluded) && !(aside && root.contains(aside)) && visible(el)) out += ' ' + node.data.slice(0, limit - out.length);
+      const words = el && !el.closest(excluded) && !(aside && root.contains(aside)) && visible(el) && compact(node.data, limit - out.length);
+      if (!words) continue;
+      if (out) out += ' ';
+      pieces.push([node, out.length]);
+      out += words;
     }
-    return compact(out, limit);
+    return {text: out.slice(0, limit), pieces};
   }
+  const textOf = (root, limit) => gather(root, limit).text;
   // What the eye meets on a control. Its spoken label may say something else, and the words may be decoration,
   // the description of a picture, or drawn by the style sheet. Never what somebody typed.
   function seenOn(el) {
@@ -77,7 +83,8 @@
       (submit && kind === 'input' ? el.getAttribute('value') : '') ||
       (el.labels && el.labels.length ? textOf(el.labels[0], 160) : '') || textOf(el, 160)), seen) || compact(el.name || el.title)).replace(invisible, '');
     let ref = registry.nodes.get(el);
-    if (!ref) { ref = registry.documentId + '-' + (++registry.next); registry.nodes.set(el, ref); }
+    // Of another document there must be no ref like it. One number of its name is enough for that, and short.
+    if (!ref) { ref = Number(registry.documentId.split('-')[0]).toString(36) + '-' + (++registry.next); registry.nodes.set(el, ref); }
     // Whether a text box holds something, never what. An always empty value read as "nothing was typed".
     const textBox = !secret && typed(el);
     const href = kind === 'a' ? el.href : null;
@@ -147,13 +154,19 @@
       return result;
     });
   }
-  const nodes = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')).filter(visible).slice(0,250);
-  const controls = nodes.map(describe);
   const root = document.querySelector('main,article,[role="main"]') || document.body;
   if (!root) return {error:'BROWSER_PAGE_LOADING'};
-  const text = textOf(root, 16000);
-  const loginWall = login.test(document.title+' '+text) && (controls.some(c=>c.kind==='input') || login.test(document.title));
-  const captcha = challenge.test(document.title+' '+text) || nodes.some(el => el.autocomplete === 'one-time-code') ||
+  // Menus and footers come last. Before the page's own links they took all the places.
+  const beside = el => !el.matches('input,select,textarea') && !el.closest('dialog,[role="dialog"],[aria-modal="true"]') &&
+    (!root.contains(el) || !!el.closest('nav,footer'));
+  const found = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')).filter(visible);
+  const nodes = found.filter(el => !beside(el)).concat(found.filter(beside)).slice(0,250);
+  const controls = nodes.map(describe);
+  // All of a long text is only gathered where it is read or compared, not before every click.
+  const reach = request.forModel || ['scroll','place'].includes(request.op) ? 200000 : 16000;
+  const {text, pieces} = gather(root, reach), start = text.slice(0, 16000);
+  const loginWall = login.test(document.title+' '+start) && (controls.some(c=>c.kind==='input') || login.test(document.title));
+  const captcha = challenge.test(document.title+' '+start) || nodes.some(el => el.autocomplete === 'one-time-code') ||
     Array.from(document.querySelectorAll('iframe')).some(el => visible(el) && challenge.test(el.title+' '+el.src));
   // On many phone pages not the page moves, but one large box in it. A body only moves by itself when the page above it is fixed.
   const page = document.scrollingElement || document.documentElement;
@@ -169,20 +182,33 @@
   const whole = () => {
     const unread = el => el.localName.includes('-') || ['iframe','frame','object','embed','canvas','video','nav','footer'].includes(el.localName) ||
       ['img','svg','picture'].includes(el.localName) && el.getBoundingClientRect().width >= 80 && el.getBoundingClientRect().height >= 40;
-    return root === document.body && text.length < 16000 && nodes.length < 250 && movers().every(el => below(el) <= 4) &&
+    return root === document.body && text.length < reach && found.length <= nodes.length && movers().every(el => below(el) <= 4) &&
       !Array.from(root.querySelectorAll('*')).some(el => unread(el) && visible(el));
   };
   const words = () => [text, ...controls.map(c => c.label)].join('\n');
   if (request.op === 'page') {
     if (request.forModel) registry.read = words();
-    const tables = Array.from(root.querySelectorAll('table')).filter(visible).slice(0,12).map(table => {
-      const rows = Array.from(table.rows).filter(visible).slice(0,80);
+    // Where in the text each one stands. Both are in the order of the page, so one walk finds all. What is outside the main part,
+    // like a search box above it or an open dialog, stands at the start.
+    const placesOf = list => {
+      let i = 0;
+      return list.map(el => {
+        if (beside(el)) return text.length;
+        if (!root.contains(el)) return 0;
+        while (i < pieces.length && el.compareDocumentPosition(pieces[i][0]) & Node.DOCUMENT_POSITION_PRECEDING) i++;
+        return i < pieces.length ? pieces[i][1] : text.length;
+      });
+    };
+    const shown = Array.from(root.querySelectorAll('table')).filter(visible).slice(0,12), starts = placesOf(shown);
+    const tables = shown.map((table, i) => {
+      const all = Array.from(table.rows).filter(visible), rows = all.slice(0,80);
       const cells = row => Array.from(row.cells).slice(0,24).map(cell => textOf(cell, 200));
       const first = rows[0];
       const hasHeader = first && Array.from(first.cells).every(cell => cell.tagName==='TH');
-      return {headers:hasHeader ? cells(first) : [], rows:(hasHeader ? rows.slice(1) : rows).map(cells)};
+      return {headers:hasHeader ? cells(first) : [], rows:(hasHeader ? rows.slice(1) : rows).map(cells), at:starts[i], rowsLeft:all.length - rows.length};
     });
-    return {documentId:registry.documentId,url:location.href, title:compact(document.title), text, controls, tables, loginWall, captcha, whole:whole()};
+    return {documentId:registry.documentId,url:location.href, title:compact(document.title), text, controls, places:placesOf(nodes), moreControls:found.length - nodes.length,
+      textCut:text.length >= reach, tables, loginWall, captcha, whole:whole()};
   }
   if (request.url !== location.href || request.documentId !== registry.documentId) return {error:'BROWSER_STALE_DOCUMENT'};
   if (loginWall || captcha) return {error:'BROWSER_HANDOFF_REQUIRED'};
